@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:best-practices", "helpers:pinGitHubActionDigests"],
+  "automerge": false,
+  "prConcurrentLimit": 4,
+  "packageRules": [
+    { "matchPackageNames": ["@nestjs/**"], "groupName": "NestJS" },
+    { "matchPackageNames": ["@opentelemetry/**"], "groupName": "OpenTelemetry" },
+    { "matchPackageNames": ["typescript"], "groupName": "TypeScript" }
+  ]
+}

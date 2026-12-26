@@ -1,0 +1,1 @@
+export const MAX_PRICE_MINOR = BigInt('100000000000000');

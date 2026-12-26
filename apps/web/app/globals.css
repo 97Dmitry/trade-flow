@@ -1,0 +1,333 @@
+@import 'tailwindcss';
+@theme {
+  --color-background: #fff;
+  --color-foreground: #152544;
+  --color-primary: #204fd5;
+  --color-primary-foreground: #fff;
+  --color-border: #dce3ee;
+  --color-input: #b5c2d4;
+  --color-muted-foreground: #556882;
+  --color-muted: #f1f4fa;
+  --color-secondary: #e0f6ed;
+  --color-secondary-foreground: #076448;
+  --color-accent: #edf3ff;
+  --color-accent-foreground: #143686;
+  --color-ring: #2957da;
+  --color-destructive: #b3273f;
+}
+@layer base {
+  * {
+    border-color: var(--color-border);
+    min-width: 0;
+  }
+  body {
+    background: #f3f6fb;
+    color: var(--color-foreground);
+    font:
+      15px/1.55 system-ui,
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  h1,
+  h2,
+  h3,
+  strong {
+    font-weight: 670;
+    line-height: 1.22;
+    letter-spacing: -0.025em;
+  }
+  h1 {
+    font-size: clamp(26px, 3vw, 38px);
+    margin: 0 0 24px;
+  }
+  h2 {
+    font-size: 21px;
+    margin-bottom: 14px;
+  }
+  h3 {
+    font-size: 17px;
+  }
+  p,
+  dd,
+  h1,
+  h2,
+  td {
+    overflow-wrap: anywhere;
+  }
+  a {
+    color: var(--color-primary);
+    font-weight: 550;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  select,
+  textarea {
+    background: white;
+    border: 1px solid var(--color-input);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 14px;
+    max-width: 100%;
+  }
+  button,
+  a,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid #6189ff;
+    outline-offset: 3px;
+  }
+  small,
+  dt,
+  time {
+    font-size: 13px;
+    color: var(--color-muted-foreground);
+  }
+  table {
+    width: 100%;
+    text-align: left;
+    font-size: 14px;
+  }
+  td,
+  th {
+    padding: 14px 8px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  th {
+    color: var(--color-muted-foreground);
+    font-weight: 500;
+  }
+  td:last-child,
+  th:last-child {
+    text-align: right;
+  }
+  dialog {
+    margin: auto;
+    width: min(94vw, 440px);
+    border-radius: 18px;
+    padding: 26px;
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: #0f204995;
+  }
+  [role='alert'] {
+    color: var(--color-destructive);
+  }
+}
+@layer components {
+  .wrap {
+    max-width: 1200px;
+    margin: auto;
+    padding: 0 24px;
+  }
+  main.wrap {
+    padding-block: 34px 70px;
+  }
+  .bar {
+    background: white;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .row,
+  .split,
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .split {
+    justify-content: space-between;
+  }
+  .brand {
+    font-size: 22px;
+    letter-spacing: -1px;
+    color: var(--color-foreground);
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand svg {
+    width: 34px;
+  }
+  nav {
+    gap: 22px;
+    font-size: 14px;
+  }
+  nav a {
+    color: var(--color-muted-foreground);
+    padding: 13px 0;
+    border-bottom: 3px solid transparent;
+  }
+  nav [aria-current] {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .panel,
+  .listing {
+    background: white;
+    border: 1px solid var(--color-border);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 4px 12px #17274904;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .grid-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 16px;
+  }
+  .grid-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--color-muted-foreground);
+    font-size: 14px;
+  }
+  .grid-fields :is(input, textarea, select) {
+    color: var(--color-foreground);
+  }
+  .amount {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    letter-spacing: -0.02em;
+  }
+  .sync {
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--color-secondary-foreground);
+  }
+  .warning {
+    background: #fff5da;
+    color: #794104;
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .success {
+    background: var(--color-secondary);
+    color: var(--color-secondary-foreground);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .subnav {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .subnav a {
+    font-size: 14px;
+    border: 1px solid var(--color-border);
+    padding: 8px 14px;
+    border-radius: 24px;
+    background: white;
+  }
+  .subnav [aria-current] {
+    background: var(--color-foreground);
+    color: white;
+  }
+  .list-item {
+    border-bottom: 1px solid var(--color-border);
+    padding: 16px 0;
+  }
+  .list-item:last-child {
+    border: 0;
+  }
+  .kicker {
+    font-size: 12px;
+    letter-spacing: 0.09em;
+    font-weight: 700;
+    color: var(--color-muted-foreground);
+    text-transform: uppercase;
+  }
+  .price {
+    font-size: clamp(24px, 3vw, 36px);
+    line-height: 1.25;
+    letter-spacing: -0.045em;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .trade {
+    display: grid;
+    grid-template-columns: 1fr minmax(365px, 37%);
+    gap: 24px;
+    align-items: start;
+  }
+  .trade aside {
+    grid-area: 1/2/3/3;
+    position: sticky;
+    top: 16px;
+  }
+  .trade-head {
+    background: #122851;
+    color: white;
+    border-radius: 14px;
+    padding: 21px;
+  }
+  .trade-head small,
+  .trade-head time {
+    color: #d0e1ff;
+  }
+  .listing {
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    transition: border-color 0.15s;
+  }
+  .listing:hover {
+    border-color: var(--color-primary);
+    text-decoration: none;
+  }
+  .auth {
+    max-width: 450px;
+    margin: 6vh auto;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 850px) {
+    .wrap {
+      padding-inline: 14px;
+    }
+    main.wrap {
+      padding-top: 22px;
+    }
+    .panel,
+    .listing {
+      padding: 16px;
+    }
+    .trade {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 14px;
+    }
+    .trade aside {
+      position: static;
+    }
+    nav {
+      gap: 14px;
+      flex-wrap: nowrap;
+      overflow: auto;
+      white-space: nowrap;
+    }
+    nav a {
+      flex-shrink: 0;
+    }
+    .bar .split {
+      gap: 7px;
+    }
+    .bar select {
+      max-width: 52vw;
+    }
+  }
+}

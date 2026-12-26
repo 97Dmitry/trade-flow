@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Кэш локальной сборки и установленные зависимости вне репозитория"
+paths = ['''(^|/)(\.nx|\.next|node_modules|\.git)/''']
+
+[[allowlists]]
+description = "Публичный пример идентификатора команды в спецификации HTTP"
+condition = "AND"
+paths = ['''(^|/)docs/TradeFlow-Spec\.md$''']
+regexTarget = "line"
+regexes = ['''^Idempotency-Key: a8e71aee-12d2-4e08-b7a2-db59f5dc855e$''']

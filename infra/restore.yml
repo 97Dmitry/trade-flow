@@ -1,0 +1,34 @@
+# Дополнение только для одноразового проекта scripts/smoke.mjs.
+services:
+  restore:
+    image: postgres:18
+    profiles: [restore]
+    environment:
+      POSTGRES_USER: restore_owner
+      POSTGRES_DB: ${RESTORE_DB:?}
+      POSTGRES_PASSWORD: ${RESTORE_PASSWORD:?}
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "restore_owner", "-d", "${RESTORE_DB:?}"]
+      interval: 1s
+      retries: 30
+  restore-check:
+    image: ${COMPOSE_PROJECT_NAME}-api:latest
+    pull_policy: never
+    profiles: [restore]
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://restore_owner:${RESTORE_PASSWORD:?}@restore:5432/${RESTORE_DB:?}
+    volumes:
+      - ../apps/api/test/restore.cjs:/app/apps/api/test/restore.cjs:ro
+    entrypoint: ["node"]
+  verify-role:
+    image: ${COMPOSE_PROJECT_NAME}-api:latest
+    pull_policy: never
+    profiles: [restore]
+    environment:
+      DATABASE_URL: postgresql://tradeflow_app:${APP_DB_PASSWORD:?}@postgres:5432/tradeflow
+    volumes:
+      - ../apps/api/test/role.cjs:/app/apps/api/test/role.cjs:ro
+    entrypoint: ["node", "apps/api/test/role.cjs"]

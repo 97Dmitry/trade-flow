@@ -1,0 +1,143 @@
+x-api: &api
+  image: ${COMPOSE_PROJECT_NAME}-api:latest
+  pull_policy: never
+  init: true
+
+x-env: &env
+  DATABASE_URL: postgresql://tradeflow_app:${APP_DB_PASSWORD:-tradeflow_app_dev}@postgres:5432/tradeflow
+  REDIS_URL: redis://redis:6379
+  TRADEFLOW_MODE: demo
+  TRUST_PROXY_IP: "1"
+  LOGIN_LIMIT: "${LOGIN_LIMIT:-10}"
+  BID_LIMIT: "${BID_LIMIT:-30}"
+  ALLOWED_ORIGINS: http://127.0.0.1:${PROXY_PORT:-8080}
+
+x-runtime: &runtime
+  <<: *env
+  METRICS_TOKEN: ${METRICS_TOKEN:-local-metrics}
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: tradeflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tradeflow_dev}
+      POSTGRES_DB: tradeflow
+    volumes:
+      - tradeflow-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tradeflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 20
+  migrate:
+    <<: *api
+    environment:
+      TRADEFLOW_MODE: demo
+      DATABASE_URL: postgresql://tradeflow:${POSTGRES_PASSWORD:-tradeflow_dev}@postgres:5432/tradeflow
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-tradeflow_app_dev}
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["node", "apps/api/dist/src/core/migrations-runner.js"]
+  api:
+    <<: *api
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+    environment: *runtime
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/v1/health/ready"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  worker:
+    <<: *api
+    environment: *runtime
+    restart: on-failure
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    command: ["node", "apps/api/dist/src/worker.js"]
+  web:
+    build:
+      context: ..
+      dockerfile: infra/web.Dockerfile
+    init: true
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      HOSTNAME: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  proxy:
+    image: nginx:alpine
+    environment:
+      LOGIN_LIMIT: "${LOGIN_LIMIT:-10}"
+      NGINX_ENVSUBST_FILTER: "^LOGIN_LIMIT$$"
+    depends_on:
+      web: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-8080}:8080"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/health/live"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  tools:
+    <<: *api
+    profiles: [tools]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *env
+      NODE_ENV: development
+    entrypoint: ["node", "apps/api/dist/src/tools/cli.js"]
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:-local-metrics}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        printf '%s' "$$METRICS_TOKEN" > /tmp/metrics-token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=1d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  jaeger:
+    image: jaegertracing/jaeger:2.13.0
+    profiles: [observability]
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: [observability]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3300}:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-dashboard}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/tradeflow/overview.json
+    volumes:
+      - tradeflow-grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/tradeflow:ro
+volumes:
+  tradeflow-postgres-data:
+  tradeflow-grafana-data:

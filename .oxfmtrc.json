@@ -1,0 +1,15 @@
+{
+  "singleQuote": true,
+  "printWidth": 100,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/.next/**",
+    "**/dist/**",
+    "**/dist-dev/**",
+    "**/node_modules/**",
+    "**/next-env.d.ts",
+    "libs/contracts/openapi.json",
+    "libs/contracts/api.d.ts",
+    "apps/web/app/shared/ui/{badge,button,field,input,label,separator}.tsx"
+  ]
+}

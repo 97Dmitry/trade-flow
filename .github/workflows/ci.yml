@@ -1,0 +1,109 @@
+name: TradeFlow
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      extended:
+        description: "Нагрузка и диагностика на временном стенде"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  NX_DAEMON: "false"
+  NX_NO_CLOUD: "true"
+
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Проверка исходников на утечки
+        run: |
+          docker run --rm --network none --cap-drop=ALL -v "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
+            dir --config /repo/.gitleaks.toml --redact /repo
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Проверка обоих графов зависимостей
+        run: node scripts/scan-dependencies.mjs
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: lint
+        run: pnpm lint
+      - id: format
+        run: pnpm format:check
+      - id: types
+        run: pnpm typecheck
+      - id: contract
+        run: pnpm api:check
+      - id: docs
+        run: pnpm docs:check
+      - id: unit
+        run: pnpm test
+      - id: build
+        run: pnpm build
+      - name: Миграции, API, финансовая сверка, гонки и восстановление
+        id: integration
+        run: pnpm test:integration
+      - name: Проверка образов, ролей и резервной копии
+        id: smoke
+        run: pnpm test:smoke
+      - name: Торги в независимых контекстах Chromium
+        id: e2e
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: pnpm test:e2e
+      - if: ${{ inputs.extended }}
+        id: observability
+        run: pnpm test:observability
+      - if: ${{ inputs.extended }}
+        id: load
+        run: pnpm test:load
+      - name: Зафиксировать результаты шагов
+        if: ${{ always() }}
+        env:
+          CHECKS: ${{ toJSON(steps) }}
+        run: |
+          mkdir -p artifacts
+          node -e 'const entries = Object.entries(JSON.parse(process.env.CHECKS));
+            const results = Object.fromEntries(entries.map(([name, step]) => [name, step.outcome]));
+            console.log(JSON.stringify(results, null, 2))' > artifacts/results.json
+      - name: Результаты проверок
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checks-${{ github.run_attempt }}
+          path: |
+            artifacts/e2e-trace.json
+            artifacts/results.json
+            artifacts/load-*.json
+          retention-days: 7
+          if-no-files-found: ignore

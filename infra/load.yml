@@ -1,0 +1,45 @@
+x-test: &test
+  DATABASE_URL: postgresql://tradeflow:${POSTGRES_PASSWORD:?}@postgres:5432/${TEST_DATABASE:?}
+x-app: &app
+  DATABASE_URL: postgresql://tradeflow_app:${APP_DB_PASSWORD:?}@postgres:5432/${TEST_DATABASE:?}
+
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${TEST_DATABASE:?}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tradeflow", "-d", "${TEST_DATABASE:?}"]
+  migrate:
+    environment: *test
+  api:
+    environment: *app
+  worker:
+    environment: *app
+  fixture:
+    image: ${COMPOSE_PROJECT_NAME}-api:latest
+    pull_policy: never
+    profiles: [test]
+    environment:
+      <<: *test
+      NODE_ENV: test
+      TEST_DATABASE: ${TEST_DATABASE:?}
+    volumes:
+      - ../k6/fixture.cjs:/app/apps/api/test/load.cjs:ro
+    entrypoint: ["node", "apps/api/test/load.cjs"]
+  k6:
+    image: grafana/k6:1.6.1
+    profiles: [test]
+    environment:
+      TEST_ORIGIN: http://127.0.0.1:${PROXY_PORT:?}
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ../k6/profiles:/profiles:ro
+    tmpfs:
+      - /run/fixture:mode=1777
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        cat > /run/fixture/data.json
+        exec k6 run --quiet /profiles/auction.js

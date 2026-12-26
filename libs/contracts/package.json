@@ -1,0 +1,5 @@
+{
+  "name": "@tradeflow/contracts",
+  "private": true,
+  "types": "api.d.ts"
+}

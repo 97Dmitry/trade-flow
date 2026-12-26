@@ -1,0 +1,33 @@
+{
+  "uid":"tradeflow",
+  "title":"TradeFlow · Торги и расчёты",
+  "schemaVersion": 41,
+  "editable":false,
+  "refresh":"5s",
+  "time":{"from":"now-15m","to":"now"},
+  "panels":[
+    {"id":1,"title":"Расхождения в журнале","type":"stat","gridPos":{"x":0,"y":0,"w":8,"h":4},
+      "fieldConfig":{"defaults":{"thresholds":{"mode":"absolute","steps":[{"color":"green","value":null},{"color":"red","value":1}]}}},
+      "targets":[{"refId":"A","expr":"max by (invariant) (tf_ledger_discrepancies)","legendFormat":"{{invariant}}","instant":true}]},
+    {"id":2,"title":"События в очереди","type":"stat","gridPos":{"x":8,"y":0,"w":5,"h":4},
+      "targets":[{"refId":"A","expr":"max(tf_outbox_pending)","instant":true}]},
+    {"id":3,"title":"Подключения","type":"stat","gridPos":{"x":13,"y":0,"w":5,"h":4},
+      "targets":[{"refId":"A","expr":"sum(tf_sockets{job=\"tradeflow-api\"})","instant":true}]},
+    {"id":4,"title":"С последней сверки","type":"stat","gridPos":{"x":18,"y":0,"w":6,"h":4},
+      "fieldConfig":{"defaults":{"unit":"s"}},"targets":[{"refId":"A","expr":"time()-max(tf_reconciled_timestamp_seconds)","instant":true}]},
+    {"id":5,"type":"timeseries","title":"Ставка · p95 за минуту","gridPos":{"x":0,"y":4,"w":12,"h":8},
+      "fieldConfig":{"defaults":{"unit":"s"}},
+      "targets":[{"refId":"A","expr":"histogram_quantile(0.95,sum by (le)(rate(tf_bid_seconds_bucket[1m])))","legendFormat":"Команда"},
+        {"refId":"B","expr":"histogram_quantile(0.95,sum by (le)(rate(tf_auction_lock_seconds_bucket[1m])))","legendFormat":"Захват лота"}]},
+    {"id":6,"type":"timeseries","title":"Сроки расчёта и доставки","gridPos":{"x":12,"y":4,"w":12,"h":8},
+      "fieldConfig":{"defaults":{"unit":"s"}},
+      "targets":[{"refId":"A","expr":"histogram_quantile(0.95,sum by (le)(rate(tf_close_lag_seconds_bucket[1m])))","legendFormat":"Закрытие p95"},
+        {"refId":"B","expr":"max(tf_outbox_age_seconds)","legendFormat":"Старейшее событие"}]},
+    {"id":7,"type":"timeseries","title":"Отказы в секунду","gridPos":{"x":0,"y":12,"w":12,"h":8},
+      "targets":[{"refId":"A","expr":"sum by (code)(rate(tf_rejections_total[1m]))","legendFormat":"{{code}}"}]},
+    {"id":8,"type":"timeseries","title":"Повторы и таймауты в секунду","gridPos":{"x":12,"y":12,"w":12,"h":8},
+      "targets":[{"refId":"A","expr":"sum(rate(tf_replays_total[1m]))","legendFormat":"Квитанции"},
+        {"refId":"B","expr":"sum(rate(tf_transaction_retries_total[1m]))","legendFormat":"Транзакции"},
+        {"refId":"C","expr":"sum(rate(tf_lock_timeouts_total[1m]))","legendFormat":"Таймауты блокировок"}]}
+  ]
+}

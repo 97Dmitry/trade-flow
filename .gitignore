@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnpm/
+*.tsbuildinfo
+
+# Build
+dist/
+dist-dev/
+build/
+.next/
+next-env.d.ts
+out/
+
+# Environment
+.env
+.env.*
+!.env.example
+*.dump
+*.backup
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Nx
+.nx/
+artifacts/
+coverage/
+
+# Docker
+.docker/

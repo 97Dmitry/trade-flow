@@ -1,0 +1,82 @@
+{
+  "name": "api",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/api/src",
+  "projectType": "application",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api build"
+      },
+      "outputs": ["{workspaceRoot}/apps/api/dist"]
+    },
+    "start": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node apps/api/dist/src/main.js"
+      }
+    },
+    "start:dev": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api start:dev"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "oxlint apps/api/src"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p apps/api/tsconfig.json"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api test"
+      }
+    },
+    "test:integration": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api test:integration"
+      }
+    },
+    "db:migrate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api db:migrate"
+      }
+    },
+    "demo:seed": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api demo:seed"
+      }
+    },
+    "demo:round": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api demo:round"
+      }
+    },
+    "demo:catalog": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api demo:catalog"
+      }
+    },
+    "ledger:check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm --dir apps/api ledger:check"
+      }
+    }
+  },
+  "tags": ["scope:api"]
+}

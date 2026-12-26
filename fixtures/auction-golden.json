@@ -1,0 +1,198 @@
+{
+  "case": "BID-03",
+  "currency": "RUB",
+  "amountUnit": "kopeck",
+  "timeUnit": "millisecondsFromStart",
+  "auction": {
+    "startMinor": "10000000",
+    "stepMinor": "500000",
+    "durationSeconds": 120,
+    "extensionWindowSeconds": 30,
+    "maxExtensionSeconds": 600
+  },
+  "initialCreditsMinor": {
+    "A": "15000000",
+    "B": "15000000",
+    "SELLER": "0"
+  },
+  "steps": [
+    {
+      "atMs": 10000,
+      "command": "BID",
+      "actor": "A",
+      "amountMinor": "10000000",
+      "expect": {
+        "outcome": "ACCEPTED",
+        "status": "PUBLISHED",
+        "endsAtMs": 120000,
+        "highestBidder": "A",
+        "bidCount": 1,
+        "journalTransactionCount": 3,
+        "wallets": {
+          "A": {
+            "availableMinor": "5000000",
+            "heldMinor": "10000000"
+          },
+          "B": {
+            "availableMinor": "15000000",
+            "heldMinor": "0"
+          },
+          "SELLER": {
+            "availableMinor": "0",
+            "heldMinor": "0"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 40000,
+      "command": "BID",
+      "actor": "B",
+      "amountMinor": "10500000",
+      "expect": {
+        "outcome": "ACCEPTED",
+        "status": "PUBLISHED",
+        "endsAtMs": 120000,
+        "highestBidder": "B",
+        "bidCount": 2,
+        "journalTransactionCount": 5,
+        "wallets": {
+          "A": {
+            "availableMinor": "15000000",
+            "heldMinor": "0"
+          },
+          "B": {
+            "availableMinor": "4500000",
+            "heldMinor": "10500000"
+          },
+          "SELLER": {
+            "availableMinor": "0",
+            "heldMinor": "0"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 112000,
+      "command": "BID",
+      "actor": "A",
+      "amountMinor": "11000000",
+      "expect": {
+        "outcome": "ACCEPTED",
+        "status": "PUBLISHED",
+        "endsAtMs": 142000,
+        "highestBidder": "A",
+        "bidCount": 3,
+        "journalTransactionCount": 7,
+        "wallets": {
+          "A": {
+            "availableMinor": "4000000",
+            "heldMinor": "11000000"
+          },
+          "B": {
+            "availableMinor": "15000000",
+            "heldMinor": "0"
+          },
+          "SELLER": {
+            "availableMinor": "0",
+            "heldMinor": "0"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 115000,
+      "command": "BID",
+      "actor": "B",
+      "amountMinor": "15500000",
+      "expect": {
+        "outcome": "INSUFFICIENT_FUNDS",
+        "status": "PUBLISHED",
+        "endsAtMs": 142000,
+        "highestBidder": "A",
+        "bidCount": 3,
+        "journalTransactionCount": 7,
+        "wallets": {
+          "A": {
+            "availableMinor": "4000000",
+            "heldMinor": "11000000"
+          },
+          "B": {
+            "availableMinor": "15000000",
+            "heldMinor": "0"
+          },
+          "SELLER": {
+            "availableMinor": "0",
+            "heldMinor": "0"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 142000,
+      "command": "CLOSE",
+      "expect": {
+        "outcome": "SETTLED",
+        "status": "SOLD",
+        "endsAtMs": 142000,
+        "highestBidder": "A",
+        "bidCount": 3,
+        "journalTransactionCount": 8,
+        "wallets": {
+          "A": {
+            "availableMinor": "4000000",
+            "heldMinor": "0"
+          },
+          "B": {
+            "availableMinor": "15000000",
+            "heldMinor": "0"
+          },
+          "SELLER": {
+            "availableMinor": "11000000",
+            "heldMinor": "0"
+          }
+        }
+      }
+    },
+    {
+      "atMs": 143000,
+      "command": "CLOSE",
+      "expect": {
+        "outcome": "NO_OP",
+        "status": "SOLD",
+        "endsAtMs": 142000,
+        "highestBidder": "A",
+        "bidCount": 3,
+        "journalTransactionCount": 8,
+        "wallets": {
+          "A": {
+            "availableMinor": "4000000",
+            "heldMinor": "0"
+          },
+          "B": {
+            "availableMinor": "15000000",
+            "heldMinor": "0"
+          },
+          "SELLER": {
+            "availableMinor": "11000000",
+            "heldMinor": "0"
+          }
+        }
+      }
+    }
+  ],
+  "final": {
+    "winner": "A",
+    "dealCount": 1,
+    "priceMinor": "11000000",
+    "activeHoldCount": 0,
+    "journalEntryCount": 16,
+    "transactionsByKind": {
+      "DEMO_CREDIT": 2,
+      "HOLD": 3,
+      "RELEASE": 2,
+      "SETTLE": 1
+    },
+    "totalCompanyFundsMinor": "30000000"
+  }
+}
