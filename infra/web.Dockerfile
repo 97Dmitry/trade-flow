@@ -5,19 +5,29 @@ FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
+COPY apps/worker/package.json apps/worker/
+COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY libs/contracts/package.json libs/contracts/
+COPY libs/backend/auction/package.json libs/backend/auction/
+COPY libs/backend/audit/package.json libs/backend/audit/
+COPY libs/backend/identity/package.json libs/backend/identity/
+COPY libs/backend/ledger/package.json libs/backend/ledger/
+COPY libs/backend/notifications/package.json libs/backend/notifications/
+COPY libs/backend/organization/package.json libs/backend/organization/
+COPY libs/backend/platform/package.json libs/backend/platform/
+COPY libs/backend/reporting/package.json libs/backend/reporting/
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     npm install -g pnpm@12.30.1 && \
-    pnpm --filter @tradeflow/web install --frozen-lockfile
+    pnpm --filter trade-flow --filter @tradeflow/web... --filter @tradeflow/contracts install --frozen-lockfile
 
 # Stage 2: builder — Next.js production build (standalone)
 FROM deps AS builder
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY apps/web apps/web
 COPY libs/contracts libs/contracts
-COPY tsconfig.base.json ./
-RUN pnpm --dir apps/web build
+COPY nx.json tsconfig.base.json tsconfig.server.json ./
+RUN NX_DAEMON=false NX_NO_CLOUD=true pnpm exec nx run-many -t build -p web
 
 # Stage 3: run — standalone output only, no build tools
 FROM node:26-alpine AS run

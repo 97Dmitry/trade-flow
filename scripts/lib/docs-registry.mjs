@@ -1,0 +1,160 @@
+const backend = 'libs/backend';
+const domain = `${backend}/auction/src/domain`;
+const aggregate = `${domain}/auction.aggregate.ts`;
+const handlers = `${backend}/auction/src/application`;
+const bid = `${handlers}/place-bid/place-bid.handler.ts`;
+const close = `${handlers}/close-auction/close-auction.handler.ts`;
+const replay = `${backend}/platform/src/idempotency/pg-idempotency-store.ts`;
+const ledger = `${backend}/ledger/src`;
+const persistence = `${ledger}/infrastructure/persistence`;
+const web = 'apps/web/src';
+const details = `${web}/views/auction-details/model`;
+
+const integration = (file, name) => [
+  `tests/integration/${file}.test.cjs`,
+  name,
+  'pnpm test:integration',
+];
+const race = (name) => integration('auctions/races', name);
+const http = integration('contracts/http', 'run');
+const finance = integration('ledger/reconciliation', 'main');
+const golden = integration('auctions/golden', 'main');
+const rollback = integration('failures/transaction-rollback', 'rollback');
+const browser = ['tests/e2e/auction-round.mjs', 'exercise', 'pnpm test:e2e'];
+const unit = (file, title) => [`apps/web/test/${file}.test.mjs`, title, 'pnpm test'];
+
+// Одна запись на правило; все указанные проверки нужны для подтверждения.
+export const registry = [
+  [
+    'FIN-01',
+    `${ledger}/domain/posting.ts`,
+    'Posting',
+    finance,
+    integration('ledger/posting', 'checkPosting'),
+    ['tests/integration/database/role.test.cjs', 'verify', 'pnpm test:smoke'],
+  ],
+  ['FIN-02', `${persistence}/pg-journal.ts`, 'PostgresJournal.append', golden, finance],
+  ['FIN-03', `${ledger}/domain/hold.ts`, 'verifyHold', golden, rollback],
+  ['FIN-04', close, 'CloseAuctionHandler.closeNext', golden],
+  ['FIN-05', replay, 'PgIdempotencyStore.execute', golden],
+  ['FIN-06', `${ledger}/infrastructure/reconciliation/reconcile.ts`, 'reconcile', finance],
+  ['AUTH-01', 'apps/api/src/http/access/request.guard.ts', 'RequestGuard.canActivate', http],
+  [
+    'AUTH-02',
+    `${backend}/organization/src/application/accept-invitation.ts`,
+    'acceptInvitation',
+    http,
+    integration('identity/invitations', 'checkInvitations'),
+    integration('identity/access', 'checkAccess'),
+  ],
+  ['AUTH-03', bid, 'PlaceBidHandler.accept', http],
+  [
+    'AUTH-04',
+    `${backend}/identity/src/application/resolve-session.ts`,
+    'ResolveSession.execute',
+    http,
+  ],
+  ['LOT-01', aggregate, 'AuctionAggregate.publish', golden],
+  ['LOT-02', `${domain}/auction-phase.ts`, 'phaseAt', golden],
+  [
+    'LOT-03',
+    `${domain}/policies/extension.policy.ts`,
+    'extendedDeadline',
+    [
+      `${backend}/auction/test/trading.test.cjs`,
+      'LOT-03: 31, 30, 8 секунд и жёсткая граница',
+      'pnpm test',
+    ],
+  ],
+  ['BID-01', `${domain}/value-objects/price.ts`, 'Price.parse', race('boundaries')],
+  ['BID-02', aggregate, 'AuctionAggregate.placeBid', race('boundaries')],
+  ['BID-03', bid, 'PlaceBidHandler.accept', golden],
+  ['IDEM-01', replay, 'PgIdempotencyStore.execute', golden, rollback, browser],
+  ['IDEM-02', replay, 'PgIdempotencyStore.execute', race('boundaries')],
+  ['RACE-01', `${domain}/policies/bidding.policy.ts`, 'checkOffer', race('wallets')],
+  [
+    'RACE-02',
+    `${ledger}/application/ledger-writer.ts`,
+    'TransactionLedger.lockForBid',
+    race('wallets'),
+  ],
+  [
+    'RACE-03',
+    `${persistence}/pg-wallet.repository.ts`,
+    'PgWalletRepository.lockWallets',
+    race('cross'),
+  ],
+  ['RACE-04', bid, 'PlaceBidHandler.accept', race('waitPastDeadline')],
+  ['RACE-05', close, 'CloseAuctionHandler.closeNext', race('closing')],
+  ['RACE-06', aggregate, 'AuctionAggregate.cancel', race('cancel')],
+  ['FAIL-01', bid, 'PlaceBidHandler.accept', golden, rollback],
+  [
+    'FAIL-02',
+    close,
+    'CloseAuctionHandler.closeNext',
+    integration('failures/restart-worker', 'restartWorker'),
+  ],
+  [
+    'FAIL-03',
+    `${backend}/platform/src/outbox/publish-batch.ts`,
+    'OutboxPublisher.publishBatch',
+    integration('failures/publisher-crash', 'recover'),
+  ],
+  [
+    'FAIL-04',
+    close,
+    'CloseAuctionHandler.closeNext',
+    integration('failures/publisher-crash', 'outage'),
+  ],
+  ['LIVE-01', `${details}/use-trading-session.ts`, 'useTradingSession', browser],
+  ['LIVE-02', `${details}/refresh-scheduler.ts`, 'createRefreshScheduler', browser],
+  ['LIVE-03', `${web}/features/place-bid/ui/bid-form.tsx`, 'BidForm', browser],
+  ['UI-01', `${web}/features/place-bid/ui/confirm-bid-dialog.tsx`, 'ConfirmBidDialog', browser],
+  [
+    'REP-01',
+    `${backend}/reporting/src/infrastructure/pg-summary-reader.ts`,
+    'PgSummaryReader.summary',
+    integration('reporting/reports', 'reports'),
+  ],
+  [
+    'OPS-01',
+    'apps/cli/src/commands/ledger-check.ts',
+    'checkLedger',
+    ['scripts/restore.mjs', 'verifyRestore', 'pnpm test:smoke'],
+  ],
+];
+
+// Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.
+export const regressions = [
+  [
+    'F2',
+    `${details}/refresh-scheduler.ts`,
+    'createRefreshScheduler',
+    unit('refresh-scheduler', 'F2: 600 событий за 18 секунд, сверка не вытеснена потоком'),
+    unit('refresh-scheduler', 'LIVE-02: пропущенный сигнал, потеря сокета и возврат из offline'),
+    browser,
+  ],
+  [
+    'F3',
+    `${web}/shared/lib/command-intent.ts`,
+    'commandIntent',
+    unit('command-intent', 'F3: причина и версия фиксируются до окончательного ответа'),
+    ['tests/e2e/seller-intent.mjs', 'verifySellerIntent', 'pnpm test:e2e'],
+  ],
+  [
+    'F5',
+    `${web}/features/edit-auction/model/build-draft-patch.ts`,
+    'buildDraftPatch',
+    unit('draft-patch', 'F5: очистка полей отправляет null только для изменённых значений'),
+    integration('auctions/draft-patch', 'checkDraftPatch'),
+    ['tests/e2e/draft-patch.mjs', 'verifyDraftPatch', 'pnpm test:e2e'],
+  ],
+  [
+    'F6',
+    `${web}/views/auction-details/server.ts`,
+    'loadAuction',
+    ['tests/e2e/dev-ssr.mjs', 'verifyDevSsr', 'pnpm test:dev'],
+    ['tests/e2e/organization-context.mjs', 'verifyOrganizationContext', 'pnpm test:e2e'],
+    ['tests/e2e/organization-context.mjs', 'verifyOrganizationOnboarding', 'pnpm test:e2e'],
+  ],
+];

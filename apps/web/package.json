@@ -8,11 +8,12 @@
     "build": "next build",
     "start": "next start",
     "dev": "next dev",
-    "lint": "oxlint app",
+    "lint": "oxlint app src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@tradeflow/contracts": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/react-query": "^5.108.9",
     "class-variance-authority": "^0.7.1",

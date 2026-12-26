@@ -76,7 +76,7 @@ function timings() {
 
 const once = ['run', '--rm', '-T', '--no-deps'];
 try {
-  run('build', 'api', 'web');
+  run('build', 'api', 'worker', 'migrate', 'web');
   for (const profile of requested.length ? requested : profiles) {
     console.log(`Профиль ${profile}`);
     run(
@@ -98,9 +98,25 @@ try {
     writeFileSync(`artifacts/load-${profile}.json`, JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
     assert.equal(load.status, 0);
-    if (profile === 'catalog') assert(report.attempts > 0 && report.elapsedMs >= 210000);
-    else assert.equal(report.attempts, { various: 3000, closing: 50, hot: 100 }[profile]);
-    assert.equal(report.dropped + report.errors + report.timeouts, 0);
+    if (profile === 'catalog') {
+      const { pool, warmupRequests, warmupErrors, byKind, uniqueCards, repeatRate } =
+        report.catalog;
+      assert.equal(pool, 10000);
+      assert.equal(pool, state.auctions);
+      assert(report.elapsedMs >= 210000 && warmupRequests > 0);
+      assert.equal(warmupErrors, 0);
+      let total = 0;
+      for (const kind of ['list', 'search', 'card']) {
+        const { requests, errors, p50, p95, p99 } = byKind[kind];
+        assert(requests > 0 && [p50, p95, p99].every(Number.isFinite));
+        assert.equal(errors, 0);
+        total += requests;
+      }
+      assert.equal(total, report.attempts);
+      assert(uniqueCards > 100 && uniqueCards <= Math.min(pool, byKind.card.requests));
+      assert.equal(repeatRate, (byKind.card.requests - uniqueCards) / byKind.card.requests);
+    } else assert.equal(report.attempts, { various: 3000, closing: 50, hot: 100 }[profile]);
+    assert.equal(report.dropped + report.errors + report.timeouts + report.incomplete, 0);
     if (profile !== 'catalog') {
       assert.equal(report.success, state.bids);
       assert.equal(application.lockMs.count, report.attempts);

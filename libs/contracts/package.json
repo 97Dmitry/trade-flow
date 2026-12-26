@@ -1,5 +1,42 @@
 {
   "name": "@tradeflow/contracts",
   "private": true,
-  "types": "api.d.ts"
+  "type": "module",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && cp api.d.ts dist/api.d.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test *.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  },
+  "nx": {
+    "tags": [
+      "scope:contracts",
+      "type:contract"
+    ],
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/dist"
+        ]
+      },
+      "test": {
+        "dependsOn": [
+          "build"
+        ]
+      }
+    }
+  }
 }

@@ -1,34 +1,62 @@
-# language=Dockerfile
-# TradeFlow API — multi-stage build
-FROM node:26-alpine AS base
+FROM node:26-alpine AS builder
 WORKDIR /app
 RUN npm install -g pnpm@12.30.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
+COPY apps/worker/package.json apps/worker/
+COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY libs/contracts/package.json libs/contracts/
-
-FROM base AS runtime-deps
+COPY libs/backend/auction/package.json libs/backend/auction/
+COPY libs/backend/audit/package.json libs/backend/audit/
+COPY libs/backend/identity/package.json libs/backend/identity/
+COPY libs/backend/ledger/package.json libs/backend/ledger/
+COPY libs/backend/notifications/package.json libs/backend/notifications/
+COPY libs/backend/organization/package.json libs/backend/organization/
+COPY libs/backend/platform/package.json libs/backend/platform/
+COPY libs/backend/reporting/package.json libs/backend/reporting/
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    pnpm --filter @tradeflow/api install --prod --frozen-lockfile
-
-FROM base AS builder
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    pnpm --filter @tradeflow/api install --frozen-lockfile
-COPY apps/api/src apps/api/src
-COPY apps/api/tsconfig.json apps/api/
+    pnpm --filter '!@tradeflow/web' install --frozen-lockfile
+COPY nx.json tsconfig.base.json tsconfig.server.json ./
+COPY apps/api apps/api
+COPY apps/worker apps/worker
+COPY apps/cli apps/cli
+COPY libs/backend libs/backend
 COPY libs/contracts libs/contracts
-COPY tsconfig.base.json ./
-RUN pnpm --dir apps/api build
+RUN NX_DAEMON=false NX_NO_CLOUD=true pnpm exec nx run-many -t build -p api worker cli
 
-FROM node:26-alpine AS run
+# В локальных зависимостях оставляем только собранный пакет и его манифест.
+RUN for pkg in apps/api apps/worker apps/cli libs/backend/* libs/contracts; do \
+      find "$pkg" -mindepth 1 -maxdepth 1 ! -name dist ! -name package.json ! -name node_modules -exec rm -rf {} +; \
+    done
+FROM builder AS tools
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm --filter @tradeflow/cli --prod deploy --legacy /prod/cli
+
+FROM builder AS service
+# Удаляем точки входа CLI до того, как pnpm скопирует пакеты в образы сервисов.
+COPY infra/service-packages.mjs ./
+RUN node service-packages.mjs
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm --filter @tradeflow/api --prod deploy --legacy /prod/api && \
+    pnpm --filter @tradeflow/worker --prod deploy --legacy /prod/worker
+
+FROM node:26-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=runtime-deps /app/node_modules /app/node_modules
-COPY --from=runtime-deps /app/apps/api/node_modules /app/apps/api/node_modules
-COPY --from=builder /app/apps/api/dist /app/apps/api/dist
+USER node
+
+FROM runtime AS worker
+COPY --from=service /prod/worker apps/worker
+CMD ["node", "apps/worker/dist/main.js"]
+
+FROM runtime AS cli
+COPY --from=tools /prod/cli apps/cli
 COPY db/migrations db/migrations
 COPY db/bootstrap db/bootstrap
+ENTRYPOINT ["node", "apps/cli/dist/main.js"]
+
+FROM runtime AS api
+COPY --from=service /prod/api apps/api
 EXPOSE 3001
-USER node
-CMD ["node", "/app/apps/api/dist/src/main.js"]
+CMD ["node", "apps/api/dist/main.js"]

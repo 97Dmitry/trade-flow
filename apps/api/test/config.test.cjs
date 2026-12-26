@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { validateRuntime } = require('../dist/src/core/config');
+const { validateRuntime } = require('@tradeflow/platform');
 
 test('Конфигурация: HTTP только на loopback в demo, пароли БД не отражаются в ошибках', () => {
   const env = {

@@ -1,38 +1,40 @@
+import './bootstrap/database';
 import { Module } from '@nestjs/common';
-import { HealthController } from './health';
-import { HealthService } from './health';
-import { CoreModule } from './core/core.module';
-import { OutboxModule } from './outbox/outbox.module';
-import { NotificationsModule } from './notifications/notifications.module';
-import { ReportsModule } from './reports/reports.module';
-import { AuditModule } from './audit/audit.module';
-import { UserModule } from './user/user.module';
-import { AuthModule } from './auth/auth.module';
-import { OrganizationModule } from './organization/organization.module';
-import { LedgerModule } from './ledger/ledger.module';
-import { AuctionModule } from './auction/auction.module';
-import { WorkspaceModule } from './workspace/workspace.module';
-import { RealtimeModule } from './realtime/realtime.module';
-import { MetricsModule } from './metrics/metrics.module';
-import { RequestGuard } from './request.guard';
+import { apiContexts } from './bootstrap/register-contexts';
+import { RateLimiter } from './http/access/rate-limit.guard';
+import { RequestGuard } from './http/access/request.guard';
+import { HealthService } from './http/health/health.service';
+import { HealthController } from './http/health/health.controller';
+import { MetricsController } from './http/metrics/metrics.controller';
+import { AuthController } from './http/auth/auth.controller';
+import { OrganizationController } from './http/organizations/organization.controller';
+import { InvitationController } from './http/organizations/invitation.controller';
+import { AuctionController, CategoryController } from './http/auctions/auction.controller';
+import { BidsController } from './http/auctions/bids.controller';
+import { WalletController } from './http/wallet/wallet.controller';
+import { AuditController } from './http/audit/audit.controller';
+import { NotificationController } from './http/notifications/notification.controller';
+import { WorkspaceController } from './http/workspace/workspace.controller';
+import { ReportsController } from './http/reports/reports.controller';
+import { RealtimeModule } from './realtime';
 
 @Module({
-  imports: [
-    CoreModule,
-    OutboxModule,
-    NotificationsModule,
-    ReportsModule,
-    AuditModule,
-    UserModule,
-    AuthModule,
-    OrganizationModule,
-    LedgerModule,
-    AuctionModule,
-    WorkspaceModule,
-    RealtimeModule,
-    MetricsModule,
+  imports: [...apiContexts, RealtimeModule],
+  controllers: [
+    HealthController,
+    MetricsController,
+    AuthController,
+    OrganizationController,
+    InvitationController,
+    CategoryController,
+    AuctionController,
+    BidsController,
+    WalletController,
+    AuditController,
+    NotificationController,
+    WorkspaceController,
+    ReportsController,
   ],
-  controllers: [HealthController],
-  providers: [HealthService, RequestGuard],
+  providers: [HealthService, RateLimiter, RequestGuard],
 })
 export class AppModule {}

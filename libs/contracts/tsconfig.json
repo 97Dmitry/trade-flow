@@ -1,4 +1,12 @@
 {
-  "compilerOptions": { "strict": true, "target": "ES2022", "noEmit": true, "types": [] },
-  "include": ["*.ts"]
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "rootDir": ".",
+    "outDir": "dist",
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["*.ts", "src/**/*.ts"]
 }

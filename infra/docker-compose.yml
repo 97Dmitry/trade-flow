@@ -1,7 +1,6 @@
-x-api: &api
-  image: ${COMPOSE_PROJECT_NAME}-api:latest
-  pull_policy: never
-  init: true
+x-backend: &backend
+  context: ..
+  dockerfile: infra/api.Dockerfile
 
 x-env: &env
   DATABASE_URL: postgresql://tradeflow_app:${APP_DB_PASSWORD:-tradeflow_app_dev}@postgres:5432/tradeflow
@@ -39,19 +38,24 @@ services:
       interval: 2s
       retries: 20
   migrate:
-    <<: *api
+    image: ${COMPOSE_PROJECT_NAME}-cli:latest
+    pull_policy: never
+    init: true
+    build:
+      <<: *backend
+      target: cli
     environment:
       TRADEFLOW_MODE: demo
       DATABASE_URL: postgresql://tradeflow:${POSTGRES_PASSWORD:-tradeflow_dev}@postgres:5432/tradeflow
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-tradeflow_app_dev}
     depends_on:
       postgres: {condition: service_healthy}
-    command: ["node", "apps/api/dist/src/core/migrations-runner.js"]
+    command: ["db:migrate"]
   api:
-    <<: *api
+    init: true
     build:
-      context: ..
-      dockerfile: infra/api.Dockerfile
+      <<: *backend
+      target: api
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_started}
@@ -62,12 +66,14 @@ services:
       timeout: 4s
       retries: 20
   worker:
-    <<: *api
+    init: true
+    build:
+      <<: *backend
+      target: worker
     environment: *runtime
     restart: on-failure
     depends_on:
       migrate: {condition: service_completed_successfully}
-    command: ["node", "apps/api/dist/src/worker.js"]
   web:
     build:
       context: ..
@@ -77,6 +83,8 @@ services:
       api: {condition: service_healthy}
     environment:
       HOSTNAME: 0.0.0.0
+      API_BASE_URL: http://api:3001
+      TRADEFLOW_MODE: demo
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
       interval: 3s
@@ -99,14 +107,15 @@ services:
       timeout: 4s
       retries: 20
   tools:
-    <<: *api
+    image: ${COMPOSE_PROJECT_NAME}-cli:latest
+    pull_policy: never
+    init: true
     profiles: [tools]
     depends_on:
       migrate: {condition: service_completed_successfully}
     environment:
       <<: *env
       NODE_ENV: development
-    entrypoint: ["node", "apps/api/dist/src/tools/cli.js"]
   prometheus:
     image: prom/prometheus:v3.5.0
     profiles: [observability]

@@ -1,14 +1,16 @@
 {
   "name": "web",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "sourceRoot": "apps/web/app",
+  "sourceRoot": "apps/web/src",
   "projectType": "application",
   "targets": {
     "build": {
       "executor": "nx:run-commands",
       "options": {
         "command": "pnpm --dir apps/web build",
-        "env": { "NODE_ENV": "production" }
+        "env": {
+          "NODE_ENV": "production"
+        }
       },
       "outputs": ["{workspaceRoot}/apps/web/.next"]
     },
@@ -16,7 +18,9 @@
       "executor": "nx:run-commands",
       "options": {
         "command": "pnpm --dir apps/web start",
-        "env": { "NODE_ENV": "production" }
+        "env": {
+          "NODE_ENV": "production"
+        }
       }
     },
     "dev": {
@@ -44,5 +48,5 @@
       }
     }
   },
-  "tags": ["scope:web"]
+  "tags": ["scope:web", "type:app"]
 }

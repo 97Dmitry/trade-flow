@@ -1,23 +1,28 @@
 import { Injectable } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 import { isUUID } from 'class-validator';
-import { SessionService, sessionToken } from '../auth';
+import { AuctionQueries } from '@tradeflow/auction';
+import type {
+  AuctionSubscription,
+  OrganizationSubscription,
+  SubscriptionAck,
+} from '@tradeflow/contracts';
+import { ResolveSession } from '@tradeflow/identity';
+import { sessionToken } from '../http/auth/cookie';
 import { RealtimeAccess, type Access } from './realtime-access';
-import { AuctionQueries } from '../auction';
-import type { EventPublisher } from '../outbox';
 
-type Subscription = { organizationId: string; auctionId?: string };
-type Ack = (result: { ok: boolean; code?: string }) => void;
+type Subscription = OrganizationSubscription & Partial<AuctionSubscription>;
+type Ack = (result: SubscriptionAck) => void;
 
 @Injectable()
-export class AuctionGateway implements EventPublisher {
+export class AuctionGateway {
   private io?: Server;
   private timer?: NodeJS.Timeout;
   private clients = new Map<Socket, Subscription | undefined>();
   constructor(
-    private sessions: SessionService,
-    private access: RealtimeAccess,
-    private auctions: AuctionQueries,
+    private readonly sessions: ResolveSession,
+    private readonly access: RealtimeAccess,
+    private readonly auctions: AuctionQueries,
   ) {}
 
   setIo(io: Server) {
@@ -25,10 +30,10 @@ export class AuctionGateway implements EventPublisher {
     io.use(async (socket, next) => {
       try {
         const token = sessionToken(socket.handshake.headers.cookie);
-        const session = token && (await this.sessions.validate(token));
+        const session = token && (await this.sessions.execute(token));
         if (session) {
-          socket.data.userId = session.user_id;
-          socket.data.sessionId = session.id;
+          socket.data.userId = session.userId;
+          socket.data.sessionId = session.sessionId;
           return next();
         }
       } catch {
@@ -48,18 +53,17 @@ export class AuctionGateway implements EventPublisher {
         socket.on(event, async (input: Subscription, ack?: Ack) => {
           const reply = typeof ack === 'function' ? ack : () => {};
           try {
-            if (
-              !isUUID(input?.organizationId) ||
-              (event === 'auction.subscribe' && !isUUID(input?.auctionId))
-            )
+            if (!isUUID(input?.organizationId))
               return reply({ ok: false, code: 'VALIDATION_ERROR' });
-            const attempt = ++revision;
             const target: Subscription = { organizationId: input.organizationId.toLowerCase() };
             if (event === 'auction.subscribe') {
-              const auction = await this.auctions.getAuction(input.auctionId!);
-              if (!auction?.published_at) return reply({ ok: false, code: 'NOT_FOUND' });
-              target.auctionId = auction.id;
+              if (!input.auctionId || !isUUID(input.auctionId))
+                return reply({ ok: false, code: 'VALIDATION_ERROR' });
+              target.auctionId = input.auctionId.toLowerCase();
             }
+            const attempt = ++revision;
+            if (target.auctionId && !(await this.auctions.isPublished(target.auctionId)))
+              return reply({ ok: false, code: 'NOT_FOUND' });
             const roles = await this.access.check([
               { sessionId: socket.data.sessionId, organizationId: target.organizationId },
             ]);
@@ -129,7 +133,7 @@ export class AuctionGateway implements EventPublisher {
     this.send(
       (sub) => sub?.organizationId === id,
       (s, role) => {
-        if (event === 'wallet.changed' && ['OWNER', 'TRADER'].includes(role))
+        if (event === 'wallet.changed' && this.access.canReceiveWallet(role))
           s.emit(event, { eventId: data.eventId, version: data.version });
       },
     );

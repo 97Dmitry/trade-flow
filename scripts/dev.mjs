@@ -4,7 +4,8 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { globSync } from 'node:fs';
+import { verifyDevSsr } from '../tests/e2e/dev-ssr.mjs';
 
 const check = process.argv.includes('--check');
 const id = randomBytes(8).toString('hex');
@@ -80,7 +81,7 @@ async function waitForApi(baseURL) {
 }
 
 // Проверка маршрутизации через dev-сервер использует собственную временную БД.
-async function verify() {
+async function verify(runtime) {
   await waitForApi(origin);
   assert.equal((await fetch(`${origin}/login`)).status, 200);
   const { io } = createRequire(new URL('../apps/web/package.json', import.meta.url))(
@@ -98,7 +99,16 @@ async function verify() {
   } finally {
     socket.close();
   }
-  console.log('Dev: Web, API, Redis, PostgreSQL и защита WebSocket работают');
+  const demo = (command) =>
+    JSON.parse(
+      execFileSync(process.execPath, [cli, command], {
+        env: { ...runtime, NODE_ENV: 'test' },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'inherit'],
+      }),
+    );
+  await verifyDevSsr(origin, demo('demo:round'), demo('demo:catalog'));
+  console.log('Dev: SSR каталога и карточки, HTTP, Redis, PostgreSQL и защита WebSocket работают');
 }
 
 const localDocker = execFileSync(
@@ -107,17 +117,18 @@ const localDocker = execFileSync(
   { env: base, encoding: 'utf8' },
 );
 assert(localDocker.startsWith('unix://'), 'Local Docker socket required');
-const out = 'apps/api/dist-dev';
-const compile = ['exec', 'tsc', '-p', 'apps/api', '--outDir', out, '--noEmitOnError'];
+const cli = 'apps/cli/dist/main.js';
+execFileSync('pnpm', ['build:server'], {
+  env: { ...base, NX_DAEMON: 'false', NX_NO_CLOUD: 'true' },
+  stdio: 'inherit',
+});
 try {
-  rmSync(out, { force: true, recursive: true });
-  execFileSync('pnpm', compile, { env: base, stdio: 'inherit' });
   compose('up', '--wait', '-d');
   const pgPort = port('postgres', '5432'),
     redisPort = port('redis', '6379');
   const db = `127.0.0.1:${pgPort}/${name}`;
   const mode = { ...base, NODE_ENV: 'development', TRADEFLOW_MODE: 'demo' };
-  execFileSync(process.execPath, [`${out}/src/core/migrations-runner.js`], {
+  execFileSync(process.execPath, [cli, 'db:migrate'], {
     env: {
       ...mode,
       DATABASE_URL: `postgresql://tradeflow:${credentials.DEV_DB_PASSWORD}@${db}`,
@@ -135,20 +146,33 @@ try {
   console.log(
     `TradeFlow ${origin} · API 127.0.0.1:${api} · PostgreSQL 127.0.0.1:${pgPort} · Redis 127.0.0.1:${redisPort}`,
   );
-  watch('pnpm', [...compile, '--watch', '--preserveWatchOutput'], base);
-  for (const file of ['main', 'worker']) {
+  // В одноразовой проверке используем ровно результат сборки Nx, без повторной записи dist.
+  if (!check) {
+    const projects = [
+      'libs/contracts/tsconfig.build.json',
+      ...globSync('libs/backend/*/tsconfig.json'),
+      'apps/api',
+      'apps/worker',
+      'apps/cli',
+    ];
     watch(
-      process.execPath,
-      ['--watch', '--watch-preserve-output', `${out}/src/${file}.js`],
-      runtime,
+      'pnpm',
+      ['exec', 'tsc', '--build', ...projects, '--watch', '--preserveWatchOutput'],
+      base,
     );
   }
-  if (await Promise.race([stop.promise, waitForApi(`http://127.0.0.1:${api}`).then(() => true)])) {
+  for (const app of ['api', 'worker']) {
+    const flags = check ? [] : ['--watch', '--watch-preserve-output'];
+    watch(process.execPath, [...flags, `apps/${app}/dist/main.js`], runtime);
+  }
+  const apiOrigin = `http://127.0.0.1:${api}`;
+  if (await Promise.race([stop.promise, waitForApi(apiOrigin).then(() => true)])) {
     watch('pnpm', ['--dir', 'apps/web', 'dev', '--hostname', '127.0.0.1', '--port', String(web)], {
-      ...base,
+      ...mode,
+      API_BASE_URL: apiOrigin,
       API_PORT: api,
     });
-    await (check ? Promise.race([stop.promise, verify()]) : stop.promise);
+    await (check ? Promise.race([stop.promise, verify(runtime)]) : stop.promise);
   }
 } finally {
   try {

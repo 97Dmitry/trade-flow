@@ -2,12 +2,15 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
-const { AppDataSource: db } = require('../dist/src/data-source');
-const { UnitOfWork } = require('../dist/src/core/services/unit-of-work');
-const { TimeService } = require('../dist/src/core/services/time.service');
-const { SessionService } = require('../dist/src/auth/services/session.service');
-const { LedgerService } = require('../dist/src/ledger/services/ledger.service');
-const { reconcile } = require('../dist/src/ledger/reconciliation');
+const { AppDataSource: db, UnitOfWork } = require('@tradeflow/platform');
+const { configureDatabase } = require('@tradeflow/platform/persistence');
+const { createDemoUser, createDemoSession } = require('@tradeflow/identity/cli');
+const { createDemoOrganization } = require('@tradeflow/organization/cli');
+const { LedgerWriter, reconcile } = require('@tradeflow/ledger');
+const { createDemoCredits } = require('@tradeflow/ledger/cli');
+const { identityEntities } = require('@tradeflow/identity/persistence');
+const { organizationEntities } = require('@tradeflow/organization/persistence');
+const { ledgerEntities } = require('@tradeflow/ledger/persistence');
 
 const [, , command, profile] = process.argv;
 const sizes = { catalog: [50, 10000], various: [50, 100], hot: [100, 1], closing: [50, 101] };
@@ -19,28 +22,22 @@ assert.match(process.env.TEST_DATABASE, /^tf_test_[a-f0-9]{16}$/);
 assert.equal(target.host, 'postgres:5432');
 assert.equal(target.pathname, `/${process.env.TEST_DATABASE}`);
 assert.equal(target.search, '');
+configureDatabase([...identityEntities, ...organizationEntities, ...ledgerEntities]);
 
 async function seed() {
-  const ledger = new LedgerService();
-  const sessions = new SessionService(new TimeService());
+  const ledger = new LedgerWriter();
   const unit = new UnitOfWork();
   const users = await unit.run(async (m) => {
     assert.equal((await m.query('SELECT 1 FROM users LIMIT 1')).length, 0);
     const result = [];
     for (let i = 0; i <= buyers; i++) {
-      const actor = randomUUID(),
-        org = randomUUID();
-      await m.query(
-        `INSERT INTO users(id,email_normalized,password_hash,display_name) VALUES ($1,$2,'disabled','Нагрузка')`,
-        [actor, `${actor}@example.invalid`],
-      );
-      await m.query(`INSERT INTO organizations(id,name) VALUES ($1,$2)`, [org, `Компания ${i}`]);
-      await m.query(`INSERT INTO memberships(org_id,user_id,role) VALUES ($1,$2,'OWNER')`, [
-        org,
-        actor,
-      ]);
-      await ledger.createWalletWithAccounts(m, org, 'RUB');
-      if (i) await ledger.credit(m, org, 'test', '15000000');
+      const actor = await createDemoUser(m, {
+        email: `${randomUUID()}@example.invalid`,
+        passwordHash: 'disabled',
+        displayName: 'Нагрузка',
+      });
+      const org = await createDemoOrganization(m, ledger, `Компания ${i}`, actor);
+      if (i) await createDemoCredits(m).credit(org, randomUUID(), '15000000');
       result.push({ actor, org });
     }
     return result;
@@ -48,7 +45,7 @@ async function seed() {
   const [seller, ...traders] = users;
   const accounts = [];
   for (const { actor, org } of traders) {
-    const { token, csrfToken } = await sessions.create({ id: actor }, 1);
+    const { token, csrfToken } = await createDemoSession(actor);
     accounts.push({ org, token, csrfToken });
   }
   const closing = profile === 'closing';
@@ -66,10 +63,11 @@ async function seed() {
       'Казань',1,'шт',100000,100,$5::int,'PUBLISHED',2,deadline-$5::int*interval '1 second',
       deadline-$5::int*interval '1 second',deadline,deadline,deadline+interval '10 minutes'
     FROM slots RETURNING id, ends_at
-  ) SELECT id FROM items ORDER BY ends_at,id LIMIT 100`,
+  ) SELECT id FROM items ORDER BY ends_at,id`,
       [seller.org, seller.actor, lots, closing, closing ? 120 : 610],
     ),
   );
+  assert.equal(auctions.length, lots);
   return { profile, accounts, ids: auctions.map((a) => a.id) };
 }
 

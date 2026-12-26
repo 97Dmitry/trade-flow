@@ -1541,43 +1541,99 @@
                     "maxLength": 140
                   },
                   "description": {
-                    "type": "string",
-                    "minLength": 20,
-                    "maxLength": 5000
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 20,
+                        "maxLength": 5000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "categoryId": {
-                    "type": "string",
-                    "format": "uuid"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "city": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "quantity": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000000
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "unit": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "startMinor": {
-                    "type": "string",
-                    "pattern": "^(0|[1-9][0-9]*)$",
-                    "examples": [
-                      "10500000"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$",
+                        "examples": [
+                          "10500000"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "stepMinor": {
-                    "type": "string",
-                    "pattern": "^(0|[1-9][0-9]*)$",
-                    "examples": [
-                      "10500000"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$",
+                        "examples": [
+                          "10500000"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "durationSeconds": {
-                    "type": "integer",
-                    "minimum": 120,
-                    "maximum": 604800
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 120,
+                        "maximum": 604800
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "startsAt": {
                     "anyOf": [

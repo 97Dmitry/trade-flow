@@ -1,7 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  globSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 // pnpm 12 хранит служебный граф и граф workspace отдельными YAML-документами.
@@ -9,6 +17,13 @@ import assert from 'node:assert/strict';
 const documents = readFileSync('pnpm-lock.yaml', 'utf8')
   .split(/^---\s*$/m)
   .filter((s) => s.trim());
+assert.equal(documents.length, 2, 'Ожидались графы pnpm и workspace');
+const manifests = [
+  'package.json',
+  ...globSync('apps/*/package.json'),
+  ...globSync('libs/*/package.json'),
+  ...globSync('libs/backend/*/package.json'),
+];
 const temp = mkdtempSync(join(tmpdir(), 'tradeflow-scan-'));
 // Контейнер без DAC_OVERRIDE читает только вложенный каталог с публичными манифестами.
 const dir = join(temp, 'manifests');
@@ -17,10 +32,10 @@ const image =
 try {
   for (const [i, document] of documents.entries()) {
     assert.match(document, /^lockfileVersion:/m);
-    for (const relative of ['.', 'apps/api', 'apps/web', 'libs/contracts']) {
-      const target = join(dir, String(i), relative);
-      mkdirSync(target, { recursive: true });
-      copyFileSync(join(relative, 'package.json'), join(target, 'package.json'));
+    for (const manifest of manifests) {
+      const target = join(dir, String(i), manifest);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(manifest, target);
     }
     writeFileSync(join(dir, String(i), 'pnpm-lock.yaml'), document);
   }

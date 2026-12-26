@@ -34,11 +34,12 @@ const fields = {
   durationSeconds: { ...int, minimum: 120, maximum: 604800 },
 };
 const schedule = { startsAt: { anyOf: [date, enumeration('now')] } };
+const draftFields = Object.fromEntries(
+  Object.entries(fields).map(([k, v]) => [k, k === 'title' ? v : nullable(v)]),
+);
 const lot = {
   id: uuid,
-  ...Object.fromEntries(
-    Object.entries(fields).map(([k, v]) => [k, k === 'title' ? v : nullable(v)]),
-  ),
+  ...draftFields,
   phase,
   status: enumeration('DRAFT', 'PUBLISHED', 'CANCELLED', 'SOLD', 'UNSOLD'),
   version: int,
@@ -278,7 +279,7 @@ route('post', '/auctions', 'draft', ref('Auction'), {
 });
 route('patch', '/auctions/{id}', 'edit', ref('Auction'), {
   key: 'optional',
-  body: obj({ ...fields, ...schedule, expectedVersion: int }, ['expectedVersion']),
+  body: obj({ ...draftFields, ...schedule, expectedVersion: int }, ['expectedVersion']),
 });
 route('post', '/auctions/{id}/publish', 'publish', ref('Auction'), command);
 route('post', '/auctions/{id}/cancel', 'cancel', ref('Auction'), {

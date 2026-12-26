@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-Здесь зафиксированы результаты локальных прогонов по этапам. Актуальная регрессия и ограничения — в [R15](#r15).
+Последняя проверка документации и 34 критериев — [R18](#r18). Полный прогон после рефакторинга, нагрузка и ограничения удалённого CI — [R17](#r17). Предыдущие записи относятся к указанным в них версиям.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -32,19 +32,19 @@
 <a id="r06"></a>
 ## R06 · Журнал проводок
 
-`pnpm test:integration` — [FIN-01 и FIN-06](../apps/api/test/finance.cjs). Пустые, нулевые и несбалансированные операции отклонены. Две независимые сверки обнаружили расхождение на копейку, остаток остался неизменным.
+`pnpm test:integration` — [FIN-01 и FIN-06](../tests/integration/ledger/posting.test.cjs). Пустые, нулевые и несбалансированные операции отклонены. Две независимые сверки обнаружили расхождение на копейку, остаток остался неизменным.
 
 <a id="r07"></a>
 ## R07 · Жизненный цикл лота
 
-`pnpm test:integration` — [LOT-01, LOT-02, BID-03, FIN-02, FIN-03, FIN-04, FIN-05, FAIL-01](../apps/api/test/golden.cjs). За шесть шагов зафиксированы восемь операций, шестнадцать строк, одна сделка. Сбой между снятием и установкой резерва полностью откатил смену лидера.
+`pnpm test:integration` — [LOT-01, LOT-02, BID-03, FIN-02, FIN-03, FIN-04, FIN-05, FAIL-01](../tests/integration/auctions/golden.test.cjs). За шесть шагов зафиксированы восемь операций, шестнадцать строк, одна сделка. Сбой между снятием и установкой резерва полностью откатил смену лидера.
 
-`pnpm --dir apps/api test` — [LOT-03](../apps/api/test/trading.test.cjs), формула продления и верхняя граница.
+`pnpm --dir apps/api test` — [LOT-03](../libs/backend/auction/test/trading.test.cjs), формула продления и верхняя граница.
 
 <a id="r08"></a>
 ## R08 · Расчёт и доставка
 
-`pnpm test:integration` — FAIL-02: после отказа в ставке на просроченный лот [запущен отдельный процесс](../apps/api/test/restart-worker.cjs). Зафиксированы одна сделка, один SETTLE и пустая очередь. Две конкурирующие выборки не пересеклись; неверный токен не подтвердил и не отложил запись. `docker compose --profile '*' config --quiet`, `pnpm --dir apps/api test`, `pnpm docs:check` прошли. Сбой брокера и принудительная остановка между публикацией и подтверждением проверяются отдельно.
+`pnpm test:integration` — FAIL-02: после отказа в ставке на просроченный лот [запущен отдельный процесс](../tests/integration/failures/restart-worker.test.cjs). Зафиксированы одна сделка, один SETTLE и пустая очередь. Две конкурирующие выборки не пересеклись; неверный токен не подтвердил и не отложил запись. `docker compose --profile '*' config --quiet`, `pnpm --dir apps/api test`, `pnpm docs:check` прошли. Сбой брокера и принудительная остановка между публикацией и подтверждением проверяются отдельно.
 
 <a id="r09"></a>
 ## R09 · Контракт
@@ -54,25 +54,25 @@
 <a id="r10"></a>
 ## R10 · Кабинеты и выписка
 
-`pnpm test:integration` — [REP-01](../apps/api/test/reports.cjs): три сессии, одна продажа на 110 000 ₽, у покупателей 100% и 0% побед. У отменённого и непроданного лотов сделок нет. Проверены граница периода, совпадение строк CSV с выпиской, курсоры, приватность сделки, повтор отметки о прочтении.
+`pnpm test:integration` — [REP-01](../tests/integration/reporting/reports.test.cjs): три сессии, одна продажа на 110 000 ₽, у покупателей 100% и 0% побед. У отменённого и непроданного лотов сделок нет. Проверены граница периода, совпадение строк CSV с выпиской, курсоры, приватность сделки, повтор отметки о прочтении.
 
 <a id="r11"></a>
 ## R11 · Интерфейс
 
-`pnpm test:e2e` — [UI-01](../scripts/e2e.mjs) в Chromium: 390, 768 и 1440 px, клавиатура, возврат фокуса, сообщение о минимуме. Продавец исправил и опубликовал лот. Цена выросла с 100 000 до 110 000 ₽, последняя ставка продлила торги. Продавец и покупатели увидели результат. По второму лоту проведена сделка на 101,01 ₽, финансовая сверка после обеих сделок прошла.
+`pnpm test:e2e` — [UI-01](../tests/e2e/auction-round.mjs) в Chromium: 390, 768 и 1440 px, клавиатура, возврат фокуса, сообщение о минимуме. Продавец исправил и опубликовал лот. Цена выросла с 100 000 до 110 000 ₽, последняя ставка продлила торги. Продавец и покупатели увидели результат. По второму лоту проведена сделка на 101,01 ₽, финансовая сверка после обеих сделок прошла.
 
 <a id="r12"></a>
 ## R12 · Конкурентность и отказы
 
 `env TF_RACE_SEED=430 pnpm test:race` — отдельный запуск всех шести гонок в чистом окружении прошёл.
 
-`env TF_RACE_SEED=429 pnpm test:integration` — [RACE-01, RACE-02, RACE-03, RACE-04, RACE-05 и RACE-06](../apps/api/test/races.cjs) по 20 серий на разных подключениях. Наблюдатель проверял состояние после commit. BID-01, BID-02 и IDEM-02: копейки, второй трейдер, нулевой остаток, конфликт ключа и повтор отказа после пополнения.
+`env TF_RACE_SEED=429 pnpm test:integration` — [RACE-01, RACE-02, RACE-03, RACE-04, RACE-05 и RACE-06](../tests/integration/auctions/races.test.cjs) по 20 серий на разных подключениях. Наблюдатель проверял состояние после commit. BID-01, BID-02 и IDEM-02: копейки, второй трейдер, нулевой остаток, конфликт ключа и повтор отказа после пополнения.
 
-[AUTH-01, AUTH-02, AUTH-03, AUTH-04](../apps/api/test/http.cjs): чужие JSON, CSV и подписка недоступны, отозванный доступ закрыт, три запрета ставок проверены на активном лоте. В stdout и stderr процесса не нашлись контрольные секреты. Отдельно в Chromium проверен HTML чужого черновика.
+[AUTH-01, AUTH-02, AUTH-03, AUTH-04](../tests/integration/identity/access.test.cjs): чужие JSON, CSV и подписка недоступны, отозванный доступ закрыт, три запрета ставок проверены на активном лоте. В stdout и stderr процесса не нашлись контрольные секреты. Отдельно в Chromium проверен HTML чужого черновика.
 
-[FAIL-03, FAIL-04](../apps/api/test/failures.cjs): остановка Redis, SIGKILL после публикации, внутри расчёта и после commit. Повтор после истечения аренды сохранил единственный расчёт, уведомления не удвоились.
+[FAIL-03, FAIL-04](../tests/integration/failures/publisher-crash.test.cjs): остановка Redis, SIGKILL после публикации, внутри расчёта и после commit. Повтор после истечения аренды сохранил единственный расчёт, уведомления не удвоились.
 
-`pnpm test:e2e` — [LIVE-01 и IDEM-01](../scripts/e2e.mjs): потеря ответа после commit, ставка конкурента, восстановление за 86 мс, повтор с тем же ключом без отката цены. Двадцать конкурентных повторов проверяет [BID-03](../apps/api/test/golden.cjs). LIVE-02: после исправления повторного подключения перезапуск API вернул сокеты в эфир, потерянный последний сигнал компенсирован чтением за 14,677 с. LIVE-03: сумма в диалоге не выросла, итог доступен после возврата сети. Это единичные измерения на локальном стенде.
+`pnpm test:e2e` — [LIVE-01 и IDEM-01](../tests/e2e/auction-round.mjs): потеря ответа после commit, ставка конкурента, восстановление за 86 мс, повтор с тем же ключом без отката цены. Двадцать конкурентных повторов проверяет [BID-03](../tests/integration/auctions/golden.test.cjs). LIVE-02: после исправления повторного подключения перезапуск API вернул сокеты в эфир, потерянный последний сигнал компенсирован чтением за 14,677 с. LIVE-03: сумма в диалоге не выросла, итог доступен после возврата сети. Это единичные измерения на локальном стенде.
 
 <a id="r13"></a>
 ## R13 · Наблюдаемость и нагрузка
@@ -93,10 +93,92 @@
 
 `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm format:check`, `pnpm api:check`, `pnpm docs:check`, `pnpm typecheck`, `pnpm test` и `pnpm build --skip-nx-cache` прошли локально с `NX_DAEMON=false NX_NO_CLOUD=true`. Сборка web использует production даже при `NODE_ENV=development` в локальном `.env`. Nx 24.2.1 пока не указывает TypeScript 7.1.2 в поддерживаемом диапазоне peer-зависимости. Все собственные пакеты используют этот компилятор.
 
-Проверены [границы модулей](../apps/api/test/boundaries.test.cjs), [графы API и worker](../apps/api/test/modules.cjs) и [правила ставок](../apps/api/test/trading.test.cjs). Worker не загружает HTTP-контроллеры. В API нет обработчика расчёта или публикации очереди.
+Проверены [границы модулей](../tests/architecture/backend-boundaries.test.cjs), [графы API и worker](../tests/architecture/nest-graphs.test.cjs) и [правила ставок](../libs/backend/auction/test/trading.test.cjs). Worker не загружает HTTP-контроллеры. В API нет обработчика расчёта или публикации очереди.
 
 `env TF_RACE_SEED=435 pnpm test:integration` — HTTP и права двух вкладок одной сессии, 20 серий RACE-01…06 и восстановление после остановки процессов. Обновление 0012 → 0013 сохранило данные BID-03; PostgreSQL отклонил 12 попыток нарушить ограничения.
 
 `pnpm test:dev`, `pnpm test:smoke` и `pnpm test:observability` прошли, включая восстановление резервной копии и трассировку до обеих публикаций. `pnpm test:e2e` проверил два аукциона, продление и четыре состояния фоновых лотов. В Chromium восстановление после потери ответа заняло 35 мс, после последнего пропущенного события — 14,682 с. После браузерного прогона для ссылки из журнала проводок на аукцион задан явный `ON DELETE RESTRICT`; этот запрет проверен в интеграционном наборе.
 
 `pnpm test:smoke` сверил все девять параметров [примера окружения](../.env.example) со значениями Compose и запустил стенд с этим файлом на случайном порту. Проверены настройки Nginx и API при `LOGIN_LIMIT=10` и при `LOGIN_LIMIT=17` в `pnpm test:observability`.
+
+<a id="r16"></a>
+## R16 · Исходное состояние перед выделением контекстов
+
+26.12.2026. `git rev-parse HEAD` → `6a3f25d6b7dd1edd21f737424b80fdfbab305718`. `git status --short` показал локальные изменения: агрегат лота, правила проводки, транзакционные адаптеры и тесты. Сохраняем их. Это уже другая версия, чем опубликованный коммит.
+
+`NX_DAEMON=false NX_NO_CLOUD=true pnpm test` — прошли API и web. `pnpm exec nx show projects --json` и `pnpm exec nx graph --file=/tmp/opencode/tf-v2-baseline.json` — три проекта без связей: `api`, `web`, `@tradeflow/contracts`. `env TF_RACE_SEED=438 pnpm test:integration` прошёл на локальных изменениях до переноса. В [GitHub Actions](https://github.com/97Dmitry/trade-flow/actions/runs/51879839616) оба задания завершились до первого шага. Локальные прогоны не подтверждают удалённый CI.
+
+Исходные границы: запуск API, worker, CLI и миграций из одной сборки API. В PlaceBid и CloseAuction класс Trading блокировал кошельки через ledger, но резерв читал и менял репозиторий аукциона. Аудит и outbox использовали тот же менеджер. Запись уведомлений напрямую добавляла события в таблицу outbox. Политика времени жизни ключа зависела от имени операции в общей службе. Первыми проверяем отрицательные примеры зависимостей, затем разделяем регистрацию и запуск процессов, не меняя историю БД.
+
+<a id="r17"></a>
+## R17 · Контексты, серверный рендеринг и проверка рабочей копии
+
+`git rev-parse HEAD` → `6a3f25d6b7dd1edd21f737424b80fdfbab305718`; `git status --short` показывает локальные изменения и новые файлы. Результаты относятся к рабочей копии. Публикации и удалённого запуска не было.
+
+`NX_DAEMON=false NX_NO_CLOUD=true TF_RACE_SEED=444 pnpm test:integration` проверил ставку после переноса журнала, включая откат после RELEASE и после записи outbox. Повтор с `TF_RACE_SEED=445` проверил разделённые приложения, с `446` и `447` — восстановление расчёта и обработку ошибок на границе API. `NX_DAEMON=false NX_NO_CLOUD=true TF_RACE_SEED=449 pnpm test:race` проверил сохранение отказа OWN_AUCTION и повтор после изменения членства. Эти промежуточные прогоны не участвуют в доказательствах итоговой версии.
+
+**Сверка архитектуры.** `pnpm exec nx show projects --json` и `pnpm exec nx graph --file=/tmp/opencode/tf-latest-graph.json` показали 13 проектов: четыре приложения, восемь серверных контекстов и контракты. В [карте](ARCHITECTURE.md) описаны фактические границы. Варианты имён: `views` выполняет роль страниц FSD, `AuctionCommands` объединяет команды продавца, `PgAuctionTransactions.bind` создаёт адаптеры одной транзакции, `lock` + `leader` читают лот для ставки, `recordBid` и `save` обновляют историю и лидера. Захват ключа и завершение команды — `PgIdempotencyStore.execute` и `saveResult`. Окно продления осталось равным 30 с.
+
+При повторном независимом ревью обнаружены и исправлены потеря подписки продавца при публикации уже открытого черновика, гонка вступления в компанию продавца со ставкой, повтор команды при смене пользователя и обход границ через реэкспорт адаптера. История миграций и [контрольный раунд](../fixtures/auction-golden.json) сохранены.
+
+**Удалённый CI.** `gh api repos/97Dmitry/trade-flow/actions/runs/51879839616/jobs` и annotations проверок `160396382610` и `160396382888`: у `security` и `verify` нет назначенного runner, выполнено 0 шагов. GitHub указал на оплату или лимит расходов. Журналы заданий недоступны, артефактов нет. Какое именно ограничение сработало и как завершились бы команды на GitHub, не установлено. На момент проверки более нового запуска ветки не было.
+
+### Проверка от 26 декабря 2026 года
+
+После `pnpm api:generate` и `pnpm docs:generate` проверили diff контракта и lockfile. В отдельную копию перенесли текущие файлы без `.git`, `.env`, зависимостей, кешей и результатов сборки. `node scripts/docs.mjs --version` в обеих копиях дал один отпечаток, указанный ниже. Команды запускались последовательно через [обёртку доказательств](../specs/evidence.md) с `CI=true NX_DAEMON=false NX_NO_CLOUD=true NX_SKIP_NX_CACHE=true NEXT_TELEMETRY_DISABLED=1 TF_RACE_SEED=448 TF_SCREENSHOTS=1 TMPDIR=/tmp/opencode`. Переменные подключения к БД и Redis не наследовались.
+
+| Проверка | Команды и результат |
+| --- | --- |
+| F1 · локальная `security` | До установки зависимостей — [Gitleaks](../.github/workflows/ci.yml#L35) с дополнительным `--user "$(id -u):$(id -g)"` для чтения временного каталога: утечек не выявлено. `pnpm check:dependencies` — Trivy проверил 515 пакетов, 0 HIGH/CRITICAL. |
+| F1 · локальная `verify` | `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm arch:check`, `pnpm api:check`, `pnpm docs:check`, `pnpm test`, `pnpm build --skip-nx-cache` — код 0. Анализ 442 файлов, 165/165 архитектурных тестов, 36 операций OpenAPI. |
+| Транзакции | `pnpm test:integration`, `pnpm test:race` — 20 серий на отдельных соединениях. После сбоев за RELEASE и вставкой outbox независимое подключение подтвердило полный откат. Повтор дал один результат. `pnpm demo:proof` — 1 из 2 равных ставок, 1 RELEASE при смене лидера, 2 попытки закрытия, 1 сделка и 1 SETTLE на 105 000 ₽, 0 расхождений. |
+| Эксплуатация | `pnpm test:smoke` — запуск Compose, повтор миграций, изоляция CLI, восстановление копии и обнаружение ошибки в 1 коп. `pnpm test:observability` — метрики, панели Grafana и связь ставки с публикациями в Jaeger. |
+| F2 · обновления | `pnpm test` — управляемые часы, ответ за 10 мс, 600 событий за 18 с. После начального снимка 110 чтений, первое через 150 мс, максимальная задержка отображения 170 мс. `pnpm test:e2e` — восстановление за 88 мс, при утрате последнего сигнала за 13 705 мс. |
+| F3 и F5 · команды | `pnpm test:e2e` — потеря ответов публикации и отмены после commit, повтор до обновления и после перезагрузки без повторного перехода, аудита и события. Очистка полей, конфликт двух редакторов, отказ публикации и публикация после исправления. В `pnpm test:integration` дополнительно проверен PATCH через HTTP. |
+| F6 · контекст | `pnpm test:dev`, `pnpm test:e2e` — в dev и за Nginx проверен исходный серверный ответ. Браузерный сценарий проверил HTML и RSC, каталог без повторного запроса, сверку после подписки, две компании в разных вкладках одного сеанса, отправителей команд (422 и 201), отзыв доступа и смену пользователя. |
+| F4 · нагрузка | Отдельный `pnpm test:load` — четыре [профиля](PERFORMANCE.md). Из 10 000 доступных карточек прочитана 3 641 уникальная. На горячем лоте 1 резерв при 100 равных ставках. Во всех профилях 0 расхождений. |
+
+**Ограничения и следующий шаг.** Nx 24.2.1 не включает TypeScript 7.1.2 в заявленный диапазон совместимости. Локальные проверки с этой версией прошли. Для подтверждения удалённого CI владелец должен проверить Billing & plans; запуск на соответствующей ревизии требует отдельного поручения.
+
+### Доказательства приёмки
+
+```text
+TF-RUN | sha256:e777e2d18761dd6f0508f6b421839926e6f0fe845222406c92eeb4554f5a9cf3 | pnpm test:integration | linux/x64 Node v26.15.1 WSL2, Docker Desktop, локальная копия без кешей, PostgreSQL 18, Redis 8 | pass | FIN-01 FIN-02 FIN-03 FIN-04 FIN-05 FIN-06 AUTH-01 AUTH-02 AUTH-03 AUTH-04 LOT-01 LOT-02 BID-01 BID-02 BID-03 IDEM-01 IDEM-02 RACE-01 RACE-02 RACE-03 RACE-04 RACE-05 RACE-06 FAIL-01 FAIL-02 FAIL-03 FAIL-04 REP-01 | ["tests/integration/ledger/reconciliation.test.cjs#main","tests/integration/ledger/posting.test.cjs#checkPosting","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/contracts/http.test.cjs#run","tests/integration/identity/invitations.test.cjs#checkInvitations","tests/integration/identity/access.test.cjs#checkAccess","tests/integration/auctions/races.test.cjs#boundaries","tests/integration/auctions/races.test.cjs#wallets","tests/integration/auctions/races.test.cjs#cross","tests/integration/auctions/races.test.cjs#waitPastDeadline","tests/integration/auctions/races.test.cjs#closing","tests/integration/auctions/races.test.cjs#cancel","tests/integration/failures/restart-worker.test.cjs#restartWorker","tests/integration/failures/publisher-crash.test.cjs#recover","tests/integration/failures/publisher-crash.test.cjs#outage","tests/integration/reporting/reports.test.cjs#reports"]
+TF-RUN | sha256:e777e2d18761dd6f0508f6b421839926e6f0fe845222406c92eeb4554f5a9cf3 | pnpm test:smoke | linux/x64 Node v26.15.1 WSL2, Docker Desktop, локальная копия без кешей, PostgreSQL 18, Redis 8 | pass | FIN-01 OPS-01 | ["tests/integration/database/role.test.cjs#verify","scripts/restore.mjs#verifyRestore"]
+TF-RUN | sha256:e777e2d18761dd6f0508f6b421839926e6f0fe845222406c92eeb4554f5a9cf3 | pnpm test | linux/x64 Node v26.15.1 WSL2, Docker Desktop, локальная копия без кешей, PostgreSQL 18, Redis 8 | pass | LOT-03 | ["libs/backend/auction/test/trading.test.cjs#LOT-03: 31, 30, 8 секунд и жёсткая граница"]
+TF-RUN | sha256:e777e2d18761dd6f0508f6b421839926e6f0fe845222406c92eeb4554f5a9cf3 | pnpm test:e2e | linux/x64 Node v26.15.1 WSL2, Docker Desktop, локальная копия без кешей, PostgreSQL 18, Redis 8 | pass | IDEM-01 LIVE-01 LIVE-02 LIVE-03 UI-01 | ["tests/e2e/auction-round.mjs#exercise"]
+```
+
+<a id="r18"></a>
+
+## R18 · Правила по сценариям и повторная приёмка · 26 декабря 2026 года
+
+**Версия.** `6a3f25d` с локальными изменениями. [Правила](../specs/README.md) теперь находятся рядом с примерами и отказами. Все 34 ID и их якоря сохранены в [критериях приёмки](../specs/acceptance.md). Генератор читает критерии без привязки к номерам глав. До добавления результатов этой версии он показал 0 из 34. [Инженерная документация](README.md) и [планы A–H](../specs/refactor.md) читаются независимо от исходного поручения. Пять [решений](ARCHITECTURE.md#decisions) перенесены в `docs/decisions/`: прежним номерам `0008`–`0012` по порядку соответствуют `0001`–`0005`. Нумерация миграций сохранена.
+
+**Приёмка.** Команды ниже выполнялись последовательно через [обёртку](../specs/evidence.md). В каждой строке отчёта сохранены точные ID и проверенные сценарии.
+
+```sh
+for check in test test:integration test:smoke test:e2e; do
+  env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true \
+    NX_SKIP_NX_CACHE=true NEXT_TELEMETRY_DISABLED=1 TF_RACE_SEED=450 TMPDIR=/tmp/opencode \
+    node scripts/evidence.mjs 'Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8' pnpm "$check" || break
+done
+node scripts/evidence.mjs --report
+```
+
+Четыре команды завершились с кодом 0. Пройдены 20 серий RACE-01…06, проверки отката, повторной доставки и восстановления. В браузере LIVE-01 занял 88 мс, LIVE-02 при потере последнего сигнала — 13 231 мс. В [полном раунде BID-03](../specs/auctions/place-bid/acceptance.md#golden) А выиграл за 110 000 ₽. В отдельном `pnpm demo:proof` лот продан за 105 000 ₽: одна сделка, один `SETTLE`, ноль расхождений.
+
+**Проверки документации и кода.** `pnpm lint`, `pnpm format:check`, `pnpm typecheck` (22 задачи), `pnpm api:check` (36 операций), `pnpm arch:check` (442 файла, 166 тестов), `node --test tests/architecture/docs.test.mjs tests/architecture/docs-evidence.test.mjs tests/architecture/evidence.test.mjs` (17 тестов) и `git diff --check` прошли.
+
+**Независимость документации.** В копии без исходного поручения [Gitleaks](../.github/workflows/ci.yml#L35) с `--pull=never --network none --cap-drop=ALL --user "$(id -u):$(id -g)"` не обнаружил утечек. При первой проверке общая ссылка на `node_modules` нарушила локальные пути зависимостей. Рабочая копия восстановлена командой `pnpm install --offline --frozen-lockfile`. Для повторной проверки у каждой копии свой `node_modules`. Отпечатки `node scripts/docs.mjs --version` совпали. Повторный `pnpm docs:generate` дал тот же `sha256sum docs/TRACEABILITY.md`, `pnpm docs:check` проверил 48 документов.
+
+**Ограничения и следующий шаг.** В [правилах интерфейса](../specs/interface.md) есть пометка «Учебные средства» на экранах с суммами. В коде и на [снимке карточки](screens/bidding.png) её нет. UI-01 этого не проверяет. Следующий шаг — добавить пометку и браузерную проверку. Нагрузочный тест и удалённый CI в R18 не запускались.
+
+### Доказательства приёмки
+
+```text
+TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a | pnpm test:integration | linux/x64 Node v26.15.1 Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8 | pass | FIN-01 FIN-02 FIN-03 FIN-04 FIN-05 FIN-06 AUTH-01 AUTH-02 AUTH-03 AUTH-04 LOT-01 LOT-02 BID-01 BID-02 BID-03 IDEM-01 IDEM-02 RACE-01 RACE-02 RACE-03 RACE-04 RACE-05 RACE-06 FAIL-01 FAIL-02 FAIL-03 FAIL-04 REP-01 | ["tests/integration/ledger/reconciliation.test.cjs#main","tests/integration/ledger/posting.test.cjs#checkPosting","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/contracts/http.test.cjs#run","tests/integration/identity/invitations.test.cjs#checkInvitations","tests/integration/identity/access.test.cjs#checkAccess","tests/integration/auctions/races.test.cjs#boundaries","tests/integration/auctions/races.test.cjs#wallets","tests/integration/auctions/races.test.cjs#cross","tests/integration/auctions/races.test.cjs#waitPastDeadline","tests/integration/auctions/races.test.cjs#closing","tests/integration/auctions/races.test.cjs#cancel","tests/integration/failures/restart-worker.test.cjs#restartWorker","tests/integration/failures/publisher-crash.test.cjs#recover","tests/integration/failures/publisher-crash.test.cjs#outage","tests/integration/reporting/reports.test.cjs#reports"]
+TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a | pnpm test:smoke | linux/x64 Node v26.15.1 Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8 | pass | FIN-01 OPS-01 | ["tests/integration/database/role.test.cjs#verify","scripts/restore.mjs#verifyRestore"]
+TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a | pnpm test | linux/x64 Node v26.15.1 Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8 | pass | LOT-03 | ["libs/backend/auction/test/trading.test.cjs#LOT-03: 31, 30, 8 секунд и жёсткая граница"]
+TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a | pnpm test:e2e | linux/x64 Node v26.15.1 Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8 | pass | IDEM-01 LIVE-01 LIVE-02 LIVE-03 UI-01 | ["tests/e2e/auction-round.mjs#exercise"]
+```

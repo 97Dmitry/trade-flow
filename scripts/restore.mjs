@@ -5,7 +5,8 @@ export function verifyRestore(compose, runBinary, env) {
   const run = (...args) => compose('run', '--rm', '-T', '--no-deps', ...args);
   const ledger = () => JSON.parse(run('tools', 'ledger:check'));
   const seed = () => JSON.parse(run('tools', 'demo:seed'));
-  run('verify-role');
+  const role = run('verify-role').trim();
+  if (role === 'TF-CHECK tests/integration/database/role.test.cjs#verify') console.log(role);
   const first = seed();
   assert.equal(first.accounts.length, 3);
   function checkSeed() {
@@ -55,14 +56,15 @@ export function verifyRestore(compose, runBinary, env) {
     '-T',
     '--no-deps',
     'restore-check',
-    'apps/api/dist/src/tools/cli.js',
+    'apps/cli/dist/main.js',
     'ledger:check',
   ];
   assert.deepEqual(JSON.parse(runBinary(check)), expected);
-  run('restore-check', 'apps/api/test/restore.cjs');
+  run('restore-check', 'apps/cli/test/restore.test.cjs');
   const broken = JSON.parse(runBinary(check, undefined, 1));
   assert(!broken.ok && broken.discrepancies['FIN-02'] > 0);
   assert.deepEqual(ledger(), expected);
+  console.log('TF-CHECK scripts/restore.mjs#verifyRestore');
   console.log(
     'OPS-01: ограниченная роль, seed × 3, перезапуск с томом, восстановление, FIN-02 только в копии',
   );

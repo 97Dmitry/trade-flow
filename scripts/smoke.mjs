@@ -113,6 +113,28 @@ if (restore) {
 }
 try {
   compose('up', '--build', '--wait', '--wait-timeout', '120', '-d');
+  for (const service of ['api', 'worker']) {
+    compose(
+      'exec',
+      '-T',
+      service,
+      'sh',
+      '-ec',
+      `test "$(id -un)" = node
+       test -f apps/${service}/dist/main.js
+       test ! -e apps/cli
+       test ! -e db
+       test ! -e apps/${service}/node_modules/typescript
+       test -z "$(find apps/${service}/node_modules -path '*/@tradeflow/*/dist/*' \\( -name cli.js -o -name migrations-runner.js -o -name credit-demo.js -o -name demo-drafts.js \\) -print)"
+       cd apps/${service}
+       node -e 'for (const name of ["platform","identity","organization","auction","ledger"]) {
+         try { require.resolve("@tradeflow/"+name+"/cli"); throw new Error("CLI present: "+name); }
+         catch (e) { if (!["ERR_PACKAGE_PATH_NOT_EXPORTED","MODULE_NOT_FOUND"].includes(e.code)) throw e; }
+       }'
+       test -z "\${APP_DB_PASSWORD+x}\${POSTGRES_PASSWORD+x}"`,
+    );
+  }
+  assert.equal(compose('exec', '-T', 'web', 'printenv', 'API_BASE_URL').trim(), 'http://api:3001');
   const limit = env.LOGIN_LIMIT ?? '10';
   const config = compose('exec', '-T', 'proxy', 'cat', '/etc/nginx/conf.d/default.conf');
   assert(config.includes(`rate=${limit}r/m;`) && config.includes(`burst=${limit} nodelay;`));
@@ -130,7 +152,7 @@ try {
   }
   if (restore) verifyRestore(compose, runBinary, env);
   if (e2e) {
-    const { exercise } = await import('./e2e.mjs');
+    const { exercise } = await import('../tests/e2e/auction-round.mjs');
     const { lots } = JSON.parse(compose('run', '--rm', '--no-deps', 'tools', 'demo:catalog'));
     const round = JSON.parse(compose('run', '--rm', '--no-deps', 'tools', 'demo:round'));
     await exercise(base, round, compose, lots);
@@ -144,7 +166,7 @@ try {
   compose('up', '-d', '--wait', 'postgres');
   await check('/api/v1/health/ready', 200, 'ready');
 } catch (error) {
-  console.error(compose('logs', '--tail', '12', 'migrate', 'api', 'web', 'proxy'));
+  console.error(compose('logs', '--tail', '12', 'migrate', 'api', 'worker', 'web', 'proxy'));
   throw error;
 } finally {
   compose('--profile', '*', 'down', '--volumes', '--rmi', 'local');

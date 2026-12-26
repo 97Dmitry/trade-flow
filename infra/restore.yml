@@ -14,21 +14,21 @@ services:
       interval: 1s
       retries: 30
   restore-check:
-    image: ${COMPOSE_PROJECT_NAME}-api:latest
+    image: ${COMPOSE_PROJECT_NAME}-cli:latest
     pull_policy: never
     profiles: [restore]
     environment:
       NODE_ENV: test
       DATABASE_URL: postgresql://restore_owner:${RESTORE_PASSWORD:?}@restore:5432/${RESTORE_DB:?}
     volumes:
-      - ../apps/api/test/restore.cjs:/app/apps/api/test/restore.cjs:ro
+      - ../tests/integration/database/restore.test.cjs:/app/apps/cli/test/restore.test.cjs:ro
     entrypoint: ["node"]
   verify-role:
-    image: ${COMPOSE_PROJECT_NAME}-api:latest
+    image: ${COMPOSE_PROJECT_NAME}-cli:latest
     pull_policy: never
     profiles: [restore]
     environment:
       DATABASE_URL: postgresql://tradeflow_app:${APP_DB_PASSWORD:?}@postgres:5432/tradeflow
     volumes:
-      - ../apps/api/test/role.cjs:/app/apps/api/test/role.cjs:ro
-    entrypoint: ["node", "apps/api/test/role.cjs"]
+      - ../tests/integration/database/role.test.cjs:/app/apps/cli/test/role.test.cjs:ro
+    entrypoint: ["node", "apps/cli/test/role.test.cjs"]

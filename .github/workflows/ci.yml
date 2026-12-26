@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       extended:
-        description: "Нагрузка и диагностика на временном стенде"
+        description: 'Нагрузка и диагностика на временном стенде'
         type: boolean
         default: false
 
@@ -18,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NEXT_TELEMETRY_DISABLED: "1"
-  NX_DAEMON: "false"
-  NX_NO_CLOUD: "true"
+  NEXT_TELEMETRY_DISABLED: '1'
+  NX_DAEMON: 'false'
+  NX_NO_CLOUD: 'true'
 
 jobs:
   security:
@@ -37,7 +37,7 @@ jobs:
             dir --config /repo/.gitleaks.toml --redact /repo
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: "26"
+          node-version: '26'
           package-manager-cache: false
       - name: Проверка обоих графов зависимостей
         run: node scripts/scan-dependencies.mjs
@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: "26"
+          node-version: '26'
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - id: install
@@ -62,6 +62,8 @@ jobs:
         run: pnpm format:check
       - id: types
         run: pnpm typecheck
+      - id: architecture
+        run: pnpm arch:check
       - id: contract
         run: pnpm api:check
       - id: docs
@@ -69,10 +71,13 @@ jobs:
       - id: unit
         run: pnpm test
       - id: build
-        run: pnpm build
+        run: pnpm build --skip-nx-cache
       - name: Миграции, API, финансовая сверка, гонки и восстановление
         id: integration
         run: pnpm test:integration
+      - name: Конкурентные ставки, повтор команд, закрытие и сверка
+        id: proof
+        run: pnpm demo:proof
       - name: Проверка образов, ролей и резервной копии
         id: smoke
         run: pnpm test:smoke

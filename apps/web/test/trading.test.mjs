@@ -1,7 +1,42 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { minor, decimal, money } from '../app/shared/lib/format.ts';
-import { clock, mergeSnapshot, remaining } from '../app/auctions/[id]/model/snapshot.ts';
+import { minor, decimal, money } from '../src/shared/lib/money.ts';
+import { clock, remaining } from '../src/entities/auction/model/auction-clock.ts';
+import { mergeSnapshot } from '../src/views/auction-details/model/merge-snapshot.ts';
+import { mergeBidPages, restoreBidPages } from '../src/entities/bid/model/merge-bid-pages.ts';
+
+test('История: две страницы, сдвиг на три ставки, дубль и разрыв ordinal', async () => {
+  function page(start, count = 5) {
+    return {
+      items: Array.from({ length: count }, (_, i) => ({
+        id: `bid-${start - i}`,
+        ordinal: start - i,
+      })),
+      nextCursor: String(start - count),
+    };
+  }
+  const two = mergeBidPages(page(20), page(15));
+  const updated = mergeBidPages(page(23), two);
+  assert.deepEqual(updated, page(23, 13));
+  assert.deepEqual(mergeBidPages(page(23), updated), updated);
+  assert.equal(mergeBidPages(page(31), updated), null);
+  const cursors = [];
+  const restored = await restoreBidPages(page(36), updated, async (cursor) => {
+    cursors.push(cursor);
+    return page(Number(cursor));
+  });
+  assert.deepEqual(cursors, ['31', '26']);
+  assert.deepEqual(restored, page(36, 26));
+  assert.deepEqual(mergeBidPages(page(38), restored), page(38, 28));
+  assert.deepEqual(
+    await restoreBidPages(page(36), updated, async () => page(31, 25)),
+    page(36, 30),
+  );
+  await assert.rejects(
+    restoreBidPages(page(36), updated, async () => page(36)),
+    /порядок/,
+  );
+});
 
 test('Сумма за всю партию: ввод и форматирование без потери копеек', () => {
   for (const value of ['0', '1', '100', '10101', '999999999999999']) {

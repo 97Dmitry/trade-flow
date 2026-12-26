@@ -1,0 +1,91 @@
+{
+  "name": "@tradeflow/cli",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.6",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "typeorm": "1.1.4",
+    "pg": "8.23.1",
+    "@nestjs/core": "12.7.6",
+    "@tradeflow/audit": "workspace:*",
+    "@tradeflow/identity": "workspace:*",
+    "@tradeflow/notifications": "workspace:*",
+    "@tradeflow/organization": "workspace:*",
+    "@tradeflow/platform": "workspace:*",
+    "@tradeflow/ledger": "workspace:*",
+    "@tradeflow/auction": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "@types/node": "26.6.12"
+  },
+  "nx": {
+    "name": "cli",
+    "tags": [
+      "scope:cli",
+      "type:app"
+    ],
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/dist"
+        ]
+      },
+      "db:migrate": {
+        "executor": "nx:run-commands",
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "node apps/cli/dist/main.js db:migrate"
+        },
+        "cache": false
+      },
+      "demo:round": {
+        "executor": "nx:run-commands",
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "node apps/cli/dist/main.js demo:round"
+        },
+        "cache": false
+      },
+      "demo:seed": {
+        "executor": "nx:run-commands",
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "node apps/cli/dist/main.js demo:seed"
+        },
+        "cache": false
+      },
+      "demo:catalog": {
+        "executor": "nx:run-commands",
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "node apps/cli/dist/main.js demo:catalog"
+        },
+        "cache": false
+      },
+      "ledger:check": {
+        "executor": "nx:run-commands",
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "node apps/cli/dist/main.js ledger:check"
+        },
+        "cache": false
+      }
+    }
+  }
+}
