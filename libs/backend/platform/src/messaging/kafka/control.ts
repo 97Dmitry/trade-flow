@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { Pool } from "pg";
 import { jwtVerify, SignJWT } from "jose";
 import { channels, kafkaAdmin, kafkaProducer, type BrokerAccess } from "./client";
-import { groupLag, partitionVector } from "./positions";
+import { groupLag, partitionVector, pendingRecords } from "./positions";
 import { preserve, identifier, type Stream, type FailedRecord, type Reason } from "./quarantine";
 import { log, metrics } from "../../telemetry";
 
@@ -95,8 +95,14 @@ class Controls {
       throw Error("Invalid identity");
 
     const r = await this.db.query(
-      `UPDATE quarantine_cases SET applied_at=COALESCE(applied_at,clock_timestamp())
-      WHERE case_id=$1 AND event_id=$2 AND group_name=$3 AND dlq_at IS NOT NULL`,
+      `
+        UPDATE quarantine_cases
+        SET applied_at = COALESCE(applied_at, clock_timestamp())
+        WHERE case_id = $1
+          AND event_id = $2
+          AND group_name = $3
+          AND dlq_at IS NOT NULL
+      `,
       [data.caseId, data.eventId, group],
     );
     if (r.rowCount !== 1) throw Error("Missing incident");
@@ -162,16 +168,22 @@ class Controls {
       ],
     });
     if (!receipt.offsets?.length) throw Error("DLQ failure");
-    await this.db.query("UPDATE quarantine_cases SET dlq_at=clock_timestamp() WHERE case_id=$1", [
-      caseId,
-    ]);
+    await this.db.query(
+      "UPDATE quarantine_cases SET dlq_at = clock_timestamp() WHERE case_id = $1",
+      [caseId],
+    );
     metrics.quarantine.inc({ consumer: this.access.auth.username, reason: p.reason });
   }
 
   async status(group: string) {
     if (group === "tf.local.search.active") {
       const active = await this.db.query(
-        "SELECT group_name FROM projection_runs WHERE consumer='search' AND state='active'",
+        `
+          SELECT group_name
+          FROM projection_runs
+          WHERE consumer = 'search'
+            AND state = 'active'
+        `,
       );
       if (active.rows.length !== 1) throw Error("SEARCH_NOT_READY");
       group = active.rows[0].group_name;
@@ -181,10 +193,19 @@ class Controls {
     const {
       rows: [backlog],
     } = await this.queue.query(
-      `SELECT count(*)::int AS pending,
-       COALESCE(date_part('epoch',statement_timestamp()-min(e.occurred_at)),0) AS age
-       FROM event_deliveries d JOIN integration_events e USING(event_id)
-       WHERE e.stream=ANY($1) AND d.destination='kafka' AND d.status<>'published'`,
+      `
+        SELECT
+          count(*)::int AS pending,
+          COALESCE(
+            date_part('epoch', statement_timestamp() - min(e.occurred_at)),
+            0
+          ) AS age
+        FROM event_deliveries d
+        JOIN integration_events e USING (event_id)
+        WHERE e.stream = ANY ($1)
+          AND d.destination = 'kafka'
+          AND d.status <> 'published'
+      `,
       [this.streams],
     );
     const positions = await groupLag(
@@ -195,22 +216,29 @@ class Controls {
     const {
       rows: [run],
     } = await this.db.query(
-      `SELECT (SELECT verified_at FROM projection_runs WHERE group_name=$1) AS verified,
-       EXISTS(SELECT 1 FROM quarantine_cases WHERE group_name=$1 AND reconciled_at IS NULL) AS incomplete`,
+      `
+        SELECT
+          (
+            SELECT verified_at
+            FROM projection_runs
+            WHERE group_name = $1
+          ) AS verified,
+          EXISTS (
+            SELECT 1
+            FROM quarantine_cases
+            WHERE group_name = $1
+              AND reconciled_at IS NULL
+          ) AS incomplete
+      `,
       [group],
     );
-    const caught = positions.every(
-      (p) => p.lag === "0" || (p.committed === null && p.offset === "0"),
-    );
-    const lost = positions.some(
-      (p) =>
-        BigInt(p.committed ?? 0) < BigInt(p.first) || BigInt(p.committed ?? 0) > BigInt(p.offset),
-    );
+    const lagRecords = pendingRecords(positions);
+    const lost = lagRecords === null;
 
     for (const p of positions) {
       metrics.projectionLag.set(
         { topic: p.topic, partition: String(p.partition) },
-        Number(p.lag ?? p.offset),
+        lost ? NaN : Number(p.lag ?? p.offset),
       );
     }
 
@@ -218,13 +246,14 @@ class Controls {
 
     return {
       generation: group.split(".").at(-1),
+      lagRecords,
       lastVerifiedAt: run.verified,
       oldestPendingSeconds: Math.max(0, backlog.age),
       measuredAt: new Date().toISOString(),
       freshness:
         run.incomplete || lost
           ? "incomplete"
-          : !caught || backlog.pending
+          : lagRecords !== "0" || backlog.pending
             ? "lagging"
             : "caught_up",
       gaps: lost ? ["RANGE_LOST"] : run.incomplete ? ["QUARANTINE"] : [],

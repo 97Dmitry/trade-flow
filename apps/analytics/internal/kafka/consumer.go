@@ -26,10 +26,34 @@ type Consumer struct {
 	Incidents Incidents
 	Inserted  func(int, time.Duration)
 	Retried   func()
+	Observed  func(string, bool)
+	Joined    func(bool)
 	lost      atomic.Bool
 }
 
+func (c *Consumer) observe(action string, ok bool) {
+	if c.Observed != nil {
+		c.Observed(action, ok)
+	}
+}
+
+func (c *Consumer) membership(joined bool) {
+	if c.Joined != nil {
+		c.Joined(joined)
+	}
+}
+
+// Fetch responses include the idle case. A successful read alone does not
+// mean that insertion or offset confirmation has completed.
+func (c *Consumer) OnBrokerRead(_ kgo.BrokerMetadata, key int16, _ int, _, _ time.Duration, err error) {
+	const fetch int16 = 1
+	if key == fetch {
+		c.observe("read", err == nil)
+	}
+}
+
 func (c *Consumer) Run(ctx context.Context, generation string) error {
+	defer c.membership(false)
 	pw, addr := os.Getenv("KAFKA_PASSWORD"), os.Getenv("KAFKA_BROKERS")
 	if pw == "" || addr == "" || generation == "" {
 		return errors.New("invalid broker config")
@@ -46,7 +70,13 @@ func (c *Consumer) Run(ctx context.Context, generation string) error {
 		kgo.SessionTimeout(30*time.Second), kgo.RebalanceTimeout(50*time.Second), kgo.HeartbeatInterval(3*time.Second),
 		kgo.FetchMaxBytes(ingestion.MaxBytes), kgo.FetchMaxPartitionBytes(ingestion.MaxBytes),
 		kgo.FetchMinBytes(1024*1024), kgo.FetchMaxWait(850*time.Millisecond), kgo.MaxConcurrentFetches(1),
-		kgo.OnPartitionsLost(func(context.Context, *kgo.Client, map[string][]int32) { c.lost.Store(true) }))
+		kgo.WithHooks(c),
+		kgo.OnPartitionsAssigned(func(context.Context, *kgo.Client, map[string][]int32) { c.membership(true) }),
+		kgo.OnPartitionsRevoked(func(context.Context, *kgo.Client, map[string][]int32) { c.membership(false) }),
+		kgo.OnPartitionsLost(func(context.Context, *kgo.Client, map[string][]int32) {
+			c.membership(false)
+			c.lost.Store(true)
+		}))
 	if err != nil {
 		return err
 	}
@@ -60,6 +90,7 @@ func (c *Consumer) Run(ctx context.Context, generation string) error {
 			return errors.New("ASSIGNMENT_LOST")
 		}
 		if err := fetch.Err(); err != nil {
+			c.observe("cycle", false)
 			return err
 		}
 		rows := fetch.Records()
@@ -72,6 +103,7 @@ func (c *Consumer) Run(ctx context.Context, generation string) error {
 		work, done := context.WithTimeout(context.WithoutCancel(ctx), 18*time.Second)
 		err = c.process(work, cl, group, rows)
 		done()
+		c.observe("cycle", err == nil)
 		cl.AllowRebalance()
 		if err != nil {
 			return err
@@ -158,7 +190,9 @@ func (c *Consumer) process(ctx context.Context, cl *kgo.Client, group string, ro
 	if id, gen := cl.GroupMetadata(); c.lost.Load() || id != member || gen != epoch {
 		return errors.New("STALE_ASSIGNMENT")
 	}
-	return cl.CommitRecords(ctx, last...)
+	err := cl.CommitRecords(ctx, last...)
+	c.observe("commit", err == nil)
+	return err
 }
 
 func (c *Consumer) write(ctx context.Context, cl *kgo.Client, pause map[string][]int32, facts []ingestion.Fact) error {
@@ -172,6 +206,7 @@ func (c *Consumer) write(ctx context.Context, cl *kgo.Client, pause map[string][
 		attempt, cancel := context.WithTimeout(ctx, 4*time.Second)
 		err := c.Sink.Insert(attempt, facts)
 		cancel()
+		c.observe("write", err == nil)
 		if err == nil {
 			if c.Inserted != nil {
 				c.Inserted(len(facts), time.Since(start))

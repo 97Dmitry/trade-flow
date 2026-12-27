@@ -55,7 +55,7 @@ export async function createApp() {
     allowRequest: (req, done) => done(null, allowedOrigins.includes(req.headers.origin ?? "")),
     maxHttpBufferSize: 65536,
     path: "/socket.io",
-    transports: ["websocket", "polling"],
+    transports: process.env.WEBSOCKET_ONLY === "1" ? ["websocket"] : ["websocket", "polling"],
   });
 
   // Инициализируем auction gateway с экземпляром Socket.IO

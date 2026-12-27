@@ -20,11 +20,18 @@ type Client struct {
 	secret         []byte
 	http           *http.Client
 }
+
+// Status is embedded in the strict report contract. Consumer diagnostics stay
+// in the private control response and cannot extend that contract.
 type Status struct {
 	Freshness    string     `json:"freshness"`
 	LastVerified *time.Time `json:"lastVerifiedAt"`
 	Measured     *time.Time `json:"measuredAt"`
 	Gaps         []string   `json:"gaps"`
+}
+type measurement struct {
+	Status
+	LagRecords *float64 `json:"lagRecords,string"`
 }
 
 func New(generation string) *Client {
@@ -70,12 +77,18 @@ func (c *Client) Post(ctx context.Context, operation string, data, result any) e
 	return json.NewDecoder(limited).Decode(result)
 }
 func (c *Client) Status(ctx context.Context) Status {
-	var s Status
+	return c.measure(ctx).Status
+}
+func (c *Client) Lag(ctx context.Context) *float64 {
+	return c.measure(ctx).LagRecords
+}
+func (c *Client) measure(ctx context.Context) measurement {
+	var s measurement
 	if c.Post(ctx, "status", struct{}{}, &s) == nil && s.Measured != nil && time.Since(*s.Measured) < 15*time.Second {
 		switch s.Freshness {
 		case "lagging", "incomplete", "caught_up":
 			return s
 		}
 	}
-	return Status{Freshness: "unknown", Gaps: []string{"TELEMETRY_UNAVAILABLE"}}
+	return measurement{Status: Status{Freshness: "unknown", Gaps: []string{"TELEMETRY_UNAVAILABLE"}}}
 }

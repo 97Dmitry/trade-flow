@@ -7,8 +7,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
 	store "tradeflow.local/analytics/internal/clickhouse"
 )
+
+func TestReaderReportsNetworkHealthWithoutWriting(t *testing.T) {
+	var changes []string
+	c := Consumer{Observed: func(action string, success bool) {
+		changes = append(changes, fmt.Sprintf("%s:%t", action, success))
+	}}
+	var hook kgo.HookBrokerRead = &c
+	broker := kgo.BrokerMetadata{}
+	hook.OnBrokerRead(broker, 3, 0, 0, 0, nil) // Metadata is not a Fetch.
+	hook.OnBrokerRead(broker, 1, 0, 0, 0, context.DeadlineExceeded)
+	hook.OnBrokerRead(broker, 1, 0, 0, 0, nil)
+	if got := fmt.Sprint(changes); got != "[read:false read:true]" {
+		t.Fatalf("fetch observations %s", got)
+	}
+}
 
 // A separate test binary provides the interruption point. The release binary
 // has no pause, fault injection environment variable or test route.

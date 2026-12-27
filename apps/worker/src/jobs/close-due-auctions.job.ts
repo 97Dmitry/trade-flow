@@ -10,6 +10,7 @@ export async function closeDueAuction(handler: CloseAuctionHandler) {
     result = await handler.closeNext();
   } catch (error) {
     if (!(error instanceof SettlementFailure)) throw error;
+    metrics.observeTask("settlement", "write", false);
     log.error({
       operation: "settlement",
       requestId: current.getStore()?.requestId,
@@ -22,6 +23,7 @@ export async function closeDueAuction(handler: CloseAuctionHandler) {
   }
 
   if (!result) return false;
+  metrics.observeTask("settlement", "write", true);
   // Не считаем откатившуюся попытку успешным закрытием.
   metrics.closing.observe(result.lagMs / 1000);
 

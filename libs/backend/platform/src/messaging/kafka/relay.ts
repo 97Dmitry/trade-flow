@@ -17,17 +17,34 @@ interface Delivery {
 
 // Ограничение по времени относится только к кандидату. Ожидающий повтора,
 // заблокированный или занятый предшественник остаётся барьером своего ключа.
-export const queueSelection = `SELECT d.event_id
-  FROM event_deliveries d JOIN integration_events e USING(event_id)
-  WHERE d.destination='kafka' AND d.status IN ('pending','leased')
-    AND d.next_attempt_at<=statement_timestamp()
+export const queueSelection = `
+  SELECT d.event_id
+  FROM event_deliveries d
+  JOIN integration_events e USING (event_id)
+  WHERE d.destination = 'kafka'
+    AND d.status IN ('pending', 'leased')
+    AND d.next_attempt_at <= statement_timestamp()
     AND NOT EXISTS (
-      SELECT 1 FROM integration_events p JOIN event_deliveries older USING(event_id)
-      WHERE p.stream=e.stream AND p.partition_key=e.partition_key AND p.stream_seq<e.stream_seq
-        AND older.destination=d.destination AND older.status<>'published')
-  ORDER BY d.next_attempt_at,d.event_id LIMIT $1 FOR UPDATE OF d SKIP LOCKED`;
-const owned = `event_id=$1 AND destination='kafka' AND status='leased'
-             AND lease_token=$2 AND lease_until>clock_timestamp()`;
+      SELECT 1
+      FROM integration_events p
+      JOIN event_deliveries older USING (event_id)
+      WHERE p.stream = e.stream
+        AND p.partition_key = e.partition_key
+        AND p.stream_seq < e.stream_seq
+        AND older.destination = d.destination
+        AND older.status <> 'published'
+    )
+  ORDER BY d.next_attempt_at, d.event_id
+  LIMIT $1
+  FOR UPDATE OF d SKIP LOCKED
+`;
+const owned = `
+  event_id = $1
+  AND destination = 'kafka'
+  AND status = 'leased'
+  AND lease_token = $2
+  AND lease_until > clock_timestamp()
+`;
 
 export class KafkaRelay {
   private readonly db: Pool;
@@ -59,13 +76,34 @@ export class KafkaRelay {
 
     // Один автокоммит. Сетевой вызов начинается только после получения результата.
     const result = await this.db.query<Delivery>(
-      `WITH ready AS (${queueSelection}),
-      deadline AS MATERIALIZED (SELECT clock_timestamp()+$2*interval '1 millisecond' AS expires)
-      UPDATE event_deliveries d SET status='leased',lease_token=gen_random_uuid(),
-        lease_until=deadline.expires,next_attempt_at=deadline.expires,attempts=d.attempts+1
-      FROM ready JOIN integration_events e USING(event_id),deadline
-      WHERE d.event_id=ready.event_id AND d.destination='kafka'
-      RETURNING e.event_id,e.stream,e.partition_key,e.business_ref,e.payload,e.traceparent,e.correlation_id,d.lease_token,d.attempts`,
+      `
+        WITH ready AS (${queueSelection}),
+        deadline AS MATERIALIZED (
+          SELECT clock_timestamp() + $2 * interval '1 millisecond' AS expires
+        )
+        UPDATE event_deliveries d
+        SET
+          status = 'leased',
+          lease_token = gen_random_uuid(),
+          lease_until = deadline.expires,
+          next_attempt_at = deadline.expires,
+          attempts = d.attempts + 1
+        FROM ready
+        JOIN integration_events e USING (event_id),
+        deadline
+        WHERE d.event_id = ready.event_id
+          AND d.destination = 'kafka'
+        RETURNING
+          e.event_id,
+          e.stream,
+          e.partition_key,
+          e.business_ref,
+          e.payload,
+          e.traceparent,
+          e.correlation_id,
+          d.lease_token,
+          d.attempts
+      `,
       [limit, leaseMs],
     );
 
@@ -74,9 +112,18 @@ export class KafkaRelay {
 
   async confirm(row: Delivery, ack: { partition: number; offset: bigint }) {
     const result = await this.db.query(
-      `UPDATE event_deliveries SET status='published',
-      lease_token=NULL,lease_until=NULL,last_error_code=NULL,published_at=clock_timestamp(),
-      kafka_partition=$3,kafka_offset=$4 WHERE ${owned}`,
+      `
+        UPDATE event_deliveries
+        SET
+          status = 'published',
+          lease_token = NULL,
+          lease_until = NULL,
+          last_error_code = NULL,
+          published_at = clock_timestamp(),
+          kafka_partition = $3,
+          kafka_offset = $4
+        WHERE ${owned}
+      `,
       [row.event_id, row.lease_token, ack.partition, ack.offset.toString()],
     );
 
@@ -87,9 +134,16 @@ export class KafkaRelay {
     const backoff =
       Math.min(60000, 500 * 2 ** Math.min(row.attempts, 8)) * (0.5 + Math.random() / 2);
     const result = await this.db.query(
-      `UPDATE event_deliveries SET status=$3,
-      lease_token=NULL,lease_until=NULL,last_error_code=$4,
-      next_attempt_at=clock_timestamp()+$5*interval '1 millisecond' WHERE ${owned}`,
+      `
+        UPDATE event_deliveries
+        SET
+          status = $3,
+          lease_token = NULL,
+          lease_until = NULL,
+          last_error_code = $4,
+          next_attempt_at = clock_timestamp() + $5 * interval '1 millisecond'
+        WHERE ${owned}
+      `,
       [
         row.event_id,
         row.lease_token,
@@ -126,9 +180,13 @@ export class KafkaRelay {
 
     // Записи в конце порции могли дождаться истечения своей аренды.
     const extension = await this.db.query(
-      `UPDATE event_deliveries SET
-      lease_until=statement_timestamp()+$3*interval '1 millisecond',
-      next_attempt_at=statement_timestamp()+$3*interval '1 millisecond' WHERE ${owned}`,
+      `
+        UPDATE event_deliveries
+        SET
+          lease_until = statement_timestamp() + $3 * interval '1 millisecond',
+          next_attempt_at = statement_timestamp() + $3 * interval '1 millisecond'
+        WHERE ${owned}
+      `,
       [row.event_id, row.lease_token, leaseMs],
     );
     if (!extension.rowCount) return "expired";
@@ -156,7 +214,12 @@ export class KafkaRelay {
   }
 
   async flush(limit = 100, leaseMs = 30000) {
-    const batch = await this.claim(limit, leaseMs);
+    const batch = await this.claim(limit, leaseMs).catch((error) => {
+      metrics.observeTask("relay", "read", false);
+      throw error;
+    });
+
+    metrics.observeTask("relay", "read", true);
     const stats = { claimed: batch.length, retry: 0, blocked: 0, published: 0, expired: 0 };
 
     // До восьми одновременно. Больше одной позиции ключа в порции не бывает.
@@ -178,10 +241,18 @@ export class KafkaRelay {
   async observe() {
     const {
       rows: [row],
-    } = await this.db.query(`SELECT count(*) pending,
-      COALESCE(extract(epoch from clock_timestamp()-min(recorded_at)),0) age
-      FROM event_deliveries JOIN integration_events USING(event_id)
-      WHERE destination='kafka' AND status<>'published'`);
+    } = await this.db.query(`
+      SELECT
+        count(*) pending,
+        COALESCE(
+          extract(epoch from clock_timestamp() - min(recorded_at)),
+          0
+        ) age
+      FROM event_deliveries
+      JOIN integration_events USING (event_id)
+      WHERE destination = 'kafka'
+        AND status <> 'published'
+    `);
 
     metrics.kafkaPending.set(Number(row.pending));
     metrics.kafkaAge.set(Number(row.age));

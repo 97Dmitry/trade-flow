@@ -6,7 +6,7 @@ const { cli, api } = require("../../support/apps.cjs");
 const { broker } = require("../../support/broker.cjs");
 
 const { bootstrapTopics } = cli("@tradeflow/platform/cli");
-const { kafkaAdmin, partitionVector, groupLag } = api("@tradeflow/platform");
+const { kafkaAdmin, partitionVector, groupLag, pendingRecords } = api("@tradeflow/platform");
 const group = "tf.local.notifications.live";
 const redis = process.env.TF_REDIS_CONTAINER;
 
@@ -57,7 +57,7 @@ async function crash(b, r, notice) {
     ]);
 
     assert.equal(info.created, true);
-    const [row] = await r.rows(`SELECT * FROM notification_delivery.inbox WHERE event_id=$1`, [
+    const [row] = await r.rows(`SELECT * FROM notification_delivery.inbox WHERE event_id = $1`, [
       info.id,
     ]);
 
@@ -91,7 +91,12 @@ async function recover(b, r, notice, eventId) {
       async () =>
         (
           await r.rows(
-            `SELECT 1 FROM notification_delivery.inbox WHERE attempts>0 AND status='pending'`,
+            `
+              SELECT 1
+              FROM notification_delivery.inbox
+              WHERE attempts > 0
+                AND status = 'pending'
+            `,
           )
         ).length,
       "Redis failure",
@@ -106,7 +111,7 @@ async function recover(b, r, notice, eventId) {
     paused = false;
     await until(
       async () =>
-        (await r.rows(`SELECT 1 FROM notification_delivery.inbox WHERE status='delivered'`))
+        (await r.rows(`SELECT 1 FROM notification_delivery.inbox WHERE status = 'delivered'`))
           .length && signals.length,
       "signal after restart",
     );
@@ -117,7 +122,19 @@ async function recover(b, r, notice, eventId) {
         (await groupLag(admin, group, vector)).every((p) => String(p.committed ?? 0) === p.offset),
       "offset commit",
     );
-    const state = await r.rows("SELECT attempts,event_id FROM notification_delivery.inbox");
+    const positions = await groupLag(admin, group, vector);
+
+    assert.equal(pendingRecords(positions), "0");
+    assert.equal(pendingRecords([]), null);
+    const partition = { ...positions[0], first: "0", committed: null, offset: "9007199254740993" };
+
+    assert.equal(
+      pendingRecords([partition, { ...partition, partition: 99, offset: "2" }]),
+      "9007199254740995",
+    );
+    assert.equal(pendingRecords([{ ...partition, first: "1" }]), null);
+    assert.equal(pendingRecords([{ ...partition, committed: "9007199254740994" }]), null);
+    const state = await r.rows("SELECT attempts, event_id FROM notification_delivery.inbox");
 
     assert.equal(state.length, 1);
     assert(state[0].attempts >= 2);
@@ -161,11 +178,24 @@ async function rollback(r, id) {
 
   assert.equal(second.length, 1);
   assert.equal(second[0].kind, "OUTBID");
-  const [row] =
-    await r.rows(`SELECT (SELECT count(*) FROM integration_events WHERE stream='notifications') facts,
-    (SELECT count(*) FROM outbox WHERE stream='notifications') messages,
-    (SELECT count(*) FROM notifications) notices,
-    has_table_privilege('tf_notifications','public.notifications','SELECT') forbidden`);
+  const [row] = await r.rows(`
+    SELECT
+      (
+        SELECT count(*)
+        FROM integration_events
+        WHERE stream = 'notifications'
+      ) facts,
+      (
+        SELECT count(*)
+        FROM outbox
+        WHERE stream = 'notifications'
+      ) messages,
+      (
+        SELECT count(*)
+        FROM notifications
+      ) notices,
+      has_table_privilege('tf_notifications', 'public.notifications', 'SELECT') forbidden
+  `);
 
   assert.deepEqual(row, { facts: "1", messages: "1", notices: "2", forbidden: false });
   console.log("NT-03: закрытый доступ, раздельные адресаты и возврат к Redis");

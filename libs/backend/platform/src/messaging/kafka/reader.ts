@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { readEvent, routing, type IntegrationEvent } from "@tradeflow/contracts/events";
 import { channels, kafkaAdmin, kafkaConsumer, kafkaProducer, type BrokerAccess } from "./client";
 import { identifier, preserve, ProjectionConflict, type Reason, type Stream } from "./quarantine";
-import { partitionVector, groupLag } from "./positions";
+import { partitionVector, groupLag, pendingRecords } from "./positions";
 import { log, metrics } from "../../telemetry";
 import type { ProjectionClient } from "./control";
 
@@ -145,8 +145,13 @@ export class ProjectionReader {
           }
 
           const result = await this.db!.query(
-            `UPDATE quarantine_cases SET applied_at=COALESCE(applied_at,clock_timestamp())
-            WHERE case_id=$1 AND event_id=$2 AND group_name=$3`,
+            `
+              UPDATE quarantine_cases
+              SET applied_at = COALESCE(applied_at, clock_timestamp())
+              WHERE case_id = $1
+                AND event_id = $2
+                AND group_name = $3
+            `,
             [caseId, record.eventId, this.group],
           );
           if (!result.rowCount) throw Error("Missing case");
@@ -180,7 +185,7 @@ export class ProjectionReader {
     if (!incident.announced) {
       await this.sendPointer(stream, message, topicId, incident.caseId, reason);
       await this.db!.query(
-        "UPDATE quarantine_cases SET dlq_at=clock_timestamp() WHERE case_id=$1",
+        "UPDATE quarantine_cases SET dlq_at = clock_timestamp() WHERE case_id = $1",
         [incident.caseId],
       );
       metrics.quarantine.inc({ consumer: this.auth.username, reason });
@@ -191,22 +196,52 @@ export class ProjectionReader {
     const admin = kafkaAdmin(this.auth);
     const consumer = kafkaConsumer(this.auth, this.group);
     const topics = [...this.routes.keys()];
+    const operation = this.auth.username;
+    const labels = { consumer: operation };
+    const joined = (value: number) => metrics.joined.set(labels, value);
+
+    const sample = (value: string | null) => {
+      metrics.groupLag.set(labels, value === null ? NaN : Number(value));
+      metrics.observeTask(operation, "lag", value !== null);
+    };
+
+    let timer: NodeJS.Timeout | undefined;
     const controller = new AbortController();
     const signal = AbortSignal.any([stop, controller.signal]);
     const tails = new Map<string, Promise<void>>();
+
+    // Lag is sampled off the commit path. Never overlap slow admin calls or
+    // publish an old generation's result after the reader has stopped.
+    const measure = async () => {
+      let records: string | null = null;
+
+      try {
+        const end = await partitionVector(admin, topics);
+        if (!signal.aborted) records = pendingRecords(await groupLag(admin, this.group, end));
+      } catch {
+        // No measurement on transport failure, even if the last value was zero.
+      }
+
+      if (!signal.aborted) {
+        sample(records);
+        timer = setTimeout(measure, 10000).unref();
+      }
+    };
+
+    joined(0);
+    consumer.on("consumer:group:join", () => joined(1));
+    consumer.on("consumer:group:leave", () => joined(0));
+    consumer.on("consumer:heartbeat:end", () => metrics.observeTask(operation, "cycle", true));
+    consumer.on("consumer:heartbeat:error", () => metrics.observeTask(operation, "cycle", false));
 
     try {
       const vector = await partitionVector(admin, topics);
       const ids = new Map(vector.map((p) => [p.topic, p.id]));
       const current = await groupLag(admin, this.group, vector);
-      if (
-        current.some(
-          (p) =>
-            BigInt(p.committed ?? 0) < BigInt(p.first) ||
-            BigInt(p.committed ?? 0) > BigInt(p.offset),
-        )
-      )
-        throw Error("RANGE_LOST");
+      const records = pendingRecords(current);
+
+      sample(records);
+      if (records === null) throw Error("RANGE_LOST");
 
       const stream = await consumer.consume({
         topics,
@@ -217,9 +252,12 @@ export class ProjectionReader {
         highWaterMark: 32,
         maxWaitTime: 300,
       });
+      if (process.env.METRICS_TOKEN) timer = setTimeout(measure, 10000).unref();
+
       let inflight = 0;
 
       const revoke = () => {
+        joined(0);
         if (inflight) controller.abort(Error("ASSIGNMENT_REVOKED"));
       };
 
@@ -229,11 +267,14 @@ export class ProjectionReader {
       consumer.on("consumer:group:commit:skipped", revoke);
       stream.on("topicDeleted", () => controller.abort(Error("TOPIC_RECREATED")));
       stream.on("offsetRecovered", () => controller.abort(Error("RANGE_LOST")));
-      stream.on("error", () => controller.abort(Error("FETCH_FAILED")));
+      stream.on("error", () => {
+        metrics.observeTask(operation, "read", false);
+        controller.abort(Error("FETCH_FAILED"));
+      });
       stream.on("close", () => controller.abort(Error("STREAM_CLOSED")));
       stream.on("data", (message) => {
         if (signal.aborted) return;
-
+        metrics.observeTask(operation, "read", true);
         const key = `${message.topic}:${message.partition}`;
         const epoch = consumer.generationId;
         if (++inflight >= 128) stream.pause();
@@ -247,13 +288,19 @@ export class ProjectionReader {
             while (!signal.aborted) {
               if (epoch !== consumer.generationId) return revoke();
 
+              let action: "write" | "commit" = "write";
+
               try {
                 await this.processMessage(message, ids.get(message.topic)!, effect);
+                metrics.observeTask(operation, action, true);
                 if (signal.aborted || epoch !== consumer.generationId) return revoke();
+                action = "commit";
                 await message.commit();
+                metrics.observeTask(operation, action, true);
 
                 return;
               } catch {
+                metrics.observeTask(operation, action, false);
                 metrics.consumerRetries.inc({ consumer: this.auth.username });
                 await delay(backoff, undefined, { signal }).catch(() => {});
                 backoff = Math.min(5000, backoff * 2);
@@ -275,6 +322,9 @@ export class ProjectionReader {
       if (!stop.aborted) throw signal.reason;
     } finally {
       controller.abort();
+      clearTimeout(timer);
+      joined(0);
+      metrics.groupLag.set(labels, NaN);
       await Promise.allSettled(tails.values());
       await Promise.allSettled([
         consumer.close(true),

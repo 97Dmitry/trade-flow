@@ -87,6 +87,22 @@ export async function groupLag(admin: Admin, groupId: string, target: Position[]
   });
 }
 
+// A fresh subscription with no commit starts at zero. A missing range cannot
+// be reported as an empty queue. Keep the exact value until the metrics sink.
+export function pendingRecords(positions: Awaited<ReturnType<typeof groupLag>>) {
+  if (!positions.length) return null;
+
+  let pending = 0n;
+
+  for (const p of positions) {
+    const committed = BigInt(p.committed ?? 0);
+    if (committed < BigInt(p.first) || committed > BigInt(p.offset)) return null;
+    pending += BigInt(p.offset) - committed;
+  }
+
+  return String(pending);
+}
+
 // Никогда не устанавливаем позиции существующей группы. Для отката сохраняется
 // её прежняя позиция и прежнее имя.
 export async function startGeneration(admin: Admin, groupId: string, saved: Position[]) {

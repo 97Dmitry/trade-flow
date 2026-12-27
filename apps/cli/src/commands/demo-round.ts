@@ -52,7 +52,11 @@ export async function round(
   existingSeed?: (m: EntityManager) => Promise<string | null>,
 ) {
   const id = existingSeed ? "seed" : randomUUID();
-  const password = randomBytes(15).toString("base64url");
+  const supplied = process.env.DEMO_ROUND_PASSWORD;
+  if (supplied !== undefined && (existingSeed || !/^[a-f0-9]{48}$/.test(supplied)))
+    throw Error("Invalid temporary demo credential");
+
+  const password = supplied ?? randomBytes(15).toString("base64url");
   const hash = await hashPassword(password);
   const result = await app.get(UnitOfWork).run(async (m) => {
     const existing = await existingSeed?.(m);
@@ -76,7 +80,7 @@ export async function round(
     return {
       auctionId,
       accounts,
-      password,
+      ...(supplied ? {} : { password }),
       instructions: "Войдите по email и паролю. Продавец публикует черновик с началом «сейчас».",
     };
   });

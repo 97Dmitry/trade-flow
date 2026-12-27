@@ -8,6 +8,38 @@ const buckets = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 1, 2, 5, 
 // Метки определяются кодом. Идентификаторы команд и ресурсов остаются в логах.
 export const metrics = {
   registry,
+  taskTimestamp: new Gauge({
+    registers,
+    name: "tf_task_timestamp_seconds",
+    help: "Completion time of the last attempt, including failed attempts",
+    labelNames: ["operation", "action"],
+  }),
+  taskSuccess: new Gauge({
+    registers,
+    name: "tf_task_success",
+    help: "Result of the last attempt. No sample until actually attempted.",
+    labelNames: ["operation", "action"],
+  }),
+  observeTask(
+    operation: string,
+    action: "cycle" | "read" | "write" | "commit" | "lag",
+    ok: boolean,
+  ) {
+    this.taskTimestamp.set({ operation, action }, Date.now() / 1000);
+    this.taskSuccess.set({ operation, action }, ok ? 1 : 0);
+  },
+  joined: new Gauge({
+    registers,
+    name: "tf_consumer_joined",
+    help: "Active membership in the consumer group",
+    labelNames: ["consumer"],
+  }),
+  groupLag: new Gauge({
+    registers,
+    name: "tf_consumer_lag_records",
+    help: "Sum of remaining records from the committed offsets; NaN if unknown",
+    labelNames: ["consumer"],
+  }),
   searchLag: new Gauge({
     registers,
     name: "tf_search_lag_seconds",

@@ -49,6 +49,7 @@ export class OutboxPublisher {
           scope.code = "LEASE_CONFIRM_FAILED";
           throw error;
         } finally {
+          metrics.observeTask("outbox", "write", !scope.code);
           if (scope.code) metrics.workerFailures.inc({ operation: "outbox.publish" });
           finish(scope, "outbox.publish", performance.now() - start, { eventId: e.event_id });
         }

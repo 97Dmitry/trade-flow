@@ -20,6 +20,7 @@ export { ProjectionConflict } from "./messaging/kafka/quarantine";
 export { projectionControl, ProjectionClient, type ControlAccess } from "./messaging/kafka/control";
 export {
   groupLag,
+  pendingRecords,
   partitionVector,
   validateVector,
   type Position,
