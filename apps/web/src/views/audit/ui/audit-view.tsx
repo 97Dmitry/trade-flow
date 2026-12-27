@@ -1,8 +1,9 @@
 "use client";
 import { useAudit } from "@/entities/audit";
 import { useSession } from "@/entities/session";
-import { Loading, NextPage, Period, readPeriod, Input } from "@/shared/ui";
-import { useDateFormatter } from "@/shared/lib/date";
+import { Loading, NextPage, Period, Input } from "@/shared/ui";
+import { readPeriod } from "@/shared/lib";
+import { useDateFormatter } from "@/shared/lib/client";
 
 export function AuditView({ query }: { query: string }) {
   const date = useDateFormatter();

@@ -1,21 +1,14 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { QueryClient } from "@tanstack/react-query";
+import { webImports } from "./web-imports.mjs";
 
 test("F6: SSR и клиент используют одинаковые ключи каталога с реальным пользователем и компанией", async (t) => {
   // Вне Next разрешаем только зависимости серверной загрузки каталога.
-  const aliases = new Map([
-    ["server-only", "data:text/javascript,export{}"],
-    ["@/shared/api", "../src/shared/api/index.ts"],
-    ["@/shared/lib/money", "../src/shared/lib/money.ts"],
-    ["./model/catalog-queries", "../src/views/marketplace/model/catalog-queries.ts"],
-    ["./catalog-params", "../src/views/marketplace/model/catalog-params.ts"],
-  ]);
-  const hooks = registerHooks({
-    resolve(id, context, next) {
-      return next(aliases.has(id) ? new URL(aliases.get(id), import.meta.url).href : id, context);
-    },
+  const hooks = webImports({
+    "server-only": "data:text/javascript,export{}",
+    "./model/catalog-queries": "../src/views/marketplace/model/catalog-queries.ts",
+    "./catalog-params": "../src/views/marketplace/model/catalog-params.ts",
   });
 
   t.after(() => hooks.deregister());

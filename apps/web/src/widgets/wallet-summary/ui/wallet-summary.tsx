@@ -1,8 +1,8 @@
 "use client";
 import { useSession } from "@/entities/session";
 import { useHolds, useWallet } from "@/entities/wallet";
-import { useDateFormatter } from "@/shared/lib/date";
-import { money } from "@/shared/lib/money";
+import { useDateFormatter } from "@/shared/lib/client";
+import { money } from "@/shared/lib";
 import { Loading, Metrics } from "@/shared/ui";
 
 export function WalletSummary({ query }: { query: string }) {

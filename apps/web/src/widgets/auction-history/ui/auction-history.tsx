@@ -1,6 +1,6 @@
 import type { Schema } from "@/shared/api";
-import { money } from "@/shared/lib/money";
-import { useDateFormatter } from "@/shared/lib/date";
+import { money } from "@/shared/lib";
+import { useDateFormatter } from "@/shared/lib/client";
 import { Button } from "@/shared/ui";
 import { useBidHistory } from "../model/use-bid-history";
 

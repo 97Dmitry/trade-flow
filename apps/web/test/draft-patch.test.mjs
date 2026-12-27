@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { buildDraftPatch } from "../src/features/edit-auction/model/build-draft-patch.ts";
+import { webImports } from "./web-imports.mjs";
 
 const original = {
   title: "Партия серверов",
@@ -19,15 +19,7 @@ const patch = (changes, version = 4) =>
   buildDraftPatch(original, { ...original, ...changes }, version);
 
 test("F5: поля редактора конвертируются в частичный PATCH без округления даты и цены", async () => {
-  const hooks = registerHooks({
-    resolve(name, context, next) {
-      if (name === "@/shared/lib/money") {
-        return next(new URL("../src/shared/lib/money.ts", import.meta.url).href, context);
-      }
-
-      return next(name, context);
-    },
-  });
+  const hooks = webImports();
 
   try {
     const { draftFields, draftValues } =

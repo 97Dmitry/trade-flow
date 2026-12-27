@@ -1,5 +1,5 @@
 import type { Schema } from "@/shared/api";
-import { decimal, minor } from "@/shared/lib/money";
+import { decimal, minor } from "@/shared/lib";
 
 function localDate(iso?: string | null) {
   if (!iso || iso === "now") return "";

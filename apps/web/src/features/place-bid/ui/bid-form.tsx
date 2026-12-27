@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSession } from "@/entities/session";
-import { decimal, minor, money } from "@/shared/lib/money";
+import { decimal, minor, money } from "@/shared/lib";
 import { Button, Field, FieldLabel, Input } from "@/shared/ui";
 import type { Schema } from "@/shared/api";
 import { usePlaceBid } from "../model/use-place-bid";

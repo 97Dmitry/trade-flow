@@ -2,8 +2,8 @@ import { phases } from "@/entities/auction";
 import { useSession } from "@/entities/session";
 import { AuctionFilters } from "@/features/filter-auctions";
 import type { Schema } from "@/shared/api";
-import { useDateFormatter } from "@/shared/lib/date";
-import { money } from "@/shared/lib/money";
+import { useDateFormatter } from "@/shared/lib/client";
+import { money } from "@/shared/lib";
 import { Badge, NextPage } from "@/shared/ui";
 
 type Props = {

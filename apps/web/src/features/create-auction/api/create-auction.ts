@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ApiError, type Api } from "@/shared/api";
-import { commandIntent } from "@/shared/lib/command-intent";
+import { commandIntent } from "@/shared/lib";
 
 const amount = z.string().regex(/^(?:[1-9]\d{0,13}|100000000000000)$/);
 const draft = z.strictObject({

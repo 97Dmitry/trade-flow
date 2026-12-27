@@ -7,7 +7,7 @@ import {
   type AnalyticsPeriod,
 } from "@/entities/report";
 import type { Schema } from "@/shared/api";
-import { money } from "@/shared/lib/money";
+import { money } from "@/shared/lib";
 import { Metrics } from "@/shared/ui";
 
 export function TradingSummary({

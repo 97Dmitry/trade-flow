@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button, Input, readPeriod } from "@/shared/ui";
+import { Button, Input } from "@/shared/ui";
+import { readPeriod } from "@/shared/lib";
 import { dates, lastMonth, normalized, utcRange } from "../model/url-state";
 
 export function ReportPeriod({ query, orgId }: { query: string; orgId: string }) {

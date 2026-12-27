@@ -1,4 +1,5 @@
 "use client";
+
 import { usePathname } from "next/navigation";
 import { SwitchOrganization } from "@/features/switch-organization";
 import { SignOutButton } from "@/features/sign-out";

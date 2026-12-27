@@ -7,7 +7,7 @@ import {
   useTurnover,
   type AnalyticsPeriod,
 } from "@/entities/report";
-import { money } from "@/shared/lib/money";
+import { money } from "@/shared/lib";
 
 export function TurnoverChart({ period, query }: { period: AnalyticsPeriod; query: string }) {
   const c = useSession();

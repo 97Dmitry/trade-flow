@@ -3,7 +3,7 @@ import { markRead } from "@/features/mark-notification-read";
 import { useNotifications } from "@/entities/notification";
 import { useSession } from "@/entities/session";
 import { Loading, NextPage, useAction, Button } from "@/shared/ui";
-import { useDateFormatter } from "@/shared/lib/date";
+import { useDateFormatter } from "@/shared/lib/client";
 
 const labels: Record<string, string> = {
   OUTBID: "Вашу ставку перебили",

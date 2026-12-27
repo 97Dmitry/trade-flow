@@ -1,5 +1,5 @@
 import { ApiError, type Api } from "@/shared/api";
-import { minor } from "@/shared/lib/money";
+import { minor } from "@/shared/lib";
 import { catalogParams } from "./catalog-params";
 
 type CatalogRequests = ReturnType<typeof catalogQueries>;

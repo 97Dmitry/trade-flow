@@ -4,8 +4,6 @@ import { useAction } from "./request";
 import { Button } from "./button";
 import { Input } from "./input";
 
-export { readPeriod } from "../lib/period";
-
 export function Period({
   query,
   orgId,

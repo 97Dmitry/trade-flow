@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { commandIntent } from "../src/shared/lib/command-intent.ts";
 import { publishBody } from "../src/features/publish-auction/model/publish-intent.ts";
 import { cancelBody } from "../src/features/cancel-auction/model/cancel-intent.ts";
+import { webImports } from "./web-imports.mjs";
 
 const day = 86_400_000;
 const uuid = () => crypto.randomUUID();
@@ -11,18 +11,9 @@ const scope = { userId: "seller", organizationId: "company", resourceId: "lot" }
 const cancellation = { expectedVersion: 4, reason: "Ошибка в описании" };
 
 test("F3: действия продавца восстанавливают исходный HTTP-запрос независимо друг от друга", async (t) => {
-  const aliases = new Map([
-    ["@/shared/lib/command-intent", "../src/shared/lib/command-intent.ts"],
-    ["../model/cancel-intent", "../src/features/cancel-auction/model/cancel-intent.ts"],
-    ["../model/publish-intent", "../src/features/publish-auction/model/publish-intent.ts"],
-  ]);
-  const hooks = registerHooks({
-    resolve(name, context, next) {
-      return next(
-        aliases.has(name) ? new URL(aliases.get(name), import.meta.url).href : name,
-        context,
-      );
-    },
+  const hooks = webImports({
+    "../model/cancel-intent": "../src/features/cancel-auction/model/cancel-intent.ts",
+    "../model/publish-intent": "../src/features/publish-auction/model/publish-intent.ts",
   });
 
   t.after(() => hooks.deregister());

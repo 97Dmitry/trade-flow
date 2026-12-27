@@ -1,5 +1,5 @@
 import type { Schema } from "@/shared/api";
-import { money } from "@/shared/lib/money";
+import { money } from "@/shared/lib";
 import { Button } from "@/shared/ui";
 
 export function PublishAuctionButton({

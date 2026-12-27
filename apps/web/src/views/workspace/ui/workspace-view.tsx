@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { phases } from "@/entities/auction";
 import { useSession } from "@/entities/session";
 import { Loading, NextPage, Badge, Button } from "@/shared/ui";
-import { useDateFormatter } from "@/shared/lib/date";
-import { money } from "@/shared/lib/money";
+import { useDateFormatter } from "@/shared/lib/client";
+import { money } from "@/shared/lib";
 
 const tabs = {
   SELL: "Мои лоты",

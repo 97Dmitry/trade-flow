@@ -7,7 +7,7 @@ import { changeRole } from "@/features/change-role";
 import { InvitationForm } from "@/features/invite-member";
 import { revokeInvitation } from "@/features/revoke-invitation";
 import { revokeMembership } from "@/features/revoke-membership";
-import { useDateFormatter } from "@/shared/lib/date";
+import { useDateFormatter } from "@/shared/lib/client";
 import { Loading, NextPage, useAction, Button, Field, FieldLabel, Input } from "@/shared/ui";
 
 type Role = Exclude<keyof typeof roles, "OWNER">;

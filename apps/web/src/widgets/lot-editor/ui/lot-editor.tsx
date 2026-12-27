@@ -1,5 +1,5 @@
 import type { Schema } from "@/shared/api";
-import { money } from "@/shared/lib/money";
+import { money } from "@/shared/lib";
 import { Button, Field, FieldGroup, FieldLabel, Input } from "@/shared/ui";
 import { useDraftForm } from "../model/use-draft-form";
 import { LotPreview } from "./lot-preview";
