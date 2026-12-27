@@ -64,7 +64,29 @@ type Deal = {
 export interface ArchivePart {
   lots: { id: string; version: string; status: string }[];
   events: IntegrationEvent[];
-  baseline: { auctionId: string; version: string; unavailable: string[]; snapshot: Snapshot }[];
+  baseline: {
+    auctionId: string;
+    version: string;
+    unavailable: string[];
+    snapshot: Snapshot;
+    bids: {
+      bidId: string;
+      ordinal: number;
+      bidderOrgId: string;
+      amountMinor: string;
+      acceptedAt: string;
+      previousEndsAt: string | null;
+      endsAt: string;
+    }[];
+    deals: {
+      dealId: string;
+      winningBidId: string;
+      sellerOrgId: string;
+      buyerOrgId: string;
+      amountMinor: string;
+      settledAt: string;
+    }[];
+  }[];
   pending: string[];
 }
 
@@ -74,12 +96,36 @@ export async function readPage(
   size: number,
 ): Promise<ArchivePart> {
   const { rows: lots } = await db.query<Lot>(
-    `SELECT a.id,a.version,a.status,a.seller_org_id,o.name seller,
-      a.city,c.code category,a.title,a.description,a.start_minor,a.bid_count,a.starts_at,a.published_at,
-      a.initial_ends_at,a.ends_at,a.leading_bid_id,a.settled_at
-    FROM auctions a JOIN organizations o ON o.id=a.seller_org_id JOIN categories c ON c.id=a.category_id
-    WHERE a.published_at IS NOT NULL AND ($1::uuid IS NULL OR a.id>$1)
-    ORDER BY a.id LIMIT $2`,
+    `
+      SELECT
+        a.id,
+        a.version,
+        a.status,
+        a.seller_org_id,
+        o.name seller,
+        a.city,
+        c.code category,
+        a.title,
+        a.description,
+        a.start_minor,
+        a.bid_count,
+        a.starts_at,
+        a.published_at,
+        a.initial_ends_at,
+        a.ends_at,
+        a.leading_bid_id,
+        a.settled_at
+      FROM auctions a
+      JOIN organizations o ON o.id = a.seller_org_id
+      JOIN categories c ON c.id = a.category_id
+      WHERE a.published_at IS NOT NULL
+        AND (
+          $1::uuid IS NULL
+          OR a.id > $1
+        )
+      ORDER BY a.id
+      LIMIT $2
+    `,
     [cursor, size],
   );
   const ids = [lots.map((l) => l.id)];
@@ -88,24 +134,57 @@ export async function readPage(
   if (!lots.length) return part;
 
   const { rows: transitions } = await db.query<Transition>(
-    `SELECT aggregate_id,version::text,occurred_at,payload
-    FROM outbox WHERE stream='auction' AND aggregate_id=ANY($1) ORDER BY aggregate_id,outbox.version`,
+    `
+      SELECT aggregate_id, version::text, occurred_at, payload
+      FROM outbox
+      WHERE stream = 'auction'
+        AND aggregate_id = ANY ($1)
+      ORDER BY aggregate_id, outbox.version
+    `,
     ids,
   );
   const { rows: bids } = await db.query<Bid>(
-    `SELECT id,auction_id,bidder_org_id,ordinal,amount_minor,accepted_at,previous_ends_at,new_ends_at
-    FROM bids WHERE auction_id=ANY($1) ORDER BY auction_id,ordinal`,
+    `
+      SELECT
+        id,
+        auction_id,
+        bidder_org_id,
+        ordinal,
+        amount_minor,
+        accepted_at,
+        previous_ends_at,
+        new_ends_at
+      FROM bids
+      WHERE auction_id = ANY ($1)
+      ORDER BY auction_id, ordinal
+    `,
     ids,
   );
   const { rows: deals } = await db.query<Deal>(
-    `SELECT id,auction_id,winning_bid_id,seller_org_id,buyer_org_id,amount_minor,settled_at
-    FROM deals WHERE auction_id=ANY($1)`,
+    `
+      SELECT
+        id,
+        auction_id,
+        winning_bid_id,
+        seller_org_id,
+        buyer_org_id,
+        amount_minor,
+        settled_at
+      FROM deals
+      WHERE auction_id = ANY ($1)
+    `,
     ids,
   );
   const { rows: journal } = await db.query(
-    `SELECT e.payload,d.status FROM integration_events e
-    LEFT JOIN event_deliveries d ON d.event_id=e.event_id AND d.destination='kafka'
-    WHERE e.aggregate_id=ANY($1) AND e.stream<>'notifications' ORDER BY e.event_id`,
+    `
+      SELECT e.payload, d.status
+      FROM integration_events e
+      LEFT JOIN event_deliveries d ON d.event_id = e.event_id
+        AND d.destination = 'kafka'
+      WHERE e.aggregate_id = ANY ($1)
+        AND e.stream <> 'notifications'
+      ORDER BY e.event_id
+    `,
     ids,
   );
   const recorded = new Map<string, IntegrationEvent>();
@@ -160,8 +239,32 @@ export async function readPage(
       part.baseline.push({
         auctionId: lot.id,
         version: String(lot.version),
-        unavailable: ["transitionHistory", "extensionHistory"],
+        unavailable: [
+          "transitionHistory",
+          ...(offers.some((row) => !row.previous_ends_at) ? ["extensionHistory"] : []),
+        ],
         snapshot: state(lot.status, last),
+        bids: offers.map((row) => ({
+          bidId: row.id,
+          ordinal: row.ordinal,
+          bidderOrgId: row.bidder_org_id,
+          amountMinor: row.amount_minor,
+          acceptedAt: row.accepted_at.toISOString(),
+          previousEndsAt: row.previous_ends_at?.toISOString() ?? null,
+          endsAt: row.new_ends_at.toISOString(),
+        })),
+        deals: sale
+          ? [
+              {
+                dealId: sale.id,
+                winningBidId: sale.winning_bid_id,
+                sellerOrgId: sale.seller_org_id,
+                buyerOrgId: sale.buyer_org_id,
+                amountMinor: sale.amount_minor,
+                settledAt: sale.settled_at.toISOString(),
+              },
+            ]
+          : [],
       });
 
       for (const [k, e] of recorded)

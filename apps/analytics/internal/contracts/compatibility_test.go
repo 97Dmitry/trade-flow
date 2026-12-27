@@ -50,7 +50,8 @@ func TestCompatibility(t *testing.T) {
 	delete(absent["data"].(map[string]any)["snapshot"].(map[string]any), "currentMinor")
 	missing, _ := json.Marshal(absent)
 	for name, data := range map[string][]byte{
-		"missing": missing, "private": example(t, "invalid"), "trailing": append(b, '1'),
+		"truncated": input[:len(input)/2],
+		"missing":   missing, "private": example(t, "invalid"), "trailing": append(b, '1'),
 		"overflow": bytes.ReplaceAll(b, []byte("9007199254740993"), []byte("9223372036854775808")),
 		"units":    bytes.ReplaceAll(b, []byte(`"10500000"`), []byte(`10500000`)),
 		"utc":      bytes.ReplaceAll(b, []byte(`.000Z`), []byte(`.000+00:00`)),

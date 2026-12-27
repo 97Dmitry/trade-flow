@@ -17,6 +17,7 @@ export { appendIntegration } from "./messaging/integration-log";
 export * from "./messaging/kafka/client";
 export { ProjectionReader, type EventSource } from "./messaging/kafka/reader";
 export { ProjectionConflict } from "./messaging/kafka/quarantine";
+export { projectionControl, ProjectionClient, type ControlAccess } from "./messaging/kafka/control";
 export {
   groupLag,
   partitionVector,

@@ -92,6 +92,18 @@ export const metrics = {
     name: "tf_kafka_oldest_seconds",
     help: "Oldest unconfirmed integration event age",
   }),
+  projectionLag: new Gauge({
+    registers,
+    name: "tf_projection_lag",
+    help: "Records behind the last measured end",
+    labelNames: ["topic", "partition"],
+  }),
+  projectionAge: new Gauge({
+    registers,
+    name: "tf_projection_queue_age_seconds",
+    help: "Age of oldest pending integration record",
+    labelNames: ["consumer"],
+  }),
   kafkaRelay: new Counter({
     registers,
     name: "tf_kafka_relay_total",

@@ -30,8 +30,27 @@ const temp = mkdtempSync(join(tmpdir(), "tradeflow-scan-"));
 const dir = join(temp, "manifests");
 const image =
   "aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e";
+const cache = join(temp, "db");
+const container = [
+  "run",
+  "--rm",
+  "--cap-drop=ALL",
+  "--user",
+  `${process.getuid()}:${process.getgid()}`,
+  "-v",
+  `${cache}:/cache`,
+];
+const command = [image, "fs", "--cache-dir=/cache", "--disable-telemetry"];
 
 try {
+  // Только загрузка публичной базы требует сети. При этом у контейнера нет файлов проекта.
+  mkdirSync(cache, { mode: 0o700 });
+  const download = spawnSync("docker", [...container, ...command, "--download-db-only"], {
+    stdio: "inherit",
+  });
+  if (download.error) throw download.error;
+  assert.equal(download.status, 0, "Trivy database unavailable");
+
   for (const [i, document] of documents.entries()) {
     assert.match(document, /^lockfileVersion:/m);
 
@@ -45,17 +64,21 @@ try {
     writeFileSync(join(dir, String(i), "pnpm-lock.yaml"), document);
   }
 
+  const analytics = join(dir, "analytics");
+
+  mkdirSync(analytics);
+  copyFileSync("apps/analytics/go.mod", join(analytics, "go.mod"));
+  copyFileSync("apps/analytics/go.sum", join(analytics, "go.sum"));
+
   const result = spawnSync(
     "docker",
     [
-      "run",
-      "--rm",
-      "--cap-drop=ALL",
+      ...container,
+      "--network=none",
       "-v",
       `${dir}:/scan:ro`,
-      image,
-      "fs",
-      "--disable-telemetry",
+      ...command,
+      "--skip-db-update",
       "--offline-scan",
       "--scanners",
       "vuln",
@@ -74,7 +97,16 @@ try {
   const { Results = [] } = JSON.parse(result.stdout);
   const packages = Results.flatMap((r) => r.Packages ?? []);
 
-  for (const name of ["pnpm", "@nestjs/core", "next", "react", "pg", "typescript"]) {
+  for (const name of [
+    "pnpm",
+    "@nestjs/core",
+    "next",
+    "react",
+    "pg",
+    "typescript",
+    "github.com/ClickHouse/clickhouse-go/v2",
+    "github.com/twmb/franz-go",
+  ]) {
     assert(
       packages.some((p) => p.Name === name),
       `Trivy did not inspect ${name}`,

@@ -155,6 +155,7 @@ async function main() {
   if (process.argv.includes("--migrations")) return;
   if (extension === "--notifications")
     return node("tests/integration/notifications/notifications.test.cjs");
+  if (extension === "--analytics") return node("tests/integration/analytics/analytics.test.cjs");
   if (extension) return node(`tests/integration/events/${extension.slice(2)}.test.cjs`);
 
   if (process.env.TF_RACE_SEED) {

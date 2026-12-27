@@ -2,9 +2,9 @@
 
 [Сценарии](../specs/README.md) · [Критерии](../specs/acceptance.md) · [Как подтвердить прогон](../specs/evidence.md) · [История](PROGRESS.md)
 
-Версия исходного дерева: `sha256:48110fddc5b3fcdca8cc122b8d741b7ab5c79da6eb09de7b1917aa4b96d5cac7`.
+Версия исходного дерева: `sha256:c09af94ea0f45902f6a644470199e5e54d9fd8f64acba13839b240dfb3abf43c`.
 
-Подтверждено по журналу: **0 из 54**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
+Подтверждено по журналу: **0 из 58**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
 
 ## Ядро · 0 из 34
 
@@ -67,13 +67,22 @@
 | <a id="ev-03"></a>[EV-03](../specs/acceptance.md#ev-03) | [KafkaRelay.flush](../libs/backend/platform/src/messaging/kafka/relay.ts#L158) | [events.test.cjs › brokerOutage](../tests/integration/events/events.test.cjs#L73) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-04"></a>[EV-04](../specs/acceptance.md#ev-04) | [KafkaRelay.confirm](../libs/backend/platform/src/messaging/kafka/relay.ts#L75) | [events.test.cjs › ackCrash](../tests/integration/events/events.test.cjs#L106) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-05"></a>[EV-05](../specs/acceptance.md#ev-05) | [KafkaRelay.claim](../libs/backend/platform/src/messaging/kafka/relay.ts#L49) | [events.test.cjs › ordering](../tests/integration/events/events.test.cjs#L140) · `pnpm test:events` | Не подтверждено |
-| <a id="ev-06"></a>[EV-06](../specs/acceptance.md#ev-06) | [redrive](../libs/backend/platform/src/messaging/kafka/quarantine.ts#L66) | [recovery.cjs › quarantine](../tests/integration/events/recovery.cjs#L21) · `pnpm test:events` | Не подтверждено |
+| <a id="ev-06"></a>[EV-06](../specs/acceptance.md#ev-06) | [redrive](../libs/backend/platform/src/messaging/kafka/quarantine.ts#L94) | [recovery.cjs › quarantine](../tests/integration/events/recovery.cjs#L21) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-07"></a>[EV-07](../specs/acceptance.md#ev-07) | [Decode](../apps/analytics/internal/contracts/event.go#L105) | [EV-07: канонические суммы, версии, закрытый документ и совместимый читатель](../tests/contracts/events/events.test.mjs#L9) · `pnpm events:check`<br>[TestCompatibility](../apps/analytics/internal/contracts/compatibility_test.go#L21) · `pnpm test:go:contracts`<br>[TestCompatibility](../apps/analytics/internal/contracts/compatibility_test.go#L21) · `pnpm test:go:race` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="ev-08"></a>[EV-08](../specs/acceptance.md#ev-08) | [exportArchive](../libs/backend/platform/src/messaging/archive/export.ts#L49) | [archive.test.cjs › upgrade](../tests/integration/events/archive.test.cjs#L11) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-09"></a>[EV-09](../specs/acceptance.md#ev-09) | [validateVector](../libs/backend/platform/src/messaging/kafka/positions.ts#L51) | [recovery.cjs › lostRange](../tests/integration/events/recovery.cjs#L135) · `pnpm test:events` | Не подтверждено |
 | <a id="nt-01"></a>[NT-01](../specs/acceptance.md#nt-01) | [PgInbox.record](../apps/notifications-delivery/src/infrastructure/pg-inbox.ts#L20) | [notifications.test.cjs › crash](../tests/integration/notifications/notifications.test.cjs#L47) · `pnpm test:notifications`<br>[notifications.test.cjs › recover](../tests/integration/notifications/notifications.test.cjs#L76) · `pnpm test:notifications`<br>[recipients.test.cjs › recipients](../tests/integration/events/recipients.test.cjs#L12) · `pnpm test:integration` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="nt-02"></a>[NT-02](../specs/acceptance.md#nt-02) | [dispatchSignal](../apps/notifications-delivery/src/application/dispatch-signal.ts#L14) | [notifications.test.cjs › recover](../tests/integration/notifications/notifications.test.cjs#L76) · `pnpm test:notifications` | Не подтверждено |
 | <a id="nt-03"></a>[NT-03](../specs/acceptance.md#nt-03) | [notifyParticipants](../libs/backend/notifications/src/infrastructure/pg-inbox.ts#L43) | [notifications.test.cjs › rollback](../tests/integration/notifications/notifications.test.cjs#L152) · `pnpm test:notifications`<br>[access.test.cjs › checkAccess](../tests/integration/identity/access.test.cjs#L10) · `pnpm test:integration` | Не подтверждено<br>Не подтверждено |
+
+## v3.1 · 0 из 4
+
+| Правило | Реализация | Именованный тест и команда профиля | Результат и среда |
+| --- | --- | --- | --- |
+| <a id="an-01"></a>[AN-01](../specs/acceptance.md#an-01) | [Reader.Summary](../apps/analytics/internal/clickhouse/reader.go#L29) | [analytics.test.cjs › golden](../tests/integration/analytics/analytics.test.cjs#L58) · `pnpm test:analytics` | Не подтверждено |
+| <a id="an-02"></a>[AN-02](../specs/acceptance.md#an-02) | [Consumer.process](../apps/analytics/internal/kafka/consumer.go#L83) | [analytics.test.cjs › restart](../tests/integration/analytics/analytics.test.cjs#L112) · `pnpm test:analytics`<br>[analytics.test.cjs › incident](../tests/integration/analytics/analytics.test.cjs#L198) · `pnpm test:analytics`<br>[TestPrefix](../apps/analytics/internal/ingestion/checkpoint_test.go#L8) · `pnpm test:go:race` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
+| <a id="an-03"></a>[AN-03](../specs/acceptance.md#an-03) | [0002_canonical_views.sql](../apps/analytics/migrations/0002_canonical_views.sql#L130) | [analytics.test.cjs › conflicts](../tests/integration/analytics/analytics.test.cjs#L178) · `pnpm test:analytics` | Не подтверждено |
+| <a id="an-04"></a>[AN-04](../specs/acceptance.md#an-04) | [0002_canonical_views.sql](../apps/analytics/migrations/0002_canonical_views.sql#L181) | [analytics.test.cjs › reorder](../tests/integration/analytics/analytics.test.cjs#L146) · `pnpm test:analytics` | Не подтверждено |
 
 ## Регрессии интерфейса
 

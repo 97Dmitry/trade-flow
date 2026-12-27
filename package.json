@@ -26,6 +26,8 @@
     "test:race": "pnpm build:server && node tests/support/isolated-runner.cjs --race",
     "test:events": "pnpm build:server && node tests/support/isolated-runner.cjs --archive && node tests/support/isolated-runner.cjs --events",
     "test:notifications": "pnpm build:server && node tests/support/isolated-runner.cjs --notifications",
+    "build:analytics": "go -C apps/analytics build -mod=readonly -o ../../dist/analytics/ ./cmd/...",
+    "test:analytics": "pnpm check:go && pnpm test:go:race && pnpm build:analytics && go -C apps/analytics test -c -mod=readonly -o ../../dist/analytics/consumer-test ./internal/kafka && pnpm build:server && node tests/support/isolated-runner.cjs --analytics",
     "test:smoke": "node scripts/smoke.mjs",
     "test:observability": "node scripts/smoke.mjs --observe",
     "test:load": "node scripts/load.mjs",

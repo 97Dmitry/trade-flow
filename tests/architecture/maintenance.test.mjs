@@ -86,3 +86,13 @@ test("Renovate обрабатывает go.mod аналитики вместе �
   assert(rules.some((rule) => rule.matchDepTypes?.includes("indirect") && rule.enabled === true));
   assert.equal(config.automerge, false);
 });
+
+test("Проверка зависимостей включает модули Go и сканирует манифесты без сети", () => {
+  const scanner = readFileSync("scripts/scan-dependencies.mjs", "utf8");
+
+  assert.match(scanner, /apps\/analytics\/go\.mod/);
+  assert.match(scanner, /apps\/analytics\/go\.sum/);
+  assert.match(scanner, /github\.com\/twmb\/franz-go/);
+  assert.match(scanner, /--download-db-only[\s\S]+--network=none[\s\S]+:\/scan:ro/);
+  assert.match(scanner, /--skip-db-update/);
+});

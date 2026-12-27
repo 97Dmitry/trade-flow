@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-[Уведомления](#r25) · [Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
+[Факты аналитики](#r26) · [Уведомления](#r25) · [Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -277,4 +277,17 @@ TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e
 TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
 TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:integration | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-01 EV-02 NT-01 NT-03 | ["tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/events/recipients.test.cjs#recipients","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/publisher-crash.test.cjs#outage","tests/integration/identity/access.test.cjs#checkAccess"]
 TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:notifications | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | NT-01 NT-02 NT-03 | ["tests/integration/notifications/notifications.test.cjs#crash","tests/integration/notifications/notifications.test.cjs#recover","tests/integration/notifications/notifications.test.cjs#rollback"]
+```
+
+<a id="r26"></a>
+
+## R26 · 26.12.2026 · 3.1-A, сверка сделок в ClickHouse
+
+AN-01…04. После `SIGKILL` между вставкой и подтверждением позиции, повторной доставки и импорта 18 строк дали три ставки, одну сделку `a8308047-6ffd-4c32-b411-ed7dc67d55b2` на 11 000 000 копеек и доли 100%, 0%, `null`. Другая сделка за ту же цену удвоила оборот. Конфликт суммы одного ID остановил сверку. Проверены опережающий расчёт, поздняя версия, пересечение с неполной историей и повтор через карантин при неподдерживаемой версии 88. [Решение](decisions/0009-analytics-facts.md).
+
+Обе команды ниже запускались с префиксом `env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 NX_SKIP_NX_CACHE=true TF_RACE_SEED=457 TMPDIR=/tmp/opencode GOTOOLCHAIN=local GOTELEMETRY=off node scripts/evidence.mjs 'Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8'`. Этот прогон проверяет отчёт через CLI. Следующий шаг — доступ через NestJS, интерфейс и смена поколений.
+
+```text
+TF-RUN | sha256:6d47d1e5802506d2117305499a53b833b8422d43f5ef67e4a09374da231da325 | pnpm test:analytics | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-01 AN-02 AN-03 AN-04 | ["tests/integration/analytics/analytics.test.cjs#golden","tests/integration/analytics/analytics.test.cjs#restart","tests/integration/analytics/analytics.test.cjs#incident","tests/integration/analytics/analytics.test.cjs#conflicts","tests/integration/analytics/analytics.test.cjs#reorder"]
+TF-RUN | sha256:6d47d1e5802506d2117305499a53b833b8422d43f5ef67e4a09374da231da325 | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-02 | ["tradeflow.local/analytics/internal/ingestion#TestPrefix"]
 ```

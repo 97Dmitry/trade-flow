@@ -333,6 +333,37 @@ export const registry = [
     notification("rollback"),
     integration("identity/access", "checkAccess"),
   ],
+  [
+    "AN-01",
+    "apps/analytics/internal/clickhouse/reader.go",
+    "Reader.Summary",
+    ["tests/integration/analytics/analytics.test.cjs", "golden", "pnpm test:analytics"],
+  ],
+  [
+    "AN-02",
+    "apps/analytics/internal/kafka/consumer.go",
+    "Consumer.process",
+    ["tests/integration/analytics/analytics.test.cjs", "restart", "pnpm test:analytics"],
+    ["tests/integration/analytics/analytics.test.cjs", "incident", "pnpm test:analytics"],
+    [
+      "apps/analytics/internal/ingestion/checkpoint_test.go",
+      "TestPrefix",
+      "pnpm test:go:race",
+      "tradeflow.local/analytics/internal/ingestion",
+    ],
+  ],
+  [
+    "AN-03",
+    "apps/analytics/migrations/0002_canonical_views.sql",
+    "line:CREATE VIEW IF NOT EXISTS deal_groups AS",
+    ["tests/integration/analytics/analytics.test.cjs", "conflicts", "pnpm test:analytics"],
+  ],
+  [
+    "AN-04",
+    "apps/analytics/migrations/0002_canonical_views.sql",
+    "line:CREATE VIEW IF NOT EXISTS latest_lot_groups AS",
+    ["tests/integration/analytics/analytics.test.cjs", "reorder", "pnpm test:analytics"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.
