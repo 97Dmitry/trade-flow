@@ -48,7 +48,7 @@ export async function browserRound(baseURL, session, auctionId) {
 export async function round(
   base,
   { accounts, auctionId, password },
-  { analytics = false, engine = "postgres" } = {},
+  { analytics = false, engine = "postgres", beforeBids, afterBids } = {},
 ) {
   if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d{4,5}$/.test(base))
     throw Error("Нужен локальный адрес стенда");
@@ -67,7 +67,7 @@ export async function round(
       body: body ? JSON.stringify(body) : undefined,
     });
 
-    if (expected !== r.status) {
+    if (![expected].flat().includes(r.status)) {
       const error = await r.json().catch(() => null);
       throw Error(
         `${path}: ${r.status} ${String(error?.code ?? "")
@@ -94,6 +94,9 @@ export async function round(
   const lot = `/auctions/${auctionId}`;
 
   await (await request(lot + "/publish", seller, { expectedVersion: 1 })).json();
+  const context = { request, get, lot, seller, first, second, accounts, auctionId };
+
+  await beforeBids?.(context);
   const key = randomUUID();
   const bid = () => request(lot + "/bids", first, { amountMinor: "10000000" }, 201, key);
   const placed = await (await bid()).json();
@@ -104,6 +107,7 @@ export async function round(
 
   assert.equal(current.bidCount, 2);
   assert.equal(current.amountMinor, "10500000");
+  await afterBids?.(context, current);
   const source = engine === "opensearch" ? "opensearch" : "postgres";
   const [noticeMs, catalogMs, historyMs] = await Promise.all([
     delivered("Уведомление", async () => {
@@ -126,7 +130,21 @@ export async function round(
     }),
     analytics
       ? delivered("История цен", async () => {
-          const history = await get("/analytics" + lot + "/price-history", seller);
+          const response = await request(
+            "/analytics" + lot + "/price-history",
+            seller,
+            undefined,
+            [200, 404],
+          );
+
+          // Проекция нового лота может ещё отсутствовать до обработки публикации.
+          if (response.status === 404) {
+            await response.body?.cancel();
+
+            return false;
+          }
+
+          const history = await response.json();
           if (history.data.items.length < 2) return false;
           assert.deepEqual(
             history.data.items.map((i) => i.amountMinor),

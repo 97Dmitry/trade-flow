@@ -1,0 +1,137 @@
+{{- $v := .Values -}}
+{{- $staging := eq $v.stage "staging" -}}
+{{- $roles := include "tf.roles" . | fromJsonArray -}}
+{{- $images := dict "relay" "worker" "analytics-api" "analytics" "analytics-consumer" "analytics" "search" "search-reader" -}}
+{{- range $role := $roles }}
+{{- $front := has $role (list "api" "web") }}
+{{- $writer := has $role (list "api" "worker" "relay") }}
+{{- $tag := ternary (default $v.tag $v.writerTag) $v.tag $writer }}
+{{- $env := dict }}
+{{- if has $role (list "web" "api" "worker") }}
+{{- $_ := set $env "TRADEFLOW_MODE" "demo" }}
+{{- end }}
+{{- if $front }}
+{{- $_ := set $env "ANALYTICS_ENABLED" $v.analytics }}
+{{- end }}
+{{- if has $role (list "api" "worker") }}
+{{- $_ := set $env "NOTIFICATION_TRANSPORT" (ternary "redis" "kafka" (eq $v.profile "core")) }}
+{{- end }}
+{{- if eq $role "web" }}
+{{- $_ := set $env "API_BASE_URL" $v.apiOrigin }}
+{{- $_ := set $env "HOSTNAME" "0.0.0.0" }}
+{{- else if eq $role "api" }}
+{{- $_ := set $env "ALLOWED_ORIGINS" (printf "http://127.0.0.1:%d" (int $v.publicPort)) }}
+{{- $_ := set $env "WEBSOCKET_ONLY" "1" }}
+{{- $_ := set $env "TRUST_PROXY_IP" "1" }}
+{{- $_ := set $env "CATALOG_ENGINE" $v.engine }}
+{{- if has "analytics-api" $roles }}
+{{- $_ := set $env "ANALYTICS_URL" "http://analytics-api:8090" }}
+{{- $_ := set $env "ANALYTICS_GENERATION" $v.generation }}
+{{- end }}
+{{- if has "search" $roles }}{{- $_ := set $env "SEARCH_URL" "http://search:9320" }}{{- end }}
+{{- else if eq $role "relay" }}
+{{- $_ := set $env "KAFKA_RELAY_ENABLED" "true" }}
+{{- end }}
+{{- if has $role (list "relay" "notifications-delivery" "analytics-consumer" "search-indexer") }}
+{{- $_ := set $env "KAFKA_BROKERS" "kafka:9092" }}
+{{- end }}
+{{- if or (hasPrefix "analytics-" $role) (hasPrefix "search" $role) }}
+{{- $_ := set $env "PROJECTION_URL" "http://relay:9310" }}
+{{- if hasPrefix "analytics-" $role }}
+{{- $_ := set $env "CH_GENERATION" $v.generation }}
+{{- $_ := set $env "CH_ADDR" "clickhouse:9000" }}
+{{- if eq $role "analytics-consumer" }}{{- $_ := set $env "METRICS_ADDR" ":9320" }}{{- end }}
+{{- else }}
+{{- $_ := set $env "SEARCH_GENERATION" $v.generation }}
+{{- $_ := set $env "SEARCH_NODE" "https://opensearch:9200" }}
+{{- $_ := set $env "SEARCH_CA" "/tls/ca.pem" }}
+{{- end }}
+{{- end }}
+{{- if and $v.observability (has $role (list "api" "worker" "relay" "notifications-delivery")) }}
+{{- $_ := set $env "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" "http://jaeger:4318/v1/traces" }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $role }}
+  labels: {tradeflow.local/tier: application}
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ ternary "2" "1" $writer | quote }}
+spec:
+  {{- if or (not $front) $v.paused }}
+  replicas: {{ ternary 0 1 $v.paused }}
+  {{- end }}
+  minReadySeconds: 3
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector: {matchLabels: {app: {{ $role }}}}
+  template:
+    metadata:
+      labels: {app: {{ $role }}, tradeflow.local/tier: application}
+      annotations: {tradeflow.local/rollout: {{ $v.rollout | quote }}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      serviceAccountName: tf-application
+      terminationGracePeriodSeconds: 40
+      securityContext: {{- include "tf.podSecurity" $ | nindent 8 }}
+      {{- if and $staging $front }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: {{ $role }}}}
+      {{- end }}
+      containers:
+        - name: {{ $role }}
+          image: tradeflow-{{ default $role (get $images $role) }}:{{ $tag }}
+          imagePullPolicy: Never
+          {{- if eq $role "relay" }}
+          command: ["node","apps/worker/dist/kafka-relay.main.js"]
+          {{- else if hasPrefix "analytics-" $role }}
+          command: [{{ trimPrefix "analytics-" $role | quote }}]
+          {{- end }}
+          securityContext: {{- include "tf.containerSecurity" $ | nindent 12 }}
+          resources: {{- include "tf.resources" $role | nindent 12 }}
+          {{- if ne $role "web" }}
+          envFrom:
+            - secretRef: {name: {{ $v.existingSecret }}-{{ $role }}}
+          {{- end }}
+          env:
+            {{- range $name,$value := $env }}
+            - {name: {{ $name }}, value: {{ $value | quote }}}
+            {{- end }}
+          startupProbe:
+            {{- include "tf.probe" (dict "role" $role "path" "live") | nindent 12 }}
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            {{- include "tf.probe" (dict "role" $role "path" "live") | nindent 12 }}
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 4
+          readinessProbe:
+            {{- include "tf.probe" (dict "role" $role "path" "ready") | nindent 12 }}
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 2
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $role "web" }}
+            - {name: cache, mountPath: /app/apps/web/.next/cache}
+            {{- else if hasPrefix "search" $role }}
+            - {name: ca, mountPath: /tls, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+        {{- if eq $role "web" }}
+        - {name: cache, emptyDir: {sizeLimit: 256Mi}}
+        {{- else if hasPrefix "search" $role }}
+        - name: ca
+          secret: {secretName: {{ $v.existingSecret }}-ca}
+        {{- end }}
+{{- end }}

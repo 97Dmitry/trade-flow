@@ -1,0 +1,60 @@
+{{- $v := .Values }}
+{{- if not $v.paused }}
+{{- $jobs := list (dict "name" "migrate" "image" "cli" "args" (list "db:migrate")) }}
+{{- if ne $v.profile "core" }}
+{{- $jobs = append $jobs (dict "name" "topics" "image" "cli" "args" (list "events:bootstrap")) }}
+{{- end }}
+{{- if has $v.profile (list "analytics" "full") }}
+{{- $jobs = append $jobs (dict "name" "analytics-migrate" "image" "analytics" "args" (list "control" "migrate")) }}
+{{- end }}
+{{- if has $v.profile (list "search" "full") }}
+{{- $jobs = append $jobs (dict "name" "search-migrate" "image" "search-tools" "args" (list "bootstrap")) }}
+{{- end }}
+{{- range $i,$job := $jobs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: schema-{{ $job.name }}
+  annotations:
+    {{- if eq $v.mode "gitops" }}
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: {{ add -10 $i | quote }}
+    {{- else }}
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: {{ add -10 $i | quote }}
+    helm.sh/hook-delete-policy: before-hook-creation
+    {{- end }}
+spec:
+  activeDeadlineSeconds: 150
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app: {{ $job.name }}}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: {{- include "tf.podSecurity" $ | nindent 8 }}
+      containers:
+        - name: schema
+          image: tradeflow-{{ $job.image }}:{{ $v.tag }}
+          imagePullPolicy: Never
+          securityContext: {{- include "tf.containerSecurity" $ | nindent 12 }}
+          resources: {{- include "tf.resources" $job.name | nindent 12 }}
+          {{- if eq $job.image "analytics" }}
+          command: {{ $job.args | toJson }}
+          {{- else }}
+          args: {{ $job.args | toJson }}
+          {{- end }}
+          envFrom: [{secretRef: {name: {{ $v.existingSecret }}-{{ $job.name }}}}]
+          {{- if eq $job.name "search-migrate" }}
+          volumeMounts: [{name: ca, mountPath: /tls, readOnly: true}]
+      volumes:
+        - name: ca
+          secret: {secretName: {{ $v.existingSecret }}-ca}
+          {{- end }}
+{{- end }}
+{{- end }}

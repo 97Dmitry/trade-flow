@@ -1,0 +1,36 @@
+platform: linux/amd64
+tools:
+  kind:
+    version: v0.33.0
+    url: https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+    sha256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+  helm:
+    version: v3.22.2
+    url: https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz
+    sha256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+  kubectl:
+    version: v1.35.8
+    url: https://dl.k8s.io/release/v1.35.8/bin/linux/amd64/kubectl
+    sha256: 874d5e72dbb819f43cff16bcd1e4f8bac5b7f2361fe1e55049b0a6c676fb0cbf
+node: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+manifests:
+  calico:
+    url: https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
+    sha256: 3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495
+  metrics:
+    url: https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml
+    sha256: 2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504
+images:
+  calico: quay.io/calico/calico:v3.33.1@sha256:fc7c26a079896ada2bea3b0bd7732430e0b095a9af726ed2150fe0894d748d4b
+  cni: quay.io/calico/third-party-cni-plugins:v3.33.1@sha256:3e1f07559df83c36cc3ff6db7d288e8893893ea9517434d5d9cf1e326737b6f3
+  calicoNode: quay.io/calico/node:v3.33.1@sha256:1820b229f4aa6192bd2fc73930fcebd724387e6b8ff944c45061e81529bbd337
+  metrics: registry.k8s.io/metrics-server/metrics-server:v0.9.2@sha256:4d9d1c00911c693b5c17f5306c76955822a9c4b822ae6e8d37ff6829b5eadbd1
+  edge: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+  postgres: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+  redis: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  kafka: apache/kafka:4.2.1@sha256:9916d60eca5d599550e2c320230808fda342124ba550bb4ac4ea8591803262a0
+  clickhouse: clickhouse/clickhouse-server:26.8-alpine@sha256:19c4a766c2e309ef15cae17883e4525bf63f2e682c313610b0bbd193bfad25f9
+  opensearch: opensearchproject/opensearch:3.5.0@sha256:dbb01641baadae5104e18acd888bf05e8fdd9af3567fd30624a76ba3e5a31dec
+  prometheus: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+  grafana: grafana/grafana:12.1.0@sha256:6ac590e7cabc2fbe8d7b8fc1ce9c9f0582177b334e0df9c927ebd9670469440f
+  jaeger: jaegertracing/jaeger:2.13.0@sha256:d5e5fe1c2b2f663b07c28c6f7cc5a6e61aef076752dab8df8eeb6b0f5494c94b

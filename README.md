@@ -50,6 +50,10 @@ pnpm demo:proof
 
 [Правила ставки](specs/auctions/place-bid/spec.md) · [Тест двух покупателей](tests/integration/auctions/races.test.cjs#L13) · [Все проверки](docs/TESTING.md) · [Запуск для разработки](docs/RUNBOOK.md#development)
 
+## Kubernetes
+
+Для отдельного локального кластера начните с `pnpm k8s:check` и `pnpm k8s:budget --profile core`. Команда `TF_KIND=demo pnpm k8s:up --profile core` создаёт стенд Helm на `http://127.0.0.1:18091`. Указывайте тот же `TF_KIND` при последующих запусках. [Требования, профили и остановка](deploy/README.md) · [Откат выпуска](docs/runbooks/cluster-rollback.md).
+
 ## Границы демо
 
 Стенд рассчитан на локальную работу. Рубли виртуальные, платёжного провайдера и подтверждения почты нет. Не открывайте стенд для внешнего доступа. Для заполнения каталога другими лотами есть `docker compose run --rm --no-deps tools demo:catalog`.

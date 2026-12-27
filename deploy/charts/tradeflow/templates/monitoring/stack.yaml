@@ -1,0 +1,136 @@
+{{- if .Values.observability }}
+{{- $v := .Values }}
+{{- $roles := include "tf.roles" . | fromJsonArray }}
+{{- $metrics := dict }}
+{{- range $name := $roles }}
+{{- if not (has $name (list "web" "analytics-api")) }}
+{{- $_ := set $metrics $name (get (dict "api" 3001 "analytics-consumer" 9320) $name | default 9091) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: telemetry}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 10s, evaluation_interval: 10s}
+    rule_files: ["/config/alerts.yml"]
+    scrape_configs:
+      {{- range $role,$port := $metrics }}
+      - job_name: {{ $role }}
+        metrics_path: {{ ternary "/api/v1/metrics" "/metrics" (eq $role "api") }}
+        {{- if ne $role "analytics-consumer" }}
+        authorization: {credentials_file: /auth/token}
+        {{- end }}
+        static_configs: [{targets: ["metrics-{{ $role }}:{{ $port }}"]}]
+      {{- end }}
+  alerts.yml: |
+    groups:
+      - name: tradeflow
+        rules:
+          - alert: TradeFlowScrapeDown
+            expr: up == 0
+            for: 30s
+            labels: {severity: warning}
+            annotations: {summary: "Не удаётся прочитать метрики процесса"}
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - {name: Prometheus, type: prometheus, uid: tf-prometheus, access: proxy, url: "http://prometheus:9090", isDefault: true}
+      - {name: Jaeger, type: jaeger, uid: tf-traces, access: proxy, url: "http://jaeger:16686"}
+  tracing.yaml: |
+    extensions:
+      jaeger_storage:
+        backends:
+          traces:
+            memory: {max_traces: 2000}
+      jaeger_query:
+        storage: {traces: traces}
+    receivers:
+      otlp:
+        protocols:
+          http: {endpoint: "0.0.0.0:4318"}
+    exporters:
+      jaeger_storage_exporter: {trace_storage: traces}
+    service:
+      extensions: [jaeger_storage, jaeger_query]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [jaeger_storage_exporter]
+{{- range $role,$port := $metrics }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: metrics-{{ $role }}}
+spec:
+  selector: {app: {{ $role }}}
+  ports: [{name: scrape, port: {{ $port }}}]
+{{- end }}
+{{- range $name,$service := dict "prometheus" (dict "image" "prom/prometheus:v3.5.0" "port" 9090) "grafana" (dict "image" "grafana/grafana:12.1.0" "port" 3000) "jaeger" (dict "image" "jaegertracing/jaeger:2.13.0" "port" 4318) }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
+spec:
+  selector: {app: {{ $name }}}
+  ports:
+    - {name: http, port: {{ $service.port }}}
+    {{- if eq $name "jaeger" }}
+    - {name: query, port: 16686}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $name }}}
+spec:
+  replicas: {{ ternary 0 1 $v.paused }}
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: {{ $name }}}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: {{- include "tf.podSecurity" $ | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $service.image }}
+          imagePullPolicy: Never
+          securityContext: {{- include "tf.containerSecurity" $ | nindent 12 }}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 750m, memory: 768Mi}
+          {{- if eq $name "prometheus" }}
+          args: ["--config.file=/config/prometheus.yml","--storage.tsdb.path=/data","--storage.tsdb.retention.time=6h","--storage.tsdb.retention.size=512MB"]
+          {{- else if eq $name "grafana" }}
+          envFrom: [{secretRef: {name: {{ $v.existingSecret }}-grafana}}]
+          env:
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_PATHS_DATA, value: /data}
+            - {name: GF_PATHS_PLUGINS, value: /data/plugins}
+          {{- else }}
+          args: ["--config=/config/tracing.yaml"]
+          {{- end }}
+          readinessProbe: {tcpSocket: {port: {{ $service.port }}}, periodSeconds: 4}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $name "grafana" }}
+            - {name: config, subPath: datasources.yaml, mountPath: /etc/grafana/provisioning/datasources/metrics.yaml, readOnly: true}
+            {{- else if eq $name "prometheus" }}
+            - {name: auth, mountPath: /auth, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: config, configMap: {name: telemetry}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+        {{- if eq $name "prometheus" }}
+        - {name: auth, secret: {secretName: {{ $v.existingSecret }}-prometheus}}
+        {{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,18 @@
+{{- $claims := list "backups" }}
+{{- if ne .Values.profile "core" }}{{- $claims = append $claims "event-archives" }}{{- end }}
+{{- if has .Values.profile (list "analytics" "full") }}{{- $claims = append $claims "analytics-import" }}{{- end }}
+{{- if has .Values.profile (list "search" "full") }}{{- $claims = append $claims "search-import" }}{{- end }}
+{{- range $name := $claims }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: standard
+  resources:
+    requests:
+      storage: {{ ternary "8Gi" "2Gi" (eq $name "backups") }}
+{{- end }}

@@ -1,0 +1,118 @@
+{{- $v := .Values }}
+{{- $dbs := dict "postgres" (dict "port" 5432 "image" "postgres:18" "path" "/var/lib/postgresql" "size" "8Gi" "request" "250m 512Mi" "limit" "1500m 1536Mi")
+                 "redis" (dict "port" 6379 "image" "redis:8-alpine" "path" "/data" "request" "50m 96Mi" "limit" "500m 384Mi") }}
+{{- if ne $v.profile "core" }}
+{{- $_ := set $dbs "kafka" (dict "port" 9092 "image" "apache/kafka:4.2.1" "path" "/var/lib/kafka/data" "size" "8Gi" "request" "300m 768Mi" "limit" "1500m 1536Mi") }}
+{{- end }}
+{{- if has $v.profile (list "analytics" "full") }}
+{{- $_ := set $dbs "clickhouse" (dict "port" 9000 "image" "clickhouse/clickhouse-server:26.8-alpine" "path" "/var/lib/clickhouse" "size" "8Gi" "request" "300m 1024Mi" "limit" "2000m 2560Mi") }}
+{{- end }}
+{{- if has $v.profile (list "search" "full") }}
+{{- $_ := set $dbs "opensearch" (dict "port" 9200 "image" "opensearchproject/opensearch:3.5.0" "path" "/usr/share/opensearch/data" "size" "8Gi" "request" "500m 1536Mi" "limit" "2000m 3072Mi") }}
+{{- end }}
+{{- range $name,$d := $dbs }}
+{{- $requests := splitList " " $d.request }}
+{{- $limits := splitList " " $d.limit }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
+spec:
+  selector: {app: {{ $name }}}
+  {{- if eq $name "kafka" }}
+  publishNotReadyAddresses: true
+  {{- end }}
+  ports:
+    - {name: data, port: {{ $d.port }}}
+    {{- if eq $name "kafka" }}
+    - {name: controller, port: 9093}
+    {{- else if eq $name "clickhouse" }}
+    - {name: http, port: 8123}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: {{ $name }}}
+spec:
+  serviceName: {{ $name }}
+  replicas: {{ ternary 0 1 $v.paused }}
+  selector: {matchLabels: {app: {{ $name }}}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}, tradeflow.local/tier: data}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+        {{- if has $name (list "kafka" "opensearch") }}
+        fsGroup: 1000
+        {{- else if eq $name "redis" }}
+        fsGroup: 1000
+        runAsUser: 999
+        runAsGroup: 1000
+        runAsNonRoot: true
+        {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $d.image }}
+          imagePullPolicy: Never
+          {{- if eq $name "redis" }}
+          args: ["redis-server", "/config/redis.conf"]
+          {{- else }}
+          envFrom:
+            - secretRef: {name: {{ $v.existingSecret }}-{{ $name }}}
+          {{- end }}
+          {{- if eq $name "postgres" }}
+          args: ["postgres","-c","max_connections=160","-c","shared_buffers=192MB","-c","shared_preload_libraries=pg_stat_statements"]
+          {{- end }}
+          resources:
+            requests: {cpu: {{ first $requests }}, memory: {{ last $requests }}}
+            limits: {cpu: {{ first $limits }}, memory: {{ last $limits }}}
+          startupProbe: {tcpSocket: {port: {{ $d.port }}}, periodSeconds: 3, failureThreshold: 80}
+          livenessProbe: {tcpSocket: {port: {{ $d.port }}}, periodSeconds: 15, failureThreshold: 6}
+          readinessProbe:
+            {{- if eq $name "postgres" }}
+            exec: {command: ["pg_isready","-h","127.0.0.1","-U","tradeflow","-d","tradeflow"]}
+            {{- else if eq $name "opensearch" }}
+            exec:
+              command:
+                - bash
+                - -ec
+                - 'test "$(curl -s --cacert config/ca.pem -o /dev/null -w "%{http_code}" https://localhost:9200/)" = 401'
+            {{- else if eq $name "clickhouse" }}
+            httpGet: {path: /ping, port: 8123}
+            {{- else }}
+            tcpSocket: {port: {{ $d.port }}}
+            {{- end }}
+            periodSeconds: 3
+            timeoutSeconds: 3
+          volumeMounts:
+            - {name: data, mountPath: {{ $d.path }}}
+            {{- if eq $name "redis" }}
+            - {name: config, mountPath: /config, readOnly: true}
+            {{- else if eq $name "opensearch" }}
+            {{- range $path := list "opensearch.yml" "ca.pem" "node.pem" "node-key.pem" "opensearch-security/internal_users.yml" "opensearch-security/roles_mapping.yml" }}
+            - {name: config, mountPath: /usr/share/opensearch/config/{{ $path }}, subPath: {{ base $path }}, readOnly: true}
+            {{- end }}
+            {{- end }}
+      {{- if has $name (list "redis" "opensearch") }}
+      volumes:
+        - name: config
+          secret: {secretName: {{ $v.existingSecret }}-{{ $name }}-config, defaultMode: 0440}
+        {{- if eq $name "redis" }}
+        - {name: data, emptyDir: {sizeLimit: 256Mi}}
+        {{- end }}
+      {{- end }}
+  {{- if $d.size }}
+  persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: standard
+        resources:
+          requests: {storage: {{ $d.size }}}
+  {{- end }}
+{{- end }}

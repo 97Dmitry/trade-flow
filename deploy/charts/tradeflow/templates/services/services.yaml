@@ -1,0 +1,14 @@
+{{- $roles := include "tf.roles" . | fromJsonArray }}
+{{- range $role,$port := dict "api" 3001 "web" 3000 "analytics-api" 8090 "search" 9320 "relay" 9310 }}
+{{- if has $role $roles }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $role }}}
+spec:
+  type: ClusterIP
+  selector: {app: {{ $role }}}
+  ports:
+    - {name: http, port: {{ $port }}, targetPort: {{ $port }}}
+{{- end }}
+{{- end }}

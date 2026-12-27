@@ -460,6 +460,58 @@ export const registry = [
     "queryBody",
     ["tests/integration/search/evaluate.test.cjs", "evaluate", "pnpm search:evaluate"],
   ],
+  [
+    "KUBE-01",
+    "deploy/scripts/render.mjs",
+    "render",
+    ["deploy/charts/tradeflow/tests/charts.test.mjs", "renderProfiles", "pnpm k8s:check"],
+  ],
+  [
+    "KUBE-02",
+    "deploy/scripts/release.mjs",
+    "up",
+    ["deploy/tests/core.mjs", "coldStart", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-03",
+    "deploy/charts/tradeflow/templates/workloads/applications.yaml",
+    'line:{{- $_ := set $env "API_BASE_URL" $v.apiOrigin }}',
+    ["deploy/tests/edge.mjs", "originCheck", "pnpm k8s:test:core"],
+    ["deploy/tests/edge.mjs", "edgeRound", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-04",
+    "deploy/charts/tradeflow/templates/workloads/applications.yaml",
+    "line:rollingUpdate: {maxUnavailable: 0, maxSurge: 1}",
+    ["deploy/tests/rolling.mjs", "rolling", "pnpm k8s:test:core"],
+    ["deploy/tests/discrepancy.mjs", "discrepancy", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-05",
+    "deploy/charts/tradeflow/templates/scaling/autoscale.yaml",
+    "line:kind: HorizontalPodAutoscaler",
+    ["deploy/tests/scale.mjs", "scale", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-06",
+    "deploy/charts/tradeflow/templates/policies/network.yaml",
+    "line:metadata: {name: deny-all}",
+    ["deploy/tests/network.mjs", "network", "pnpm k8s:test:core"],
+    ["deploy/tests/network.mjs", "telemetry", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-07",
+    "deploy/scripts/backup.mjs",
+    "restore",
+    ["deploy/tests/resume.mjs", "resumeWithData", "pnpm k8s:test:resume"],
+    ["deploy/tests/resume.mjs", "resumeWithData", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-08",
+    "deploy/charts/tradeflow/templates/jobs/schema.yaml",
+    "line:helm.sh/hook: pre-install,pre-upgrade",
+    ["deploy/tests/upgrade.mjs", "upgrade", "pnpm k8s:test:core"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

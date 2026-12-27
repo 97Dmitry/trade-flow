@@ -1,0 +1,16 @@
+profile: core
+stage: local
+mode: helm
+observability: false
+tag: tf-render
+writerTag: ""
+existingSecret: tf
+apiOrigin: http://api:3001
+publicPort: 18091
+nodeAddress: 127.0.0.1
+engine: postgres
+analytics: false
+generation: g0001
+polling: false
+rollout: initial
+paused: false

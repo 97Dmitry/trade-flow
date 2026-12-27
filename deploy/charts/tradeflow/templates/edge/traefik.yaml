@@ -1,0 +1,102 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: edge}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: edge, namespace: {{ .Release.Namespace }}-edge}
+rules:
+  - apiGroups: [""]
+    resources: [services, secrets]
+    verbs: [get, list, watch]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: ["networking.k8s.io"]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: edge, namespace: {{ .Release.Namespace }}-edge}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: edge}
+subjects:
+  - {kind: ServiceAccount, name: edge, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: edge}
+spec:
+  replicas: {{ ternary 0 1 .Values.paused }}
+  selector: {matchLabels: {app: edge}}
+  template:
+    metadata:
+      labels: {app: edge}
+    spec:
+      serviceAccountName: edge
+      enableServiceLinks: false
+      securityContext: {{- include "tf.podSecurity" . | nindent 8 }}
+      containers:
+        - name: edge
+          image: traefik:v3.8.3
+          imagePullPolicy: Never
+          securityContext: {{- include "tf.containerSecurity" . | nindent 12 }}
+          args:
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+            - --entrypoints.web.address=:8080
+            - --entrypoints.web.transport.respondingtimeouts.idletimeout=180s
+            - --entrypoints.web.transport.respondingtimeouts.readtimeout=120s
+            - --entrypoints.web.transport.respondingtimeouts.writetimeout=180s
+            - --providers.kubernetesingress=true
+            - --providers.kubernetesingress.namespaces={{ .Release.Namespace }}-edge
+            - --providers.kubernetesingress.allowexternalnameservices=true
+            - --providers.kubernetesingress.ingressclass=tradeflow
+            - --providers.kubernetesingress.disableclusterscoperesources=true
+            - --providers.kubernetesingress.strictprefixmatching=true
+            - --ping=true
+            - --ping.entrypoint=health
+            - --entrypoints.health.address=:8082
+          readinessProbe: {httpGet: {path: /ping, port: 8082}, periodSeconds: 3}
+          livenessProbe: {httpGet: {path: /ping, port: 8082}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 75m, memory: 64Mi}
+            limits: {cpu: 750m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: edge}
+spec:
+  type: NodePort
+  selector: {app: edge}
+  ports:
+    - {name: http, port: 80, targetPort: 8080, nodePort: 30080}
+{{- range $service,$port := dict "api" 3001 "web" 3000 }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $service }}, namespace: {{ $.Release.Namespace }}-edge}
+spec:
+  type: ExternalName
+  externalName: {{ $service }}.{{ $.Release.Namespace }}.svc.cluster.local
+  ports: [{name: http, port: {{ $port }}}]
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tradeflow
+  namespace: {{ .Release.Namespace }}-edge
+  annotations: {kubernetes.io/ingress.class: tradeflow}
+spec:
+  rules:
+    - http:
+        paths:
+          {{- range $path,$backend := dict "/" "web" "/api/v1/metrics" "web" "/api/v1" "api" "/socket.io/" "api" }}
+          - path: {{ $path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $backend }}
+                port: {number: {{ ternary 3000 3001 (eq $backend "web") }}}
+          {{- end }}

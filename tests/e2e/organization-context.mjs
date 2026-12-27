@@ -88,7 +88,7 @@ async function invitedSeller(context, seller, password, token, org) {
 }
 
 // Читаем исходные байты, включая встроенные Flight-данные. В ошибки не попадают тела.
-async function serverPages({ buyer, guest, org, foreign, lot, title, user }) {
+export async function serverPages({ buyer, guest, org, foreign, lot, title, user }) {
   for (const path of ["/market", lot]) {
     for (const rsc of [false, true]) {
       const options = { headers: rsc ? { RSC: "1" } : {}, maxRedirects: 0 };

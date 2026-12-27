@@ -2,6 +2,8 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
+[Остановка в 4.0-A](#r30) · [Смена индекса](#r29) · [Поисковая выдача](#r28)
+
 [Отчёты и восстановление](#r27) · [Факты аналитики](#r26) · [Уведомления](#r25) · [Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
 
 <a id="r01"></a>
@@ -323,6 +325,8 @@ TF-RUN | sha256:f68c60b372ff3d4ecdfab043704223cd9f34ad50683f328dc518bf05fc068f7e
 
 ## R29 · 26.12.2026 · 3.2-B, листание и смена индекса
 
+`env -u TF_STACK -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 pnpm platform:smoke --profile full`. При первом запуске раннее обращение к истории нового лота получило 404. Для этого запроса добавлено ожидание публикации в пределах 30 с. Повтор с нуля на одноразовом Compose-проекте: лот `542f91fc-0029-4053-aeca-2b5c01708389`, версия 4, уведомление 40 мс, каталог OpenSearch 1 331 мс, история ClickHouse 1 073 мс, сверка и браузер прошли. Удалены только тома одноразового проекта.
+
 SE-01…09. Три страницы одного снимка при ставке, отмене и публикации. Удаление PIT привело к 409, браузер сохранил фильтры при обновлении. В паузе OpenSearch открылась первая страница FTS, прошли ставка и расчёт. При повторе [сравнения](evidence/performance.md#search) на 1 000 лотов и 80 запросах nDCG@10 на контрольной половине — 0,47967 и 0,93333, p95 — 22,34 и 51,71 мс. Чтение из OpenSearch включается явно. Префикс обеих проверок как в [R28](#r28). Прошли также `pnpm lint`, `pnpm format:check`, `pnpm api:check`, `pnpm arch:check` (182 теста).
 
 `TF_STACK=gatese PROXY_PORT=18232 pnpm stack:up search`. Далее с `TF_STACK=gatese`: `pnpm search:engine opensearch`, `pnpm smoke:search`, `pnpm search:bootstrap --generation g0002`, `pnpm search:rebuild --generation g0002`, `pnpm search:verify --generation g0002`, `pnpm search:switch --generation g0002`, `pnpm search:rollback`, `pnpm search:engine postgres`, `pnpm stack:status`, `pnpm stack:up search`, `pnpm stack:down`. Лот `1ac5d241-d45e-4815-9fb4-cef69a3352de`, версия 4, уведомление получено за 10 мс, проверка каталога за 911 мс, браузер и сверка прошли. При [переключении и откате](runbooks/search-reindex.md) обе группы догнали 12 партиций. Тома сохранены. Следующий шаг — развернуть ядро в локальном kind.
@@ -330,4 +334,40 @@ SE-01…09. Три страницы одного снимка при ставк�
 ```text
 TF-RUN | sha256:d44ed17f287c15cc5379720929a4c049a8d62fc103a2159b2096fc6aad874c33 | pnpm test:search | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 SE-06 SE-07 SE-08 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет","tests/integration/search/pages.test.cjs#pages","tests/e2e/search.mjs#continuationBrowser","tests/integration/search/pages.test.cjs#outage","tests/integration/search/pages.test.cjs#generations"]
 TF-RUN | sha256:d44ed17f287c15cc5379720929a4c049a8d62fc103a2159b2096fc6aad874c33 | pnpm search:evaluate | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-09 | ["tests/integration/search/evaluate.test.cjs#evaluate"]
+```
+
+<a id="r30"></a>
+
+## R30 · 26.12.2026 · Пауза в 4.0-A, ядро в kind
+
+По просьбе пользователя работа остановлена внутри 4.0-A. Полностью пройдены 11 из 15 шагов, последний — [3.2-B](#r29). Результаты прошлых шагов относятся к указанным в них версиям. В этом запуске подтверждены **KUBE-01 и KUBE-07**.
+
+Стенд `gate40`, кластер `tf-6d6b5e198d872f66`, выпуск `tf-6d6b5e198d872f66-d77952cf5367`. Префикс команд стенда: `env PATH=/tmp/opencode/tf-bin:$PATH TF_KIND=gate40`. Инструменты находятся во временном каталоге. Выполнены `pnpm k8s:prepare`, `pnpm k8s:build`, `pnpm k8s:up --profile core --disposable --port 18340`, `pnpm k8s:smoke`, `pnpm k8s:backup` до и после расчёта, `pnpm k8s:status`. Исправлены права группы Redis на чтение конфигурации и расчёт ресурсов при возобновлении: в бюджет запуска входят HPA, снятые при остановке.
+
+Публикация лота `0cbf169e-da04-47b5-892f-529b4c57e82c`, повтор первой ставки с тем же ключом, вторая ставка, уведомление за 10 мс, каталог PostgreSQL за 21 мс, проверка в Chromium и сверка прошли. После расчёта — две ставки, одна сделка, один `SETTLE`. В профиле `core` девять событий ожидают Kafka. После исправления выполнен `pnpm k8s:up --profile core --port 18340`.
+
+При повторе [восстановления](../specs/deployment/rollback.md) после штатной остановки Pod PostgreSQL сменился с `d8532b91-e009-4af0-8343-48f71c73ae76` на `df08239e-d76c-402e-bce0-3614d3523f57`, UID PVC сохранился: `7513056d-5431-4f8b-b3a7-99f7209a15bc`. Копии `face61973c08` и `8094ae549fcb` восстановлены в отдельных пустых БД, сверены с исходными снимками и проверены через `ledger:check`. Контрольные суммы торгов, кошельков, проводок и интеграционных фактов до и после запуска совпали. Итог `pnpm k8s:down` и `pnpm k8s:status`: `paused=true`, рабочих Pod и HPA нет, `backups` и `data-postgres-0` в состоянии `Bound`. Кластер сохранён.
+
+Выполнены `pnpm lint`, `pnpm format:check`, `pnpm exec oxlint --deny-warnings deploy`, `pnpm exec oxfmt --check deploy/scripts/*.mjs deploy/tests/*.mjs deploy/charts/tradeflow/tests/*.mjs`, `node --test tests/architecture/docs.test.mjs` (14/14), `git diff --check`, `pnpm docs:generate`, `pnpm docs:check`. Для обеих команд ниже после префикса стенда использован `node scripts/evidence.mjs 'Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, PostgreSQL 18, core'`. Проверки манифестов и защиты стенда прошли (10/10).
+
+```text
+TF-RUN | sha256:25e13416f798d19ad9d4ede76f32dca1e0f2745c3b2d852455f2950712e254b9 | pnpm k8s:check | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, PostgreSQL 18, core | pass | KUBE-01 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles"]
+TF-RUN | sha256:25e13416f798d19ad9d4ede76f32dca1e0f2745c3b2d852455f2950712e254b9 | pnpm k8s:test:resume | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, PostgreSQL 18, core | pass | KUBE-07 | ["deploy/tests/resume.mjs#resumeWithData"]
+```
+
+После разрешения продолжить: `env PATH=/tmp/opencode/tf-bin:$PATH TF_KIND=gate40 pnpm k8s:up --profile core --port 18340`. Первый незакрытый критерий — KUBE-02: связать холодный запуск, торги и повторный выпуск с проверкой сохранности предыдущих результатов плановой сверки. Для KUBE-03…06 и KUBE-08 проверены условия в манифестах. Остаются [сценарии в кластере](../specs/deployment/rollout.md): два контекста и замена API, обновление worker при закрытии, рост и уменьшение числа реплик, сетевая изоляция, сбой и повтор миграции. 4.0-B и 5.0-A/B не начинались.
+
+<a id="r31"></a>
+
+## R31 · 26.12.2026 · 4.0-A · Холодный запуск, обновление и откат
+
+KUBE-01…08. Отдельный одноразовый `core` с наблюдаемостью, Docker Desktop, 16 CPU и 15 585 МиБ. В раунде `a88ff236-9e5c-4400-8733-6563b82088d1` обе вкладки заново подписались после замены API. Во время работы двух worker у каждого из четырёх проверочных запросов два вызова за два интервала. Сохранились две ставки, одна сделка, один `SETTLE` и все шесть предыдущих сверок. При повторном подключении тома UID `299a34d1-5f7b-439c-a797-845769092182` изменился Pod PostgreSQL. Копии восстановлены в отдельные БД и сверены. На испорченной тестовой копии сверка дважды обнаружила два нарушения FIN-02. Ошибка миграции остановила выпуск до переключения. После исправления и отката (ревизии 4, 8, 9) сверка прошла.
+
+За 27 секунд 1 086 чтений web, 4 207 API. Готовые реплики каждого сервиса 1 → 2 → 1, снижение через 86 секунд. Проверены сетевые запреты, доступ Prometheus к API и worker, Grafana и два сервиса трассировки. Отчёты запуска, нагрузки и отката сохранены локально в `artifacts/k8s/tf-ecbcc335be0131e1/`. Тестовый кластер удалён, `gate40` оставлен на паузе.
+
+Обе команды ниже выполнены с префиксом `env PATH=/tmp/opencode/tf-bin:$PATH CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 node scripts/evidence.mjs 'Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, PostgreSQL 18, Chromium, core + observability'`. Проверка тома из R30 повторена внутри полного сценария. Дополнительно: `pnpm lint`, `pnpm format:check`, `node --test tests/architecture/docs.test.mjs`, `pnpm docs:generate`, `pnpm docs:check`. Дальше — KUBE-09 и KUBE-10.
+
+```text
+TF-RUN | sha256:b09502cf09db56e3f1fe9a2a2148311762b156ffec0665529858c9e254088a06 | pnpm k8s:check | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, PostgreSQL 18, Chromium, core + observability | pass | KUBE-01 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles"]
+TF-RUN | sha256:b09502cf09db56e3f1fe9a2a2148311762b156ffec0665529858c9e254088a06 | pnpm k8s:test:core | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, PostgreSQL 18, Chromium, core + observability | pass | KUBE-02 KUBE-03 KUBE-04 KUBE-05 KUBE-06 KUBE-07 KUBE-08 | ["deploy/tests/core.mjs#coldStart","deploy/tests/edge.mjs#originCheck","deploy/tests/edge.mjs#edgeRound","deploy/tests/rolling.mjs#rolling","deploy/tests/discrepancy.mjs#discrepancy","deploy/tests/scale.mjs#scale","deploy/tests/network.mjs#network","deploy/tests/network.mjs#telemetry","deploy/tests/resume.mjs#resumeWithData","deploy/tests/upgrade.mjs#upgrade"]
 ```

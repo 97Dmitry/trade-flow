@@ -1,0 +1,5 @@
+profile: core
+stage: local
+observability: false
+existingSecret: tf
+paused: false

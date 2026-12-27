@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateConfig, verifyIdentity, label, parseArgs } from "../scripts/cluster.mjs";
+
+const id = "aabbccdd00112233";
+const name = `tf-${id}`;
+const context = `kind-${name}`;
+const state = { id, name, context, namespace: name, uid: "uuid", nodeId: "d".repeat(64) };
+const valid = {
+  apiVersion: "v1",
+  kind: "Config",
+  "current-context": context,
+  contexts: [{ name: context, context: { cluster: context, user: context } }],
+  clusters: [
+    {
+      name: context,
+      cluster: { server: "https://127.0.0.1:23456", "certificate-authority-data": "YQ==" },
+    },
+  ],
+  users: [
+    { name: context, user: { "client-key-data": "YQ==", "client-certificate-data": "YQ==" } },
+  ],
+};
+
+test("Отказ при внешнем адресе, исполняемом плагине, другом контексте или втором пользователе", () => {
+  validateConfig(valid, state);
+
+  for (const change of [
+    (c) => (c["current-context"] = "prod"),
+    (c) => c.users.push(c.users[0]),
+    (c) => (c.clusters[0].cluster.server = "https://remote.example:443"),
+    (c) => (c.clusters[0].cluster["proxy-url"] = "http://remote.example"),
+    (c) => (c.clusters[0].cluster["insecure-skip-tls-verify"] = true),
+    (c) => (c.users[0].user.exec = { command: "example" }),
+    (c) => (c.contexts[0].context.namespace = "kube-system"),
+  ]) {
+    const c = structuredClone(valid);
+
+    change(c);
+    assert.throws(() => validateConfig(c, state));
+  }
+});
+test("Замена узла, UID и метки namespace блокирует операции", () => {
+  const node = {
+    Id: state.nodeId,
+    Config: { Labels: { "io.x-k8s.kind.cluster": name, "io.x-k8s.kind.role": "control-plane" } },
+  };
+  const ns = { metadata: { name, uid: "uuid", labels: { "tradeflow.local/id": id } } };
+
+  verifyIdentity(state, node, ns);
+  assert.throws(() => verifyIdentity(state, { ...node, Id: "f".repeat(64) }, ns));
+  assert.throws(() => verifyIdentity(state, node, { metadata: { ...ns.metadata, uid: "new" } }));
+  assert.throws(() => verifyIdentity(state, node, { metadata: { ...ns.metadata, labels: {} } }));
+  assert.throws(() => verifyIdentity({ ...state, namespace: "default" }, node, ns));
+  for (const invalid of ["../env", "-default", "foo/bar", "", "kube-system"])
+    assert.throws(() => label(invalid));
+});
+test("Ошибочный профиль, чужой kubeconfig и неявное удаление не допускаются", () => {
+  for (const args of [
+    ["up", "--profile", "bad"],
+    ["down", "--force"],
+    ["down", "--kubeconfig", "test"],
+    ["up", "--profile"],
+    ["deploy", "--disposable"],
+  ])
+    assert.throws(() => parseArgs(args));
+  assert.equal(parseArgs(["down"]).disposable, false);
+});

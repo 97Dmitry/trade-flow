@@ -1,0 +1,12 @@
+{
+  "$schema":"https://json-schema.org/draft-07/schema#",
+  "type":"object","additionalProperties":false,
+  "required":["profile","existingSecret","paused"],
+  "properties":{
+    "profile":{"enum":["core","events","analytics","search","full"]},
+    "stage":{"enum":["local","staging"]},
+    "observability":{"type":"boolean"},
+    "existingSecret":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,30}$"},
+    "paused":{"type":"boolean"}
+  }
+}

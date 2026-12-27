@@ -1,0 +1,55 @@
+{{- define "tf.roles" -}}
+{{- $roles := list "api" "web" "worker" -}}
+{{- if ne .Values.profile "core" -}}
+{{- $roles = concat $roles (list "relay" "notifications-delivery") -}}
+{{- end -}}
+{{- if has .Values.profile (list "analytics" "full") -}}
+{{- $roles = concat $roles (list "analytics-api" "analytics-consumer") -}}
+{{- else if .Values.analytics -}}
+{{- fail "Analytics requires the analytics or full profile" -}}
+{{- end -}}
+{{- if has .Values.profile (list "search" "full") -}}
+{{- $roles = concat $roles (list "search" "search-indexer") -}}
+{{- else if ne .Values.engine "postgres" -}}
+{{- fail "Search requires the search or full profile" -}}
+{{- end -}}
+{{- toJson $roles -}}
+{{- end -}}
+
+{{- define "tf.podSecurity" -}}
+runAsNonRoot: true
+runAsUser: 1000
+runAsGroup: 1000
+fsGroup: 1000
+seccompProfile: {type: RuntimeDefault}
+{{- end -}}
+{{- define "tf.containerSecurity" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities: {drop: ["ALL"]}
+{{- end -}}
+
+{{- define "tf.resources" -}}
+{{- if has . (list "web" "api") }}
+requests: {cpu: 150m, memory: 256Mi}
+limits: {cpu: 1000m, memory: 768Mi}
+{{- else if hasPrefix "analytics-" . }}
+requests: {cpu: 50m, memory: 96Mi}
+limits: {cpu: 500m, memory: 384Mi}
+{{- else }}
+requests: {cpu: 100m, memory: 192Mi}
+limits: {cpu: 750m, memory: 512Mi}
+{{- end }}
+{{- end -}}
+
+{{- define "tf.probe" -}}
+{{- if eq .role "api" -}}
+httpGet: {path: /api/v1/health/{{ .path }}, port: 3001}
+{{- else if eq .role "analytics-api" -}}
+httpGet: {path: /health/{{ .path }}, port: 8090}
+{{- else if eq .role "web" -}}
+httpGet: {path: /login, port: 3000}
+{{- else -}}
+tcpSocket: {port: {{ get (dict "search" 9320 "analytics-consumer" 9320) .role | default 9091 }}}
+{{- end -}}
+{{- end -}}

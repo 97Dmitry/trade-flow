@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: tf-application}
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: deny-all}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dns}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ingress-controller}
+spec:
+  podSelector: {matchLabels: {app: edge}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to: [{ipBlock: {cidr: {{ .Values.nodeAddress }}/32}}]
+      ports: [{protocol: TCP, port: 6443}]
+{{- $roles := include "tf.roles" . | fromJsonArray }}
+{{- $edges := dict "api:3001" "web edge" "web:3000" "edge" "postgres:5432" "api worker migrate ledger demo backup restore inventory" "redis:6379" "api worker" }}
+{{- if has "relay" $roles }}
+{{- $_ := set $edges "postgres:5432" (printf "%s relay notifications-delivery operator" (get $edges "postgres:5432")) }}
+{{- $_ := set $edges "redis:6379" "api worker notifications-delivery" }}
+{{- $_ := set $edges "kafka:9092" "kafka topics relay notifications-delivery operator" }}
+{{- $_ := set $edges "kafka:9093" "kafka" }}
+{{- end }}
+{{- if has "analytics-api" $roles }}
+{{- $_ := set $edges "analytics-api:8090" "api" }}
+{{- $_ := set $edges "kafka:9092" (printf "%s analytics-consumer" (get $edges "kafka:9092")) }}
+{{- $_ := set $edges "clickhouse:9000" "analytics-api analytics-consumer analytics-migrate analytics-import" }}
+{{- $_ := set $edges "relay:9310" "analytics-api analytics-consumer" }}
+{{- end }}
+{{- if has "search" $roles }}
+{{- $_ := set $edges "search:9320" "api" }}
+{{- $_ := set $edges "kafka:9092" (printf "%s search-indexer" (get $edges "kafka:9092")) }}
+{{- $_ := set $edges "opensearch:9200" "search search-indexer search-migrate search-import operator" }}
+{{- $_ := set $edges "relay:9310" (trim (printf "%s search search-indexer" (get $edges "relay:9310"))) }}
+{{- end }}
+{{- if .Values.observability }}
+{{- $_ := set $edges "api:3001" "web edge prometheus" }}
+{{- $_ := set $edges "prometheus:9090" "grafana" }}
+{{- $_ := set $edges "jaeger:16686" "grafana" }}
+{{- $_ := set $edges "jaeger:4318" "api worker relay notifications-delivery" }}
+{{- range $role := $roles }}
+{{- if not (has $role (list "api" "web" "analytics-api")) }}
+{{- $_ := set $edges (printf "%s:%s" $role (ternary "9320" "9091" (eq $role "analytics-consumer"))) "prometheus" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $dest,$clients := $edges }}
+{{- $target := splitList ":" $dest }}
+{{- $role := first $target }}
+{{- $port := last $target }}
+{{- $names := splitList " " $clients | toJson }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: to-{{ $role }}-{{ $port }}}
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: {{ $names }}}]
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: {{ $role }}}}}]
+      ports: [{protocol: TCP, port: {{ $port }}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: receive-{{ $role }}-{{ $port }}}
+spec:
+  podSelector: {matchLabels: {app: {{ $role }}}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions: [{key: app, operator: In, values: {{ $names }}}]
+      ports: [{protocol: TCP, port: {{ $port }}}]
+{{- end }}
