@@ -463,6 +463,11 @@ export const registry = [
     "SE-06",
     "apps/api/src/http/search/catalog-engine.ts",
     "CatalogEngine.indexed",
+    [
+      "apps/search/test/pits.test.cjs",
+      "SE-06: остановка реплики сохраняет выданный PIT и отменяет открытие",
+      "pnpm test:search",
+    ],
     ["tests/integration/search/pages.test.cjs", "pages", "pnpm test:search"],
     ["tests/integration/search/pages.test.cjs", "snapshotBudget", "pnpm test:search"],
     unit(

@@ -3,6 +3,72 @@ const assert = require("node:assert/strict");
 const { CatalogSnapshots } = require("../dist/infrastructure/opensearch");
 const { physical } = require("../dist/domain");
 
+test("SE-06: остановка реплики сохраняет выданный PIT и отменяет открытие", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const index = physical("g0001");
+  const removed = [];
+  const opening = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  let created = 0;
+  const node = {
+    async request(method, path, body) {
+      if (method === "GET") return { [index]: {} };
+      if (method === "DELETE") return removed.push(...body.pit_id);
+
+      if (path.includes("point_in_time")) {
+        assert.match(path, /keep_alive=65s/);
+        const id = ++created;
+
+        if (id === 2) {
+          opening.resolve();
+          await finish.promise;
+        }
+
+        return { pit_id: String(id), _shards: { failed: 0 } };
+      }
+
+      assert.equal(body.pit.keep_alive, undefined);
+      const hits = ["a", "b"].map((id, i) => ({
+        _index: index,
+        _source: { auctionId: id, versionText: "1" },
+        sort: [i, id],
+      }));
+
+      return { hits: { hits }, timed_out: false, _shards: { failed: 0 } };
+    },
+  };
+  const a = new CatalogSnapshots(node, 2);
+  const b = new CatalogSnapshots(node);
+  const lookup = (reader, continuation) =>
+    reader.lookup(
+      { sort: "ending_soon", limit: 1, cutAt: new Date().toISOString(), continuation },
+      "g0001",
+      new AbortController().signal,
+    );
+  const issued = await lookup(a);
+  const race = lookup(a);
+
+  await opening.promise;
+  await assert.rejects(lookup(a), /PIT_LIMIT/);
+  const closing = a.close();
+
+  finish.resolve();
+  await assert.rejects(race, /SHUTDOWN|AbortError/);
+  await closing;
+  await a.close();
+  await assert.rejects(lookup(a), /SHUTDOWN|AbortError/);
+  assert.deepEqual(removed, ["2"]);
+  t.mock.timers.tick(59000);
+  const next = await lookup(b, issued.next);
+
+  assert.equal(next.next, issued.next);
+  t.mock.timers.tick(1000);
+  await assert.rejects(lookup(b, next.next), /SEARCH_CURSOR_EXPIRED/);
+  await b.close();
+  assert.equal(created, 2);
+  assert.deepEqual(removed, ["2"]);
+});
+
 test("SE-06: создание, отмена и повтор не оставляют лишних PIT", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
   let created = 0;

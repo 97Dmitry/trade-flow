@@ -174,7 +174,7 @@ async function snapshotBudget({ f, admin, logs }) {
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#snapshotBudget");
 }
 
-async function pages({ f, first, admin, publish, draft }) {
+async function pages({ f, first, admin, publish, draft, rotate, logs }) {
   const filters = { sort: "price_asc", phase: "LIVE", limit: 10 };
   const a = await page(f, filters);
 
@@ -195,6 +195,16 @@ async function pages({ f, first, admin, publish, draft }) {
     assert.equal((await page(f, { ...more, ...changed }, 409)).code, "SEARCH_RESTART_REQUIRED");
   }
 
+  assert.equal((await page(f, more, 409, 2)).code, "SEARCH_RESTART_REQUIRED");
+  await rotate();
+  const second = await page(f, more);
+
+  assert.deepEqual(ids(await page(f, more)), ids(second));
+  assert.deepEqual(
+    [...ids(a), ...ids(second)],
+    corpus.slice(0, 20).map((item) => item.id),
+  );
+  assert.equal(logs.join("").match(/TF-PIT-OPEN/g)?.length, 1);
   assert.equal((await page(f, more, 409, 2)).code, "SEARCH_RESTART_REQUIRED");
   f.clock(f.start + 4000);
   await Promise.all([cancel(f, corpus[10].id), bid(f, corpus[11].id), publishLot(f, draft.id)]);
@@ -462,6 +472,7 @@ async function generations(env) {
   await switchTo(first, replacement);
   assert.equal(await currentAlias(admin), replacement.index);
   assert.equal((await status.post("status", {})).generation, "g0003");
+  await env.rotate();
   const continued = await page(f, { sort: "price_asc", limit: 5, cursor: before.nextCursor });
 
   assert.deepEqual(
@@ -646,6 +657,12 @@ async function replaceDamaged(env) {
   });
 
   // Позиция уже активной группы недоступна. Потребитель A не перезапускается.
+  await env.rotate();
+  const filters = { phase: "LIVE", sort: "price_asc", limit: 5 };
+  const before = await page(f, filters);
+
+  assert.equal(before.source, "opensearch");
+  assert.ok(before.nextCursor);
   const id = await draftLot(f, "Принтер T-953");
 
   await publishLot(f, id);
@@ -664,6 +681,11 @@ async function replaceDamaged(env) {
   await next.verify(true, undefined, true, { action: "apply", id: preview.id, hash: preview.hash });
   assert.equal(await currentAlias(admin), next.index);
   assert.equal((await status.post("status", {})).generation, next.gen);
+  await env.rotate();
+  assert.equal(
+    (await page(f, { ...filters, cursor: before.nextCursor }, 409)).code,
+    "SEARCH_RESTART_REQUIRED",
+  );
   assert.equal(
     (await current.lag()).find((p) => p.partition === missed[0].partition).committed,
     missed[0].committed,

@@ -251,7 +251,17 @@ class Controls {
     if (group === "tf.local.search.active") {
       const active = await this.db.query(
         `
-          SELECT group_name
+          SELECT group_name, ARRAY(
+            SELECT r.generation
+            FROM projection_runs r
+            WHERE r.consumer = 'search'
+              AND r.state = 'retained'
+              AND NOT EXISTS (
+                SELECT 1 FROM quarantine_cases q
+                WHERE q.group_name = r.group_name
+                  AND q.reconciled_at IS NULL AND q.replaced_by IS NULL
+              )
+          ) AS retained
           FROM projection_runs
           WHERE consumer = 'search'
             AND state = 'active'
@@ -264,7 +274,7 @@ class Controls {
       );
       if (active.rows.length !== 1) throw Error("SEARCH_NOT_READY");
       group = active.rows[0].group_name;
-      if (gate) return { generation: group.split(".").at(-1) };
+      if (gate) return { generation: group.split(".").at(-1), retained: active.rows[0].retained };
     }
 
     // Сначала измеряется очередь БД, затем граница Kafka, потом позиция потребителя.

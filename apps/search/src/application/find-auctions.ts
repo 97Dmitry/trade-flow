@@ -6,6 +6,7 @@ export type Lookup = (
   q: SearchQuery,
   generation: string,
   signal: AbortSignal,
+  retained?: string[],
 ) => Promise<Candidates>;
 
 export class FindAuctions {
@@ -20,10 +21,11 @@ export class FindAuctions {
       this.freshness.read(),
       this.current(),
     ]);
-    if ((active as { generation?: string })?.generation !== generation) throw Error("SEARCH_STALE");
+    const gate = active as { generation?: string; retained?: string[] };
+    if (gate?.generation !== generation) throw Error("SEARCH_STALE");
 
     signal.throwIfAborted();
-    const result = await this.lookup(query, generation, signal);
+    const result = await this.lookup(query, generation, signal, gate.retained);
 
     return { ...result, measuredAt, freshness };
   }

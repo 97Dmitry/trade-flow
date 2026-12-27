@@ -252,13 +252,14 @@ async function rig(action, existing, documents) {
     const port = randomInt(37000, 40500);
     const SEARCH_API_KEY = password();
     const address = "http://127.0.0.1:" + port;
-    const reader = child("main", {
-      ...os.env("reader"),
-      SEARCH_API_KEY,
-      SEARCH_STATUS_KEY: statusSecret,
-      SEARCH_HOST: "127.0.0.1",
-      SEARCH_PORT: String(port),
-    });
+    const startReader = () =>
+      child("main", {
+        ...os.env("reader"),
+        SEARCH_API_KEY,
+        SEARCH_STATUS_KEY: statusSecret,
+        SEARCH_HOST: "127.0.0.1",
+        SEARCH_PORT: String(port),
+      });
 
     Object.assign(process.env, {
       SEARCH_API_KEY,
@@ -266,17 +267,21 @@ async function rig(action, existing, documents) {
       SEARCH_URL: address,
       CATALOG_ENGINE: "shadow",
     });
-    await until(async () => {
-      if (reader.exitCode !== null) throw Error("Search did not start");
+    let reader = startReader();
+    const ready = () =>
+      until(async () => {
+        if (reader.exitCode !== null) throw Error("Search did not start");
 
-      const res = await fetch(address + "/internal/v1/auctions/search", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      }).catch(() => null);
+        const res = await fetch(address + "/internal/v1/auctions/search", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        }).catch(() => null);
 
-      return res?.status === 401;
-    }, "reader auth");
+        return res?.status === 401;
+      }, "reader auth");
+
+    await ready();
     const { candidates } = api("./dist/http/search/search-client.js");
     const lookup = (query, time = f.start) =>
       candidates(
@@ -318,7 +323,14 @@ async function rig(action, existing, documents) {
       admin,
       publish,
       logs,
-      reader,
+      get reader() {
+        return reader;
+      },
+      async rotate() {
+        assert.deepEqual(await reader.stop(), [0, null]);
+        reader = startReader();
+        await ready();
+      },
       generations,
       draft,
     }).catch((e) => {
