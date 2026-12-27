@@ -3,8 +3,8 @@
 {{- $roles := include "tf.roles" . | fromJsonArray }}
 {{- $metrics := dict }}
 {{- range $name := $roles }}
-{{- if not (has $name (list "web" "analytics-api")) }}
-{{- $_ := set $metrics $name (get (dict "api" 3001 "analytics-consumer" 9320) $name | default 9091) }}
+{{- if ne $name "web" }}
+{{- $_ := set $metrics $name (get (dict "api" 3001 "analytics-api" 8090 "analytics-consumer" 9320) $name | default 9091) }}
 {{- end }}
 {{- end }}
 apiVersion: v1
@@ -18,7 +18,7 @@ data:
       {{- range $role,$port := $metrics }}
       - job_name: {{ $role }}
         metrics_path: {{ ternary "/api/v1/metrics" "/metrics" (eq $role "api") }}
-        {{- if ne $role "analytics-consumer" }}
+        {{- if not (hasPrefix "analytics-" $role) }}
         authorization: {credentials_file: /auth/token}
         {{- end }}
         static_configs: [{targets: ["metrics-{{ $role }}:{{ $port }}"]}]
@@ -99,7 +99,7 @@ spec:
           imagePullPolicy: Never
           securityContext: {{- include "tf.containerSecurity" $ | nindent 12 }}
           resources:
-            requests: {cpu: 100m, memory: 256Mi}
+            requests: {cpu: 100m, memory: {{ ternary "384Mi" "256Mi" (eq $name "grafana") }}}
             limits: {cpu: 750m, memory: 768Mi}
           {{- if eq $name "prometheus" }}
           args: ["--config.file=/config/prometheus.yml","--storage.tsdb.path=/data","--storage.tsdb.retention.time=6h","--storage.tsdb.retention.size=512MB"]

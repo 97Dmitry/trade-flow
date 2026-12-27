@@ -4,6 +4,12 @@ import { version } from "./lib/docs-version.mjs";
 import { image as searchImage } from "./lib/search-node.mjs";
 
 const profiles = {
+  kubernetes: [
+    "pnpm k8s:check",
+    "pnpm k8s:test:core",
+    "pnpm k8s:test:gitops",
+    "pnpm k8s:test:profiles",
+  ],
   search: [
     "pnpm install --frozen-lockfile",
     `docker pull ${searchImage}`,
@@ -66,6 +72,13 @@ const tools = {
   go: text("go", "version"),
   pnpm: text("pnpm", "--version"),
   docker: text("docker", "version", "--format", "{{.Server.Version}}"),
+  ...(profile === "kubernetes"
+    ? {
+        kind: text("kind", "version"),
+        helm: text("helm", "version", "--short"),
+        kubectl: text("kubectl", "version", "--client", "-o", "json"),
+      }
+    : {}),
 };
 const checks = profiles[profile].map((command) => ({ command, status: "skipped", exit: null }));
 

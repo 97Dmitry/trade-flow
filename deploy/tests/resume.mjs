@@ -3,9 +3,9 @@ import { open } from "../scripts/cluster.mjs";
 import { verifiedBackup } from "../scripts/backup.mjs";
 import { up, down } from "../scripts/release.mjs";
 
-function storage(c) {
-  const pod = c.get("pod", "postgres-0");
-  const pvc = c.get("pvc", "data-postgres-0");
+export function storage(c, name = "postgres") {
+  const pod = c.get("pod", name + "-0");
+  const pvc = c.get("pvc", "data-" + name + "-0");
 
   assert.equal(pvc.status.phase, "Bound");
   assert(pod.spec.volumes.some((v) => v.persistentVolumeClaim?.claimName === pvc.metadata.name));

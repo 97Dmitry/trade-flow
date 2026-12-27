@@ -2,6 +2,25 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+test("Компиляция Go без сети сохраняет зависимости после очистки временного кеша BuildKit", () => {
+  const file = readFileSync("infra/analytics.Dockerfile", "utf8").replace(/\\\n\s*/g, " ");
+
+  assert.match(file, /COPY go\.mod go\.sum \.\/\nRUN go mod download\nCOPY \. \./);
+  assert.doesNotMatch(file, /--mount=[^\s]*target=\/go\/pkg\/mod/);
+  assert.match(file, /RUN --network=none .*GOPROXY=off go build -mod=readonly/);
+});
+
+test("Проверка Helm входит в обычный CI, отдельный запуск проверяет развёртывание", () => {
+  const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+  const verify = workflow.split("\n  verify:")[1].split(/\n  [\w-]+:/)[0];
+
+  assert.match(verify, /node deploy\/scripts\/ci-tools.mjs helm[\s\S]+run: pnpm k8s:check\n/);
+  assert.match(
+    workflow,
+    /inputs\.kubernetes[\s\S]+node deploy\/scripts\/ci-tools.mjs all[\s\S]+run: pnpm test:k8s\n/,
+  );
+});
+
 test("BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   const first = readFileSync("docs/PROGRESS.md", "utf8").split("## R19 ·")[1].split("## R20 ·")[0];

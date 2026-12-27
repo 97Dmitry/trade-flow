@@ -517,6 +517,12 @@ export const registry = [
     "sync",
     ["deploy/tests/gitops.mjs", "gitopsRound", "pnpm k8s:test:gitops"],
   ],
+  [
+    "KUBE-10",
+    "deploy/scripts/projections.mjs",
+    "verifyProjection",
+    ["deploy/tests/profiles.mjs", "profileRounds", "pnpm k8s:test:profiles"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

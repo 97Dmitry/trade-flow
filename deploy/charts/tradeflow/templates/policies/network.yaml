@@ -43,9 +43,9 @@ spec:
 {{- $_ := set $edges "kafka:9093" "kafka" }}
 {{- end }}
 {{- if has "analytics-api" $roles }}
-{{- $_ := set $edges "analytics-api:8090" "api" }}
+{{- $_ := set $edges "analytics-api:8090" (ternary "api prometheus" "api" .Values.observability) }}
 {{- $_ := set $edges "kafka:9092" (printf "%s analytics-consumer" (get $edges "kafka:9092")) }}
-{{- $_ := set $edges "clickhouse:9000" "analytics-api analytics-consumer analytics-migrate analytics-import" }}
+{{- $_ := set $edges "clickhouse:9000" "analytics-api analytics-consumer analytics-migrate analytics-import operator" }}
 {{- $_ := set $edges "relay:9310" "analytics-api analytics-consumer" }}
 {{- end }}
 {{- if has "search" $roles }}
@@ -55,7 +55,7 @@ spec:
 {{- $_ := set $edges "relay:9310" (trim (printf "%s search search-indexer" (get $edges "relay:9310"))) }}
 {{- end }}
 {{- if .Values.observability }}
-{{- $_ := set $edges "api:3001" "web edge prometheus" }}
+{{- $_ := set $edges "api:3001" "web edge smoke prometheus" }}
 {{- $_ := set $edges "prometheus:9090" "grafana" }}
 {{- $_ := set $edges "jaeger:16686" "grafana" }}
 {{- $_ := set $edges "jaeger:4318" "api worker relay notifications-delivery" }}

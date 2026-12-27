@@ -114,6 +114,71 @@ export async function telemetry(c) {
     42,
     3000,
   );
+  const query = (expression) =>
+    get(c, "http://prometheus:9090/api/v1/query?query=" + encodeURIComponent(expression))?.data
+      ?.result;
+
+  await until(
+    "Чтение очереди основным worker",
+    () =>
+      query('tf_task_success{job="worker",operation="outbox.stats",action="read"} == 1')?.length,
+    35,
+    3000,
+  );
+
+  if (c.s.profile === "full") {
+    const readers = ["analytics-consumer", "notifications-delivery", "search-indexer"];
+
+    for (const metric of [
+      "tf_consumer_joined == 1",
+      "tf_consumer_lag_records == 0",
+      'tf_task_success{action="read"} == 1',
+      'tf_task_success{action="write"} == 1',
+      'tf_task_success{action="commit"} == 1',
+      'time() - tf_task_timestamp_seconds{action="lag"} < 35',
+    ]) {
+      await until(
+        "Потребители: " + metric,
+        () => {
+          const samples = query(metric);
+
+          return samples && readers.every((job) => samples.some((s) => s.metric.job === job));
+        },
+        55,
+        3000,
+      );
+    }
+
+    const batches = await until(
+      "Время подтверждённых вставок ClickHouse",
+      () => {
+        const samples = query('tf_analytics_insert_seconds_bucket{job="analytics-consumer"}');
+        if (!samples) return;
+
+        const total = samples.find((s) => s.metric.le === "+Inf");
+        const count = Number(total?.value[1]);
+        if (!(count > 0)) return;
+
+        const upper = Math.min(
+          ...samples
+            .filter(
+              (s) => s.metric.instance === total.metric.instance && Number(s.value[1]) === count,
+            )
+            .map((s) => Number(s.metric.le)),
+        );
+
+        return {
+          insertBatches: count,
+          maxInsertUpperSeconds: Number.isFinite(upper) ? upper : null,
+        };
+      },
+      55,
+      3000,
+    );
+
+    console.log(JSON.stringify(batches));
+  }
+
   const traces = await until(
     "трассировки в Jaeger",
     () => {

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { checkExample } from "./lib/check-example.mjs";
 import { binaryCompose, verifyRestore } from "./restore.mjs";
 
 const project = `tf_smoke_${randomBytes(8).toString("hex")}`;
@@ -110,19 +111,13 @@ if (restore) {
 
   const example = readFileSync(".env.example", "utf8");
   const source = readFileSync("infra/docker-compose.yml", "utf8");
-  const keys = Array.from(example.matchAll(/^([A-Z0-9_]+)=/gm), ([, key]) => key);
-  const referenced = new Set(Array.from(source.matchAll(/\$\{([A-Z0-9_]+):-/g), ([, key]) => key));
+  const count = checkExample(example, source);
 
-  assert.deepEqual(
-    keys.sort(),
-    [...referenced].sort(),
-    "Переменные .env.example и Compose разошлись",
-  );
   assert(
     config("/dev/null").equals(config(".env.example")),
     "Значения .env.example и настройки Compose по умолчанию разошлись",
   );
-  console.log(`.env.example: ${keys.length} параметров, все профили Compose`);
+  console.log(`.env.example: ${count} параметров Compose и автономных процессов`);
 }
 
 try {

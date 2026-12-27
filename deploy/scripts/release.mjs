@@ -8,8 +8,10 @@ import { checkDocker, docker } from "./local.mjs";
 import { provision } from "./secrets.mjs";
 import { demo, ledger } from "./jobs.mjs";
 import { round } from "../../scripts/lib/round.mjs";
+import { version } from "../../scripts/lib/docs-version.mjs";
 import { recoverRedis } from "./evict.mjs";
 import { verifiedBackup } from "./backup.mjs";
+import { projections, stage, verifyProjection } from "./projections.mjs";
 
 export function estimate(opts, c) {
   const host = checkDocker();
@@ -92,7 +94,33 @@ export function status(c) {
   };
 }
 
-export function data(c, paused = false) {
+function waitForApplications(c) {
+  const filter = ["-l", "tradeflow.local/tier=application"];
+
+  assert(
+    c.get("deployments", ...filter).items.every((d) => d.spec.replicas === 0),
+    "Остались рабочие реплики приложений",
+  );
+
+  // Уменьшение replicas не дожидается завершения транзакций в старых Pod.
+  if (c.get("pods", ...filter).items.length) {
+    c.kube(["wait", "--for=delete", "pods", ...filter, "--timeout=55s"], { timeout: 65000 });
+    assert.equal(c.get("pods", ...filter).items.length, 0, "Не завершились Pod приложений");
+  }
+}
+
+export function data(c, paused = false, started = performance.now()) {
+  if (paused) {
+    waitForApplications(c);
+    console.log(
+      JSON.stringify({
+        profile: c.s.profile,
+        mode: c.s.mode,
+        stopApplicationsMs: Math.ceil(performance.now() - started),
+      }),
+    );
+  }
+
   const chart = "local-data";
 
   // PVC архива привязывается к узлу только при первом запуске соответствующей Job.
@@ -148,15 +176,31 @@ export function revision(c) {
 
 export function checkImages(c, release, writer = release) {
   const apps = c.get("deployments", "-l", "tradeflow.local/tier=application").items;
-
-  assert(apps.length >= 3);
+  const images = { api: "api", web: "web", worker: "worker" };
+  if (c.s.profile !== "core")
+    Object.assign(images, { relay: "worker", "notifications-delivery": "notifications-delivery" });
+  if (["analytics", "full"].includes(c.s.profile))
+    Object.assign(images, { "analytics-api": "analytics", "analytics-consumer": "analytics" });
+  if (["search", "full"].includes(c.s.profile))
+    Object.assign(images, { search: "search-reader", "search-indexer": "search-indexer" });
+  assert.deepEqual(
+    apps.map((a) => a.metadata.name).sort(),
+    Object.keys(images).sort(),
+    "Состав выпуска не соответствует профилю",
+  );
 
   for (const app of apps) {
     const role = app.metadata.name;
     const expected = ["api", "worker", "relay"].includes(role) ? writer : release;
-    const image = app.spec.template.spec.containers[0].image;
+    const containers = app.spec.template.spec.containers;
 
-    assert(image.endsWith(":" + expected.tag), `У ${role} другой выпуск`);
+    assert.equal(containers.length, 1);
+    assert.equal(containers[0].name, role);
+    assert.equal(
+      containers[0].image,
+      `tradeflow-${images[role]}:${expected.tag}`,
+      `У ${role} другой образ`,
+    );
     c.kube(["rollout", "status", "deployment/" + role, "--timeout=120s"]);
   }
 }
@@ -192,6 +236,7 @@ async function backTo(c, release) {
   c.s.engine = config.engine ?? "postgres";
   c.s.analytics = config.analytics ?? false;
   c.persist();
+  for (const name of projections(c.s.profile)) await verifyProjection(c, result, name);
   await ledger(c);
 
   return result;
@@ -221,6 +266,7 @@ export async function deploy(c) {
     applications(c, next, { writerTag: previous.tag });
     checkImages(c, next, previous);
     await ready(c);
+    for (const name of projections(c.s.profile)) await verifyProjection(c, next, name);
     applications(c, next);
     checkImages(c, next);
     await ready(c);
@@ -256,7 +302,7 @@ export function infrastructure(c) {
 }
 
 export function candidate(c) {
-  if (!c.s.candidate) {
+  if (c.s.candidate?.source !== version()) {
     c.s.candidate = build(c);
     c.persist();
   }
@@ -271,7 +317,27 @@ export async function up(c) {
   const release = c.s.release ?? candidate(c);
 
   console.log("Миграции и запуск:", release.tag);
-  applications(c, release);
+  const names = projections(c.s.profile);
+  if (names.length) {
+    const disabled = { analytics: false, engine: "postgres" };
+
+    if (!c.s.release) {
+      applications(c, release, { ...disabled, projectionReady: false });
+      for (const name of names) await stage(c, release, name);
+    }
+
+    applications(c, release, { ...disabled, projectionReady: true });
+    // При возобновлении сохраняем группы, идентификаторы топиков и исходный архив.
+    // При ошибке чтение из проекций остаётся выключенным до следующей сверки.
+    for (const name of names) await verifyProjection(c, release, name, !c.s.release);
+    const active = {
+      analytics: names.includes("analytics"),
+      engine: names.includes("search") ? "opensearch" : "postgres",
+    };
+
+    applications(c, release, active);
+    Object.assign(c.s, active);
+  } else applications(c, release);
   checkImages(c, release);
   await ready(c);
   c.s.release = { ...release, revision: revision(c) };
@@ -304,8 +370,9 @@ export function down(c, disposable) {
   }
 
   assert.equal(c.s.mode, "helm");
+  const started = performance.now();
   if (c.s.release) applications(c, c.s.release, { paused: true });
-  if (c.s.provisioned) data(c, true);
+  if (c.s.provisioned) data(c, true, started);
   c.s.paused = true;
   c.persist();
   console.log("Остановлены приложения и хранилища. Тома и кластер сохранены.");

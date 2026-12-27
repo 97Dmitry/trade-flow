@@ -60,7 +60,7 @@ metadata:
     argocd.argoproj.io/sync-wave: {{ ternary "2" "1" $writer | quote }}
 spec:
   {{- if or (not $front) $v.paused }}
-  replicas: {{ ternary 0 1 $v.paused }}
+  replicas: {{ ternary 0 1 (or $v.paused (and (not $v.projectionReady) (has $role (list "analytics-consumer" "search-indexer")))) }}
   {{- end }}
   minReadySeconds: 3
   revisionHistoryLimit: 3

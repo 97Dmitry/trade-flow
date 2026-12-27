@@ -1,11 +1,52 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { checkExample } from "../../scripts/lib/check-example.mjs";
 import { plan, requireChecks } from "../../scripts/lib/platform.mjs";
 import { analyticsServices } from "../../scripts/lib/analytics-services.mjs";
 import { searchGeneration, searchServices } from "../../scripts/lib/search-services.mjs";
 import { search } from "../../scripts/search.mjs";
 import { definition } from "../../scripts/lib/stack.mjs";
+
+test("Совместимый запуск: автономные режимы проверяются вместе с параметрами Compose", () => {
+  const example = readFileSync(".env.example", "utf8");
+  const compose = readFileSync("infra/docker-compose.yml", "utf8");
+
+  assert.doesNotThrow(() => checkExample(example, compose));
+
+  for (const key of [
+    "KAFKA_RELAY_ENABLED",
+    "NOTIFICATION_TRANSPORT",
+    "ANALYTICS_ENABLED",
+    "CATALOG_ENGINE",
+  ]) {
+    assert.throws(() => checkExample(example.replace(`${key}=`, `${key}=bad-`), compose));
+    assert.throws(() => checkExample(example.replace(`${key}=`, `# ${key}=`), compose));
+  }
+
+  assert.throws(() => checkExample(example.replace("LOGIN_LIMIT=", "# LOGIN_LIMIT="), compose));
+  assert.throws(() => checkExample(`${example}\nPROXY_PORT=8080`, compose));
+  assert.throws(() => checkExample(`${example}\nCATALOG_ENGINE=postgres`, compose));
+  assert.throws(() => checkExample(`${example}\nMISSPELLED_OPTION=true`, compose));
+});
+
+test("v4.0: Helm, GitOps и отдельные профили требуют свидетельств на одной версии", () => {
+  const commands = plan("4.0");
+  const checks = requireChecks("4.0", commands);
+
+  assert.deepEqual(commands.slice(0, -4), plan("3.2"));
+  assert.deepEqual([...checks.get("k8s:check")], ["KUBE-01"]);
+  assert.equal(checks.get("k8s:test:core").size, 7);
+  assert.deepEqual([...checks.get("k8s:test:gitops")], ["KUBE-09"]);
+  assert.deepEqual([...checks.get("k8s:test:profiles")], ["KUBE-10"]);
+  assert.throws(() =>
+    requireChecks(
+      "4.0",
+      commands.filter((c) => c !== "k8s:test:gitops"),
+    ),
+  );
+});
 
 test("Каталог: отдельные полномочия индексаторов, проверенный режим и зависимости профиля", () => {
   const known = ["g0001", "g0002"];

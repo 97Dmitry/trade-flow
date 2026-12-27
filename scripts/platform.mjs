@@ -12,7 +12,8 @@ pnpm platform:smoke [--profile ${[...profiles.keys()].join("|")}]
 3.0 добавляет Kafka в одноразовом Docker и проверки схем в Go, включая -race.
 3.1 проверяет отчёты, браузер и перестройку новой базы ClickHouse при работающей старой.
 3.2 добавляет OpenSearch с TLS, PIT, проверку деградации и замер на фиксированном корпусе.
-С версии 4.0 для развёртывания нужны kind и Helm; большие наборы v5 требуют проверки диска.`;
+4.0 проверяет Helm, отдельный стенд Argo CD и все профили kind. Требуются kind, kubectl и Helm в PATH,
+Docker с cgroup v2 и минимум 58 ГиБ свободного диска для full с наблюдаемостью.`;
 const args = process.argv.slice(2);
 
 if (args.includes("--help")) {

@@ -61,8 +61,8 @@ spec:
           readinessProbe: {httpGet: {path: /ping, port: 8082}, periodSeconds: 3}
           livenessProbe: {httpGet: {path: /ping, port: 8082}, periodSeconds: 10}
           resources:
-            requests: {cpu: 75m, memory: 64Mi}
-            limits: {cpu: 750m, memory: 256Mi}
+            requests: {cpu: 75m, memory: 224Mi}
+            limits: {cpu: 750m, memory: 384Mi}
 ---
 apiVersion: v1
 kind: Service

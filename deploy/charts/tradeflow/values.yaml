@@ -14,3 +14,4 @@ generation: g0001
 polling: false
 rollout: initial
 paused: false
+projectionReady: true

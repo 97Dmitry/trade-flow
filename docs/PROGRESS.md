@@ -131,7 +131,7 @@
 
 | Проверка | Команды и результат |
 | --- | --- |
-| F1 · локальная `security` | До установки зависимостей — [Gitleaks](../.github/workflows/ci.yml#L36) с дополнительным `--user "$(id -u):$(id -g)"` для чтения временного каталога: утечек не выявлено. `pnpm check:dependencies` — Trivy проверил 515 пакетов, 0 HIGH/CRITICAL. |
+| F1 · локальная `security` | До установки зависимостей — [Gitleaks](../.github/workflows/ci.yml#L40) с дополнительным `--user "$(id -u):$(id -g)"` для чтения временного каталога: утечек не выявлено. `pnpm check:dependencies` — Trivy проверил 515 пакетов, 0 HIGH/CRITICAL. |
 | F1 · локальная `verify` | `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm arch:check`, `pnpm api:check`, `pnpm docs:check`, `pnpm test`, `pnpm build --skip-nx-cache` — код 0. Анализ 442 файлов, 165/165 архитектурных тестов, 36 операций OpenAPI. |
 | Транзакции | `pnpm test:integration`, `pnpm test:race` — 20 серий на отдельных соединениях. После сбоев за RELEASE и вставкой outbox независимое подключение подтвердило полный откат. Повтор дал один результат. `pnpm demo:proof` — 1 из 2 равных ставок, 1 RELEASE при смене лидера, 2 попытки закрытия, 1 сделка и 1 SETTLE на 105 000 ₽, 0 расхождений. |
 | Эксплуатация | `pnpm test:smoke` — запуск Compose, повтор миграций, изоляция CLI, восстановление копии и обнаружение ошибки в 1 коп. `pnpm test:observability` — метрики, панели Grafana и связь ставки с публикациями в Jaeger. |
@@ -172,7 +172,7 @@ node scripts/evidence.mjs --report
 
 **Проверки документации и кода.** `pnpm lint`, `pnpm format:check`, `pnpm typecheck` (22 задачи), `pnpm api:check` (36 операций), `pnpm arch:check` (442 файла, 166 тестов), `node --test tests/architecture/docs.test.mjs tests/architecture/docs-evidence.test.mjs tests/architecture/evidence.test.mjs` (17 тестов) и `git diff --check` прошли.
 
-**Независимость документации.** В копии без исходного поручения [Gitleaks](../.github/workflows/ci.yml#L36) с `--pull=never --network none --cap-drop=ALL --user "$(id -u):$(id -g)"` не обнаружил утечек. При первой проверке общая ссылка на `node_modules` нарушила локальные пути зависимостей. Рабочая копия восстановлена командой `pnpm install --offline --frozen-lockfile`. Для повторной проверки у каждой копии свой `node_modules`. Отпечатки `node scripts/docs.mjs --version` совпали. Повторный `pnpm docs:generate` дал тот же `sha256sum docs/TRACEABILITY.md`, `pnpm docs:check` проверил 48 документов.
+**Независимость документации.** В копии без исходного поручения [Gitleaks](../.github/workflows/ci.yml#L40) с `--pull=never --network none --cap-drop=ALL --user "$(id -u):$(id -g)"` не обнаружил утечек. При первой проверке общая ссылка на `node_modules` нарушила локальные пути зависимостей. Рабочая копия восстановлена командой `pnpm install --offline --frozen-lockfile`. Для повторной проверки у каждой копии свой `node_modules`. Отпечатки `node scripts/docs.mjs --version` совпали. Повторный `pnpm docs:generate` дал тот же `sha256sum docs/TRACEABILITY.md`, `pnpm docs:check` проверил 48 документов.
 
 **Ограничения и следующий шаг.** В [правилах интерфейса](../specs/interface.md) есть пометка «Учебные средства» на экранах с суммами. В коде и на [снимке карточки](screens/bidding.png) её нет. UI-01 этого не проверяет. Следующий шаг — добавить пометку и браузерную проверку. Нагрузочный тест и удалённый CI в R18 не запускались.
 

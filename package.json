@@ -18,6 +18,7 @@
     "test:go:race": "go -C apps/analytics test -mod=readonly -json -count=1 -race ./...",
     "check:go": "node scripts/check-go.mjs",
     "lint": "oxlint --deny-warnings apps libs scripts k6 tests tools deploy benchmarks",
+    "lint:fix": "oxlint --fix --deny-warnings apps libs scripts k6 tests tools deploy benchmarks",
     "format": "oxfmt --write .oxfmtrc.json .oxlintrc.json renovate.json apps libs scripts k6 tests tools benchmarks deploy/scripts deploy/tests deploy/charts/tradeflow/tests && pnpm lint:fix",
     "format:check": "oxfmt --check .oxfmtrc.json .oxlintrc.json renovate.json apps libs scripts k6 tests tools benchmarks deploy/scripts deploy/tests deploy/charts/tradeflow/tests",
     "typecheck": "nx run-many --target=typecheck",
@@ -80,6 +81,8 @@
     "k8s:test:resume": "node deploy/tests/resume.mjs",
     "k8s:test:core": "node deploy/tests/core.mjs",
     "k8s:test:gitops": "node deploy/tests/gitops.mjs",
+    "k8s:test:profiles": "node deploy/tests/profiles.mjs",
+    "test:k8s": "node scripts/ci-profile.mjs kubernetes",
     "k8s:budget": "node deploy/scripts/manage.mjs budget",
     "k8s:up": "node deploy/scripts/manage.mjs up",
     "k8s:deploy": "node deploy/scripts/manage.mjs deploy",
@@ -90,10 +93,10 @@
     "k8s:smoke": "node deploy/scripts/manage.mjs smoke",
     "arch:check": "pnpm build:server && node tools/architecture/check.mjs && node --test tests/architecture/*.test.*",
     "build:server": "nx run-many -t build -p api worker cli notifications-delivery search",
-    "demo:proof": "node scripts/demo-proof.mjs",
-    "lint:fix": "oxlint --fix --deny-warnings apps libs scripts k6 tests tools deploy benchmarks"
+    "demo:proof": "node scripts/demo-proof.mjs"
   },
   "devDependencies": {
+    "@stylistic/eslint-plugin": "6.1.1",
     "json-schema-to-typescript": "17.0.2",
     "nx": "24.2.1",
     "oxfmt": "0.84.0",
@@ -117,7 +120,6 @@
     "reflect-metadata": "0.2.2",
     "pg": "8.23.1",
     "ioredis": "^6.2.0",
-    "socket.io-client": "^4.8.4",
-    "@stylistic/eslint-plugin": "6.1.1"
+    "socket.io-client": "^4.8.4"
   }
 }

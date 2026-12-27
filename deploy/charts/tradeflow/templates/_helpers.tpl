@@ -31,7 +31,7 @@ capabilities: {drop: ["ALL"]}
 
 {{- define "tf.resources" -}}
 {{- if has . (list "web" "api") }}
-requests: {cpu: 150m, memory: 256Mi}
+requests: {cpu: 150m, memory: {{ ternary "320Mi" "256Mi" (eq . "api") }}}
 limits: {cpu: 1000m, memory: 768Mi}
 {{- else if hasPrefix "analytics-" . }}
 requests: {cpu: 50m, memory: 96Mi}

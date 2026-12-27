@@ -2,9 +2,9 @@
 
 [Сценарии](../specs/README.md) · [Критерии](../specs/acceptance.md) · [Как подтвердить прогон](../specs/evidence.md) · [История](PROGRESS.md)
 
-Версия исходного дерева: `sha256:838f9daa0b95b1002181c3a9eec2d71e0d47a46ba8a927c42fb14ba29eb3cca7`.
+Версия исходного дерева: `sha256:f737295f9d9012c6bc69a0e1753f12fda7d1fa119b103e787dacb5693386c598`.
 
-Подтверждено по журналу: **0 из 80**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
+Подтверждено по журналу: **0 из 81**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
 
 ## Ядро · 0 из 34
 
@@ -49,14 +49,14 @@
 
 | Правило | Реализация | Именованный тест и команда профиля | Результат и среда |
 | --- | --- | --- | --- |
-| <a id="base-01"></a>[BASE-01](../specs/acceptance.md#base-01) | [ci.yml](../.github/workflows/ci.yml#L45) | [BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub](../tests/architecture/delivery.test.mjs#L5) · `pnpm arch:check` | Не подтверждено |
+| <a id="base-01"></a>[BASE-01](../specs/acceptance.md#base-01) | [ci.yml](../.github/workflows/ci.yml#L49) | [BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub](../tests/architecture/delivery.test.mjs#L24) · `pnpm arch:check` | Не подтверждено |
 | <a id="base-02"></a>[BASE-02](../specs/acceptance.md#base-02) | [companyPage](../apps/web/app/_providers/page-context.tsx#L51) | [session-context.mjs › verifyReportAccess](../tests/e2e/session-context.mjs#L57) · `pnpm test:e2e` | Не подтверждено |
 | <a id="base-03"></a>[BASE-03](../specs/acceptance.md#base-03) | [browserSession](../apps/web/src/shared/api/client.ts#L46) | [session-context.mjs › verifyReportAccess](../tests/e2e/session-context.mjs#L57) · `pnpm test:e2e`<br>[session-context.mjs › revokeOnFocus](../tests/e2e/session-context.mjs#L148) · `pnpm test:e2e`<br>[session-context.mjs › verifySessionContext](../tests/e2e/session-context.mjs#L205) · `pnpm test:e2e`<br>[BASE-03: неизвестный 403 скрывает данные до проверки и отменяет запоздалый ответ](../apps/web/test/session-focus.test.mjs#L83) · `pnpm test`<br>[BASE-03: отказ операции не сбрасывает другую компанию и не перезагружает вкладку](../apps/web/test/session-access.test.mjs#L34) · `pnpm test` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="base-04"></a>[BASE-04](../specs/acceptance.md#base-04) | [TrainingNotice](../apps/web/src/shared/ui/training-notice.tsx#L1) | [auction-round.mjs › fits](../tests/e2e/auction-round.mjs#L59) · `pnpm test:e2e`<br>[auction-round.mjs › exercise](../tests/e2e/auction-round.mjs#L151) · `pnpm test:e2e` | Не подтверждено<br>Не подтверждено |
 | <a id="base-05"></a>[BASE-05](../specs/acceptance.md#base-05) | [reconcileScheduled](../libs/backend/ledger/src/infrastructure/reconciliation/schedule.ts#L128) | [schedule.test.cjs › verifySchedule](../tests/integration/ledger/schedule.test.cjs#L29) · `pnpm test:integration`<br>[reconciliation.test.cjs › main](../tests/integration/ledger/reconciliation.test.cjs#L19) · `pnpm test:integration` | Не подтверждено<br>Не подтверждено |
 | <a id="base-06"></a>[BASE-06](../specs/acceptance.md#base-06) | [validateProjects](../tools/architecture/projects.mjs#L28) | [BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера](../tests/architecture/nx-graph.test.mjs#L52) · `pnpm arch:check`<br>[BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета](../tests/architecture/go-project.test.mjs#L7) · `pnpm arch:check`<br>[свежий граф Nx: все проекты, теги и зависимости, включая web → contracts](../tests/architecture/nx-graph.test.mjs#L95) · `pnpm arch:check` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="base-07"></a>[BASE-07](../specs/acceptance.md#base-07) | [matrix](../scripts/lib/docs-matrix.mjs#L263) | [BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима](../tests/architecture/docs.test.mjs#L69) · `pnpm arch:check`<br>[BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста](../tests/architecture/docs.test.mjs#L112) · `pnpm arch:check`<br>[BASE-07: метод Go, receiver и подтест разрешаются по AST](../tests/architecture/docs.test.mjs#L148) · `pnpm arch:check`<br>[BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста](../tests/architecture/docs-evidence.test.mjs#L56) · `pnpm arch:check`<br>[BASE-07: события обычного и race-прогона Go различают pass, skip и fail](../tests/architecture/docs-evidence.test.mjs#L13) · `pnpm arch:check`<br>[BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон](../tests/architecture/evidence.test.mjs#L79) · `pnpm arch:check` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
-| <a id="base-08"></a>[BASE-08](../specs/acceptance.md#base-08) | [verifyBaseline](../scripts/load.mjs#L140) | [BASE-08: версия, профиль и обязательные команды проверяются до старта стенда](../tests/architecture/platform.test.mjs#L83) · `pnpm arch:check`<br>[load.mjs › verifyBaseline](../scripts/load.mjs#L140) · `pnpm test:load`<br>[demo-proof.cjs › main](../tests/demo/demo-proof.cjs#L11) · `pnpm demo:proof`<br>[golden.test.cjs › main](../tests/integration/auctions/golden.test.cjs#L161) · `pnpm test:integration`<br>[races.test.cjs › wallets](../tests/integration/auctions/races.test.cjs#L13) · `pnpm test:integration`<br>[reconciliation.test.cjs › main](../tests/integration/ledger/reconciliation.test.cjs#L19) · `pnpm test:integration`<br>[restore.mjs › verifyRestore](../scripts/restore.mjs#L4) · `pnpm test:smoke` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
+| <a id="base-08"></a>[BASE-08](../specs/acceptance.md#base-08) | [verifyBaseline](../scripts/load.mjs#L140) | [BASE-08: версия, профиль и обязательные команды проверяются до старта стенда](../tests/architecture/platform.test.mjs#L124) · `pnpm arch:check`<br>[load.mjs › verifyBaseline](../scripts/load.mjs#L140) · `pnpm test:load`<br>[demo-proof.cjs › main](../tests/demo/demo-proof.cjs#L11) · `pnpm demo:proof`<br>[golden.test.cjs › main](../tests/integration/auctions/golden.test.cjs#L161) · `pnpm test:integration`<br>[races.test.cjs › wallets](../tests/integration/auctions/races.test.cjs#L13) · `pnpm test:integration`<br>[reconciliation.test.cjs › main](../tests/integration/ledger/reconciliation.test.cjs#L19) · `pnpm test:integration`<br>[restore.mjs › verifyRestore](../scripts/restore.mjs#L4) · `pnpm test:smoke` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 
 ## v3.0 · 0 из 12
 
@@ -102,12 +102,12 @@
 | <a id="se-08"></a>[SE-08](../specs/acceptance.md#se-08) | [verifySearch](../libs/backend/platform/src/messaging/archive/search.ts#L27) | [pages.test.cjs › generations](../tests/integration/search/pages.test.cjs#L103) · `pnpm test:search` | Не подтверждено |
 | <a id="se-09"></a>[SE-09](../specs/acceptance.md#se-09) | [queryBody](../apps/search/src/infrastructure/opensearch/query-builder.ts#L4) | [evaluate.test.cjs › evaluate](../tests/integration/search/evaluate.test.cjs#L38) · `pnpm search:evaluate` | Не подтверждено |
 
-## v4.0 · 0 из 9
+## v4.0 · 0 из 10
 
 | Правило | Реализация | Именованный тест и команда профиля | Результат и среда |
 | --- | --- | --- | --- |
 | <a id="kube-01"></a>[KUBE-01](../specs/acceptance.md#kube-01) | [render](../deploy/scripts/render.mjs#L58) | [charts.test.mjs › renderProfiles](../deploy/charts/tradeflow/tests/charts.test.mjs#L17) · `pnpm k8s:check` | Не подтверждено |
-| <a id="kube-02"></a>[KUBE-02](../specs/acceptance.md#kube-02) | [up](../deploy/scripts/release.mjs#L267) | [core.mjs › coldStart](../deploy/tests/core.mjs#L24) · `pnpm k8s:test:core` | Не подтверждено |
+| <a id="kube-02"></a>[KUBE-02](../specs/acceptance.md#kube-02) | [up](../deploy/scripts/release.mjs#L313) | [core.mjs › coldStart](../deploy/tests/core.mjs#L24) · `pnpm k8s:test:core` | Не подтверждено |
 | <a id="kube-03"></a>[KUBE-03](../specs/acceptance.md#kube-03) | [applications.yaml](../deploy/charts/tradeflow/templates/workloads/applications.yaml#L20) | [edge.mjs › originCheck](../deploy/tests/edge.mjs#L78) · `pnpm k8s:test:core`<br>[edge.mjs › edgeRound](../deploy/tests/edge.mjs#L129) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
 | <a id="kube-04"></a>[KUBE-04](../specs/acceptance.md#kube-04) | [applications.yaml](../deploy/charts/tradeflow/templates/workloads/applications.yaml#L69) | [rolling.mjs › rolling](../deploy/tests/rolling.mjs#L103) · `pnpm k8s:test:core`<br>[discrepancy.mjs › discrepancy](../deploy/tests/discrepancy.mjs#L10) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
 | <a id="kube-05"></a>[KUBE-05](../specs/acceptance.md#kube-05) | [autoscale.yaml](../deploy/charts/tradeflow/templates/scaling/autoscale.yaml#L6) | [scale.mjs › scale](../deploy/tests/scale.mjs#L53) · `pnpm k8s:test:core` | Не подтверждено |
@@ -115,6 +115,7 @@
 | <a id="kube-07"></a>[KUBE-07](../specs/acceptance.md#kube-07) | [restore](../deploy/scripts/backup.mjs#L158) | [resume.mjs › resumeWithData](../deploy/tests/resume.mjs#L17) · `pnpm k8s:test:core` | Не подтверждено |
 | <a id="kube-08"></a>[KUBE-08](../specs/acceptance.md#kube-08) | [schema.yaml](../deploy/charts/tradeflow/templates/jobs/schema.yaml#L25) | [upgrade.mjs › upgrade](../deploy/tests/upgrade.mjs#L50) · `pnpm k8s:test:core` | Не подтверждено |
 | <a id="kube-09"></a>[KUBE-09](../specs/acceptance.md#kube-09) | [sync](../deploy/scripts/gitops.mjs#L79) | [gitops.mjs › gitopsRound](../deploy/tests/gitops.mjs#L65) · `pnpm k8s:test:gitops` | Не подтверждено |
+| <a id="kube-10"></a>[KUBE-10](../specs/acceptance.md#kube-10) | [verifyProjection](../deploy/scripts/projections.mjs#L94) | [profiles.mjs › profileRounds](../deploy/tests/profiles.mjs#L384) · `pnpm k8s:test:profiles` | Не подтверждено |
 
 ## Регрессии интерфейса
 

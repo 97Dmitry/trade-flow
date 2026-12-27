@@ -50,9 +50,11 @@ pnpm demo:proof
 
 [Правила ставки](specs/auctions/place-bid/spec.md) · [Тест двух покупателей](tests/integration/auctions/races.test.cjs#L13) · [Все проверки](docs/TESTING.md) · [Запуск для разработки](docs/RUNBOOK.md#development)
 
+Перед изменениями прочитайте [правила оформления кода и SQL](docs/CODE_STYLE.md).
+
 ## Kubernetes
 
-Начните с `pnpm k8s:check` и `pnpm k8s:budget --profile core`. Команда `TF_KIND=demo pnpm k8s:up --profile core` создаёт стенд Helm на `http://127.0.0.1:18091`. Для отдельного стенда под управлением Argo CD выполните `TF_KIND=gitdemo pnpm k8s:gitops --port 18092`. Указывайте `TF_KIND` нужного стенда при каждом вызове. [Требования, профили и остановка](deploy/README.md) · [Откат выпуска](docs/runbooks/cluster-rollback.md).
+Начните с `pnpm k8s:check` и `pnpm k8s:budget --profile core`. Команда `TF_KIND=demo pnpm k8s:up --profile core` создаёт стенд Helm на `http://127.0.0.1:18091`. Вместо `core` можно выбрать `events`, `analytics`, `search` или `full`. Для отдельного стенда под управлением Argo CD выполните `TF_KIND=gitdemo pnpm k8s:gitops --port 18092`. Указывайте `TF_KIND` нужного стенда при каждом вызове. [Требования, профили и остановка](deploy/README.md) · [Откат выпуска](docs/runbooks/cluster-rollback.md).
 
 ## Границы демо
 

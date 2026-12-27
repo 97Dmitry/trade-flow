@@ -15,7 +15,7 @@
     "engine":{"enum":["postgres","shadow","opensearch"]},
     "generation":{"type":"string","pattern":"^g[0-9]{4}$"},
     "observability":{"type":"boolean"},"polling":{"enum":[false]},
-    "paused":{"type":"boolean"},"analytics":{"type":"boolean"},
+    "paused":{"type":"boolean"},"analytics":{"type":"boolean"},"projectionReady":{"type":"boolean"},
     "rollout":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"}
   }
 }

@@ -59,6 +59,14 @@ function renderProfiles() {
           { core: 3, events: 5, analytics: 7, search: 7, full: 9 }[profile],
         );
         assert.equal(unique.has("Deployment:prometheus"), staging);
+        const resources = (role) =>
+          deployments.find((d) => d.metadata.name === role).spec.template.spec.containers[0]
+            .resources;
+
+        assert.equal(resources("api").requests.memory, "320Mi");
+        assert.equal(resources("edge").requests.memory, "224Mi");
+        assert.equal(resources("edge").limits.memory, "384Mi");
+        if (staging) assert.equal(resources("grafana").requests.memory, "384Mi");
         assert(!items.some((i) => ["PersistentVolumeClaim", "StatefulSet"].includes(i.kind)));
         assert(unique.has("NetworkPolicy:deny-all"));
         const service = items.find(
@@ -95,6 +103,14 @@ function renderProfiles() {
           if (["api", "web"].includes(role)) {
             assert(!Object.hasOwn(app.spec, "replicas"));
             assert(unique.has("HorizontalPodAutoscaler:" + role));
+            const hpa = items.find(
+              (i) => i.kind === "HorizontalPodAutoscaler" && i.metadata.name === role,
+            ).spec;
+
+            assert.deepEqual(
+              [hpa.minReplicas, hpa.maxReplicas, hpa.metrics[0].resource.target.averageUtilization],
+              staging ? [2, 4, 65] : [1, 2, 65],
+            );
             assert.equal(app.spec.strategy.rollingUpdate.maxUnavailable, 0);
             if (staging) assert(unique.has("PodDisruptionBudget:" + role));
           } else assert(!unique.has("HorizontalPodAutoscaler:" + role));
