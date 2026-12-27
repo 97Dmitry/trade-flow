@@ -141,6 +141,10 @@ export function stack(profile, observe = false) {
 
   if (cfg.observe) env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "http://jaeger:4318/v1/traces";
 
+  const transport = process.env.NOTIFICATION_TRANSPORT ?? "kafka";
+  if (!["redis", "kafka"].includes(transport)) throw Error("Неизвестный NOTIFICATION_TRANSPORT");
+  env.NOTIFICATION_TRANSPORT = transport;
+
   function compose(argv, read = false) {
     const output = execFileSync("docker", [...args, ...argv], {
       env,

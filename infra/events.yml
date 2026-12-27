@@ -47,9 +47,32 @@ services:
       KAFKA_PASSWORD: ${TF_RELAY_PASSWORD:?}
       METRICS_TOKEN: ${METRICS_TOKEN:?}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+  api:
+    environment:
+      NOTIFICATION_TRANSPORT: ${NOTIFICATION_TRANSPORT:-kafka}
   worker:
     image: ${COMPOSE_PROJECT_NAME}-worker:latest
     pull_policy: never
+    environment:
+      NOTIFICATION_TRANSPORT: ${NOTIFICATION_TRANSPORT:-kafka}
+  notifications-delivery:
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+      target: notifications-delivery
+    init: true
+    restart: on-failure:3
+    depends_on:
+      topics: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    environment:
+      DELIVERY_DATABASE_URL: postgresql://tf_notifications:${NOTIFICATIONS_DB_PASSWORD:?}@postgres:5432/tradeflow
+      REDIS_URL: redis://redis:6379
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_USERNAME: notifications
+      KAFKA_PASSWORD: ${TF_NOTIFICATIONS_PASSWORD:?}
+      METRICS_TOKEN: ${METRICS_TOKEN:?}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
   events-status:
     <<: *tools
     environment:

@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-[Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
+[Уведомления](#r25) · [Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -258,4 +258,23 @@ TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6
 TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:go:contracts | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
 TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
 TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:integration | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-01 EV-02 | ["tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/events/recipients.test.cjs#recipients","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/publisher-crash.test.cjs#outage"]
+```
+
+<a id="r25"></a>
+
+## R25 · 26.12.2026 · 3.0-C, повторная доставка уведомлений
+
+На одной версии прошли EV-01…09 и NT-01…03. После остановки потребителя между записью и ACK и недоступности Redis осталась одна строка ленты с прежним `readAt`. Сигнал доставлен за две попытки. Попытки прочитать чужую ленту и изменить чужую запись вернули 404. Проверен [возврат к прежнему транспорту](runbooks/notification-delay.md).
+
+В первом прогоне проверка старой структуры проекта захватывала новое приложение, а проверка 401 могла получить запоздалый ответ предыдущей сессии. Уточнены состав фикстуры и связь ответа с конкретным запросом после повторного входа. Повторно прошли `pnpm arch:check`, `pnpm test:dev`, `pnpm test:e2e` и шесть команд ниже с префиксом `env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 NX_SKIP_NX_CACHE=true TF_RACE_SEED=456 TMPDIR=/tmp/opencode node scripts/evidence.mjs 'Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5'`.
+
+На стенде `TF_STACK=gateb` выполнены `pnpm stack:up events`, `pnpm stack:status`, `pnpm stack:down`. Очередь и карантин пусты, тома сохранены. Внешний CI не запускался. Следующий шаг — сверить факты сделки с аналитической проекцией.
+
+```text
+TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:events | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-03 EV-04 EV-05 EV-06 EV-08 EV-09 | ["tests/integration/events/events.test.cjs#brokerOutage","tests/integration/events/events.test.cjs#ackCrash","tests/integration/events/events.test.cjs#ordering","tests/integration/events/recovery.cjs#quarantine","tests/integration/events/archive.test.cjs#upgrade","tests/integration/events/recovery.cjs#lostRange"]
+TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm events:check | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tests/contracts/events/events.test.mjs#EV-07: канонические суммы, версии, закрытый документ и совместимый читатель"]
+TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:go:contracts | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
+TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
+TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:integration | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-01 EV-02 NT-01 NT-03 | ["tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/events/recipients.test.cjs#recipients","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/publisher-crash.test.cjs#outage","tests/integration/identity/access.test.cjs#checkAccess"]
+TF-RUN | sha256:ae020af76bf13fb4cd6ff96887dd0a4382c9b85fc7af74e16d9787d964d3603e | pnpm test:notifications | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | NT-01 NT-02 NT-03 | ["tests/integration/notifications/notifications.test.cjs#crash","tests/integration/notifications/notifications.test.cjs#recover","tests/integration/notifications/notifications.test.cjs#rollback"]
 ```

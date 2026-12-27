@@ -20,6 +20,11 @@ const http = integration("contracts/http", "run");
 const finance = integration("ledger/reconciliation", "main");
 const golden = integration("auctions/golden", "main");
 const rollback = integration("failures/transaction-rollback", "rollback");
+const notification = (name) => [
+  "tests/integration/notifications/notifications.test.cjs",
+  name,
+  "pnpm test:notifications",
+];
 const browser = ["tests/e2e/auction-round.mjs", "exercise", "pnpm test:e2e"];
 const session = (name) => ["tests/e2e/session-context.mjs", name, "pnpm test:e2e"];
 const visibleAmounts = ["tests/e2e/auction-round.mjs", "fits", "pnpm test:e2e"];
@@ -306,6 +311,27 @@ export const registry = [
     `${backend}/platform/src/messaging/kafka/positions.ts`,
     "validateVector",
     ["tests/integration/events/recovery.cjs", "lostRange", "pnpm test:events"],
+  ],
+  [
+    "NT-01",
+    "apps/notifications-delivery/src/infrastructure/pg-inbox.ts",
+    "PgInbox.record",
+    notification("crash"),
+    notification("recover"),
+    integration("events/recipients", "recipients"),
+  ],
+  [
+    "NT-02",
+    "apps/notifications-delivery/src/application/dispatch-signal.ts",
+    "dispatchSignal",
+    notification("recover"),
+  ],
+  [
+    "NT-03",
+    `${backend}/notifications/src/infrastructure/pg-inbox.ts`,
+    "notifyParticipants",
+    notification("rollback"),
+    integration("identity/access", "checkAccess"),
   ],
 ];
 

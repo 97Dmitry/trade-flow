@@ -8,6 +8,8 @@ export { QueryError } from "./queries/query-error";
 export { page, period, type Page, type Period } from "./queries/pagination";
 export * from "./outbox";
 export * from "./telemetry";
+export { workerMetrics } from "./telemetry/metrics-server";
+export { RedisPublisher } from "./messaging/redis-publisher";
 export * from "./idempotency/command-receipt";
 export { PgIdempotencyStore } from "./idempotency/pg-idempotency-store";
 export { fingerprint } from "./idempotency/fingerprint";

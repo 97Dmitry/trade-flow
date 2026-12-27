@@ -249,12 +249,30 @@ export async function verifySessionContext({ base, browser, round, setOwner, fit
     await first.goto(`/notifications?org=${company.id}`);
     await first.getByText("Новых уведомлений нет").waitFor();
     assert.equal(await first.locator("header small").innerText(), user.displayName);
+    const path = api + "/notifications";
+
+    for (const trigger of ["visibilitychange", "online"]) {
+      const refreshed = first.waitForResponse(
+        (r) => new URL(r.url()).pathname === path && r.status() === 200,
+        { timeout: 3500 },
+      );
+
+      if (trigger === "online") {
+        await context.setOffline(true);
+        await first.waitForFunction(() => !navigator.onLine);
+        await context.setOffline(false);
+      } else {
+        await first.bringToFront();
+        await first.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+        );
+      }
+
+      assert.equal((await refreshed).request().headers()["x-organization-id"], company.id);
+    }
 
     // Вход напрямую, без BroadcastChannel: вкладка A обнаружит подмену только
     // по ответу guard на очередное чтение с общей cookie.
-    const path = api + "/notifications";
-    const nextRead = first.waitForResponse((response) => new URL(response.url()).pathname === path);
-
     await second.evaluate(
       async (body) => {
         const response = await fetch("/api/v1/auth/login", {
@@ -269,6 +287,11 @@ export async function verifySessionContext({ base, browser, round, setOwner, fit
     const current = await (await context.request.get(api + "/me")).json();
 
     assert.equal(current.id, b.actorId);
+    // Ответ на начатую до смены cookie сверку ещё может быть в пути.
+    const nextRead = first.waitForRequest(
+      (request) => request.method() === "GET" && new URL(request.url()).pathname === path,
+    );
+
     await post(context, "/invitations/accept", { token: invitation.token }, 200, {
       ...origin,
       "X-CSRF-Token": current.csrfToken,
@@ -278,8 +301,9 @@ export async function verifySessionContext({ base, browser, round, setOwner, fit
     });
 
     assert.equal(allowed.status(), 200);
-    const denied = await nextRead;
+    const denied = await (await nextRead).response();
 
+    assert.ok(denied, "Guard должен ответить на запрос с устаревшим контекстом");
     assert.equal(denied.request().headers()[expected], a.actorId);
     assert.equal(denied.request().headers()["x-organization-id"], company.id);
     assert.equal(denied.status(), 401);

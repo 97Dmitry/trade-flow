@@ -2,7 +2,7 @@
 
 [Обзор](../README.md) · [Контрольный раунд](walkthroughs/demo.md) · [Процессы и сеть](diagrams/containers.md) · [Проверки](TESTING.md)
 
-Для событий: [растёт очередь](runbooks/kafka-backlog.md) · [карантин и адресное восстановление](runbooks/quarantine-and-redrive.md) · [проверенные версии](evidence/compatibility.md).
+Для событий: [растёт очередь](runbooks/kafka-backlog.md) · [сигнал ленты запаздывает](runbooks/notification-delay.md) · [карантин и адресное восстановление](runbooks/quarantine-and-redrive.md) · [проверенные версии](evidence/compatibility.md).
 
 Для демонстрации на Linux или WSL2 достаточно локального Docker с Compose v2. Приложения, PostgreSQL и Redis запускаются в контейнерах. Перед стартом проверьте [конфигурацию](../compose.yaml) командой `docker compose config --quiet`. Стенд использует учебные пароли и предназначен для одного разработчика. Не открывайте его для внешнего доступа.
 

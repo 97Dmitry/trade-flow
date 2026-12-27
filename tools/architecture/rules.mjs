@@ -270,6 +270,7 @@ export function codeRule({ id, path }, node, legacy, ancestors = []) {
     return "домен: передайте данные и время извне";
   if (
     (["web", "contracts", "search", "notifications-delivery"].includes(id) &&
+      !(id === "notifications-delivery" && path === "infrastructure/pg-inbox.ts") &&
       (["AppDataSource", "EntityManager", "QueryRunner", "DataSource"].includes(identifier) ||
         method === "getRepository" ||
         (method === "query" && databaseQuery(node.object, ancestors)))) ||
@@ -327,6 +328,19 @@ export function codeRule({ id, path }, node, legacy, ancestors = []) {
     /\b(?:select\s+.+\s+from|insert\s+into|update\s+\w+\s+set|delete\s+from)\b/is.test(sql)
   )
     return "SQL: перенесите запрос в infrastructure/";
+
+  if (id === "notifications-delivery" && sql) {
+    for (const [, table] of sql.matchAll(
+      /\b(?:insert\s+into|from|join|(?<!for )update|truncate(?:\s+table)?)\s+([\w".]+)/gi,
+    )) {
+      if (
+        path !== "infrastructure/pg-inbox.ts" ||
+        !["notification_delivery.inbox", "selected"].includes(table.toLowerCase())
+      )
+        return "доставка: разрешена только notification_delivery.inbox";
+    }
+  }
+
   if (legacy || !sql || (!Object.hasOwn(owners, id) && !["reporting", "platform"].includes(id)))
     return;
 

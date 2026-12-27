@@ -23,8 +23,22 @@ const stages = new Map([
       "test:load",
     ],
   ],
+  [
+    "3.0",
+    [
+      "events:check",
+      "check:go",
+      "test:go:contracts",
+      "test:go:race",
+      "test:events",
+      "test:notifications",
+    ],
+  ],
 ]);
-export const profiles = new Map([["core", "demo:proof"]]);
+export const profiles = new Map([
+  ["core", "demo:proof"],
+  ["events", "test:notifications"],
+]);
 export const versions = [...stages.keys()];
 
 export function plan(through) {

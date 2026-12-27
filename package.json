@@ -25,6 +25,7 @@
     "test:integration": "pnpm build:server && node tests/support/isolated-runner.cjs && node tests/support/isolated-runner.cjs --schedule",
     "test:race": "pnpm build:server && node tests/support/isolated-runner.cjs --race",
     "test:events": "pnpm build:server && node tests/support/isolated-runner.cjs --archive && node tests/support/isolated-runner.cjs --events",
+    "test:notifications": "pnpm build:server && node tests/support/isolated-runner.cjs --notifications",
     "test:smoke": "node scripts/smoke.mjs",
     "test:observability": "node scripts/smoke.mjs --observe",
     "test:load": "node scripts/load.mjs",
@@ -53,7 +54,7 @@
     "demo:round": "nx run cli:demo:round",
     "demo:catalog": "nx run cli:demo:catalog",
     "arch:check": "pnpm build:server && node tools/architecture/check.mjs && node --test tests/architecture/*.test.*",
-    "build:server": "nx run-many -t build -p api worker cli",
+    "build:server": "nx run-many -t build -p api worker cli notifications-delivery",
     "demo:proof": "node scripts/demo-proof.mjs",
     "lint:fix": "oxlint --fix --deny-warnings apps libs scripts k6 tests tools benchmarks"
   },

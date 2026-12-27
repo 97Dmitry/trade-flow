@@ -65,6 +65,7 @@ exports.checkAccess = async ({
 
   await stale();
   await get("/wallet", member, 404);
+  await get("/notifications", member, 404);
   await disconnected;
   assert.ok(
     anotherTab.connected,

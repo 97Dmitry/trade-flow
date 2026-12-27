@@ -18,6 +18,6 @@
 
 Отдельно проверить [истечение сеанса](../../libs/backend/identity/src/infrastructure/session-store.ts#L72) без выхода: через 12 часов прежняя cookie больше не даёт доступа к профилю. При действующем сеансе попытка создать компанию без CSRF-токена или с посторонним `Origin` даёт `403`. Компания не появляется, токены не попадают в журнал.
 
-[Тест выхода и отключения подписки](../../tests/integration/identity/access.test.cjs#L74) · [Проверки HTTP](../../tests/integration/contracts/http.test.cjs#L91) · [Отзыв членства](../organizations/membership.md) · [Карта сценариев](../README.md)
+[Тест выхода и отключения подписки](../../tests/integration/identity/access.test.cjs#L75) · [Проверки HTTP](../../tests/integration/contracts/http.test.cjs#L91) · [Отзыв членства](../organizations/membership.md) · [Карта сценариев](../README.md)
 
 Рекомендации OWASP: [сеансы](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html), [CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html), [пароли](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).

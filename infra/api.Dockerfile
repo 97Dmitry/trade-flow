@@ -4,6 +4,7 @@ RUN npm install -g pnpm@12.31.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
+COPY apps/notifications-delivery/package.json apps/notifications-delivery/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY libs/contracts/package.json libs/contracts/
@@ -20,13 +21,14 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 COPY nx.json tsconfig.base.json tsconfig.server.json ./
 COPY apps/api apps/api
 COPY apps/worker apps/worker
+COPY apps/notifications-delivery apps/notifications-delivery
 COPY apps/cli apps/cli
 COPY libs/backend libs/backend
 COPY libs/contracts libs/contracts
-RUN NX_DAEMON=false NX_NO_CLOUD=true pnpm exec nx run-many -t build -p api worker cli
+RUN NX_DAEMON=false NX_NO_CLOUD=true pnpm exec nx run-many -t build -p api worker cli notifications-delivery
 
 # В локальных зависимостях оставляем только собранный пакет и его манифест.
-RUN for pkg in apps/api apps/worker apps/cli libs/backend/* libs/contracts; do \
+RUN for pkg in apps/api apps/worker apps/notifications-delivery apps/cli libs/backend/* libs/contracts; do \
       find "$pkg" -mindepth 1 -maxdepth 1 ! -name dist ! -name package.json ! -name node_modules -exec rm -rf {} +; \
     done
 FROM builder AS tools
@@ -39,7 +41,8 @@ COPY infra/service-packages.mjs ./
 RUN node service-packages.mjs
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm --filter @tradeflow/api --prod deploy --legacy /prod/api && \
-    pnpm --filter @tradeflow/worker --prod deploy --legacy /prod/worker
+    pnpm --filter @tradeflow/worker --prod deploy --legacy /prod/worker && \
+    pnpm --filter @tradeflow/notifications-delivery --prod deploy --legacy /prod/notifications-delivery
 
 FROM node:26-alpine AS runtime
 WORKDIR /app
@@ -50,6 +53,10 @@ FROM runtime AS worker
 COPY --from=service /prod/worker apps/worker
 CMD ["node", "apps/worker/dist/main.js"]
 
+FROM runtime AS notifications-delivery
+COPY --from=service /prod/notifications-delivery apps/notifications-delivery
+CMD ["node", "apps/notifications-delivery/dist/main.js"]
+
 FROM runtime AS cli
 USER root
 RUN mkdir -p /archives /outgoing/analytics /outgoing/search && chown -R node:node /archives /outgoing
@@ -57,6 +64,7 @@ USER node
 COPY --from=tools /prod/cli apps/cli
 COPY db/migrations db/migrations
 COPY db/bootstrap db/bootstrap
+COPY apps/notifications-delivery/migrations apps/notifications-delivery/migrations
 ENTRYPOINT ["node", "apps/cli/dist/main.js"]
 
 FROM runtime AS api

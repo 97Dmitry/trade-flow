@@ -48,6 +48,28 @@ export const metrics = {
     buckets,
   }),
   pending: new Gauge({ registers, name: "tf_outbox_pending", help: "Unpublished events" }),
+  deliveryPending: new Gauge({
+    registers,
+    name: "tf_notification_pending",
+    help: "Outstanding notification signals",
+  }),
+  deliveryAge: new Gauge({
+    registers,
+    name: "tf_notification_oldest_seconds",
+    help: "Age of the oldest unconfirmed notification signal",
+  }),
+  deliveries: new Counter({
+    registers,
+    name: "tf_notification_delivery_total",
+    help: "Notification delivery outcomes",
+    labelNames: ["result"],
+  }),
+  deliveryDelay: new Histogram({
+    registers,
+    name: "tf_notification_delay_seconds",
+    help: "Notification recorded to Redis publish acknowledgement",
+    buckets,
+  }),
   consumerRetries: new Counter({
     registers,
     name: "tf_consumer_retries_total",

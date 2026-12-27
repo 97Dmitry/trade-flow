@@ -10,6 +10,8 @@ export function useNotifications(
   return useQuery({
     queryKey: ["notifications", user.id, org.id, query],
     refetchInterval: 5000,
+    refetchOnReconnect: "always",
+    refetchOnWindowFocus: "always",
     queryFn: ({ signal }) => api("get", "/notifications", { signal, query }),
   });
 }

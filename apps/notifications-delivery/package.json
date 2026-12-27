@@ -1,0 +1,37 @@
+{
+  "name": "@tradeflow/notifications-delivery",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/main.js",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@tradeflow/platform": "workspace:*",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1"
+  },
+  "nx": {
+    "name": "notifications-delivery",
+    "tags": [
+      "scope:notifications-delivery",
+      "type:app"
+    ],
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/dist"
+        ]
+      }
+    }
+  }
+}

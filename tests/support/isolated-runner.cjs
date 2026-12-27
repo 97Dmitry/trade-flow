@@ -122,6 +122,7 @@ async function main() {
     TF_SECRET: secret,
     TF_PG_PORT: pg,
     TF_REDIS_PORT: redis,
+    TF_REDIS_CONTAINER: containers[1],
     DATABASE_URL: `postgresql://runner:${secret}@127.0.0.1:${pg}/${db}`,
     REDIS_URL: `redis://:${secret}@127.0.0.1:${redis}`,
   };
@@ -152,6 +153,8 @@ async function main() {
   node(entry, "db:migrate");
   node(entry, "db:migrate");
   if (process.argv.includes("--migrations")) return;
+  if (extension === "--notifications")
+    return node("tests/integration/notifications/notifications.test.cjs");
   if (extension) return node(`tests/integration/events/${extension.slice(2)}.test.cjs`);
 
   if (process.env.TF_RACE_SEED) {

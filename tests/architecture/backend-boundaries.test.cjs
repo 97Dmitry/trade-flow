@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const { passes, fails, entry } = require("./fixtures/workspace.mjs");
+const { projects } = require("../../tools/architecture/projects.mjs");
 
 const auction = "libs/backend/auction/src/";
 const bid = auction + "application/place-bid.ts";
@@ -9,6 +10,27 @@ const controller = "apps/api/src/http/bids.controller.ts";
 const report = "libs/backend/reporting/src/query.ts";
 const repository = "libs/backend/ledger/src/infrastructure/wallet.repository.ts";
 
+test("Доставка читает только собственный inbox, включая JOIN и квалифицированные имена", (t) => {
+  const file = "apps/notifications-delivery/src/infrastructure/pg-inbox.ts";
+
+  passes(t, {
+    [file]: `db.query('SELECT * FROM notification_delivery.inbox FOR UPDATE SKIP LOCKED')`,
+  });
+
+  for (const sql of [
+    "UPDATE public.notifications SET read_at=now()",
+    "SELECT * FROM notification_delivery.inbox i JOIN auctions a USING(id)",
+    "SELECT * FROM wallets",
+  ]) {
+    fails(
+      t,
+      { [file]: `db.query('${sql}')` },
+      file,
+      "строка 1",
+      /только notification_delivery.inbox/,
+    );
+  }
+});
 for (const table of ["outbox", "idempotency_keys"])
   test(`запись в ${table} принадлежит platform`, (t) => {
     const file = "libs/backend/notifications/src/infrastructure/pg-inbox.ts";
@@ -110,8 +132,11 @@ test("разрешённый динамический импорт и запре
 test("старые пути: домен, публичный ledger и запрет внутреннего репозитория", (t) => {
   const old = {
     "libs/backend": null,
-    "apps/cli": null,
-    "apps/worker": null,
+    ...Object.fromEntries(
+      projects
+        .filter(({ type, id }) => type === "app" && !["api", "web"].includes(id))
+        .map(({ root }) => [root, null]),
+    ),
     "apps/api/src/auction/domain/bidding.ts": "export {}",
     "apps/api/src/ledger/index.ts": "export {}",
     "apps/api/src/ledger/infrastructure/store.ts": "export {}",

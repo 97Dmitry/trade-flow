@@ -11,6 +11,7 @@ const profiles = {
     "pnpm test:go:contracts",
     "pnpm test:go:race",
     "pnpm test:events",
+    "pnpm test:notifications",
   ],
 };
 const [profile, mode] = process.argv.slice(2);
