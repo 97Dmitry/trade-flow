@@ -32,6 +32,7 @@ export async function verifyDevSsr(origin, { accounts, password }, { lots }) {
     assert.match(response.headers.get('content-type') ?? '', /^text\/html/, path);
     // Одного совпадения в данных гидратации недостаточно.
     const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    assert.match(html, /Учебные средства/, `Пометка в SSR ${path}`);
     const headings = html.matchAll(/<h[12]\b[^>]*>([^<]+)<\/h[12]>/gi);
     assert.ok(
       [...headings].some(([, text]) => text === title),

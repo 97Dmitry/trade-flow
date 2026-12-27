@@ -2,14 +2,22 @@
 import { exportReport } from '@/features/export-report';
 import { useSummary } from '@/entities/report';
 import { useSession } from '@/entities/session';
+import { ApiError } from '@/shared/api';
 import { Loading, Period, readPeriod, Metrics } from '@/shared/ui';
 import { money } from '@/shared/lib/money';
 
 export function ReportsView({ query }: { query: string }) {
-  const { api, user, org } = useSession();
+  const { api, user, org, href } = useSession();
   const period = readPeriod(new URLSearchParams(query));
   const q = useSummary(api, user.id, org.id, period);
-  const r = q.data;
+  if (q.error instanceof ApiError && [403, 404].includes(q.error.status))
+    return (
+      <div className="stack">
+        <h1>Отчёт недоступен</h1>
+        <a href={href('/market')}>Перейти в каталог</a>
+      </div>
+    );
+  const r = q.error ? undefined : q.data;
   return (
     <div className="stack">
       <h1 className="mb-0">Отчёты</h1>
@@ -19,7 +27,7 @@ export function ReportsView({ query }: { query: string }) {
         orgId={org.id}
         download={() => exportReport(api, period)}
       />
-      {!r || q.error ? (
+      {!r ? (
         <Loading error={q.error} />
       ) : (
         <>

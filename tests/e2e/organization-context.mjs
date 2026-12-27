@@ -100,6 +100,7 @@ async function serverPages({ buyer, guest, org, foreign, lot, title, user }) {
       const raw = await response.text();
       const content = rsc ? raw : raw.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
       assert.ok(content.includes(title), `${label}: нет опубликованного лота`);
+      assert.ok(content.includes('Учебные средства'), `${label}: нет учебной пометки`);
 
       for (const [who, context, target] of [
         ['гость', guest, url],

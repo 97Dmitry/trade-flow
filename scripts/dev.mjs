@@ -70,6 +70,7 @@ async function waitForApi(baseURL) {
     try {
       const response = await fetch(`${baseURL}/api/v1/health/ready`, {
         signal: AbortSignal.timeout(6000),
+        headers: { connection: 'close' },
       });
       if (response.ok && (await response.json()).redis === 'connected') break;
     } catch {
@@ -83,7 +84,10 @@ async function waitForApi(baseURL) {
 // Проверка маршрутизации через dev-сервер использует собственную временную БД.
 async function verify(runtime) {
   await waitForApi(origin);
-  assert.equal((await fetch(`${origin}/login`)).status, 200);
+  // Создание двух наборов данных синхронно блокирует event loop дольше keep-alive.
+  const login = await fetch(`${origin}/login`, { headers: { connection: 'close' } });
+  assert.equal(login.status, 200);
+  await login.arrayBuffer();
   const { io } = createRequire(new URL('../apps/web/package.json', import.meta.url))(
     'socket.io-client',
   );

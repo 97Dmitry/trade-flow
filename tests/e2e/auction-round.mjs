@@ -51,6 +51,28 @@ async function editByKeyboard(locator, value) {
   assert.equal(await locator.inputValue(), value);
 }
 async function fits(page) {
+  const dialog = await page.locator('dialog[open]').count();
+  const label = page.locator(dialog ? 'dialog[open] [data-training]' : '[data-training="page"]');
+  assert.equal(await label.innerText(), 'Учебные средства');
+  const box = await label.boundingBox();
+  const { width, height } = page.viewportSize();
+  assert.ok(
+    box &&
+      box.width > 0 &&
+      box.height > 0 &&
+      box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.width <= width + 1 &&
+      box.y + box.height <= height + 1,
+    `Пометка вне экрана ${width}`,
+  );
+  assert.ok(
+    await label.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }),
+    `Пометка перекрыта при ширине ${width}`,
+  );
   const clipped = await page.evaluate(() => {
     const nodes = [
       document.documentElement,
@@ -74,7 +96,9 @@ async function prepare(page, value) {
   await fits(page);
 }
 async function publish(page) {
+  let prompt;
   page.once('dialog', async (dialog) => {
+    prompt = dialog.message();
     await dialog.accept();
   });
   const path = '/api/v1' + new URL(page.url()).pathname;
@@ -94,6 +118,7 @@ async function publish(page) {
   );
   await enter(button(page, 'Опубликовать'));
   const res = await response;
+  assert.match(prompt, /Учебные средства/);
   assert.equal(res.status(), 200);
   await text(page, 'Идут торги');
   await text(page, 'В эфире');
@@ -103,7 +128,7 @@ async function publish(page) {
 }
 
 // Этот модуль запускает только smoke.mjs на одноразовом локальном Compose-проекте.
-export async function exercise(base, round, compose, lots) {
+export async function exercise(base, round, compose, lots, setOwner) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const browser = await chromium.launch({
     executablePath:
@@ -234,7 +259,7 @@ export async function exercise(base, round, compose, lots) {
     await enter(button(a, 'Сделать ставку'));
     await a.keyboard.press('Escape');
     assert.ok(await button(a, 'Сделать ставку').evaluate((el) => el === document.activeElement));
-    console.log('UI-01: 390, 768, 1440 px, keyboard, validation, focus');
+    console.log('UI-01 BASE-04: 390, 768, 1440 px, учебные средства, клавиатура, ошибки и фокус');
 
     // Потеря ответа ПОСЛЕ commit: не доставляем клиенту ни статус, ни квитанцию.
     const keys = [];
@@ -289,6 +314,7 @@ export async function exercise(base, round, compose, lots) {
     // сумма не растёт автоматически. Остатки первого лота не затрагиваем.
     await seller.goto('/auctions/new');
     await seller.getByLabel('Название').fill('Кабель для серверных стоек');
+    await fits(seller);
     await seller.getByLabel('Описание').fill('Набор новых кабелей питания с маркировкой, 12 шт.');
     await seller.getByLabel('Категория').selectOption({ index: 1 });
     for (const [field, value] of [
@@ -348,6 +374,8 @@ export async function exercise(base, round, compose, lots) {
     await text(seller, 'Лот продан', 38000);
     await text(another, 'Вы выиграли');
     await text(b, 'Победил другой участник');
+    await fits(another);
+    await fits(b);
     await capture(b, 'result');
     console.log('Торги продлены: A выиграл за 110 000,00, резерв Б освобождён');
     await b.goto('/auctions/' + second.id);
@@ -379,7 +407,8 @@ export async function exercise(base, round, compose, lots) {
     }
     assert.deepEqual(phases, ['SOLD', 'UNSOLD', 'LIVE', 'SCHEDULED']);
     console.log('demo:catalog: отдельные компании, четыре состояния, две обработки worker');
-    await verifySessionContext({ base, browser, round: createRound() });
+    await verifySessionContext({ base, browser, round: createRound(), setOwner, fits });
+    console.log('TF-CHECK tests/e2e/auction-round.mjs#fits');
   } catch (error) {
     mkdirSync('artifacts', { recursive: true });
     writeFileSync('artifacts/e2e-trace.json', JSON.stringify({ trace, errors }, null, 2));

@@ -1,6 +1,6 @@
 import type { Schema } from '@/shared/api';
 import { money } from '@/shared/lib/money';
-import { Button } from '@/shared/ui';
+import { Button, TrainingNotice } from '@/shared/ui';
 
 export function ConfirmBidDialog({
   dialog,
@@ -27,6 +27,7 @@ export function ConfirmBidDialog({
           {organization} · Лот №{card.id.slice(0, 8)}
         </p>
         <p>{card.title}</p>
+        <TrainingNotice inline />
         <p className="price">{money(amount)}</p>
         <p>
           Останется доступно:{' '}

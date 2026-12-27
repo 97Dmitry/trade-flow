@@ -16,6 +16,9 @@
   --color-destructive: #b3273f;
 }
 @layer base {
+  html {
+    scroll-padding-top: 40px;
+  }
   * {
     border-color: var(--color-border);
     min-width: 0;
@@ -128,6 +131,20 @@
   }
   .bar {
     background: white;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .training-notice {
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    padding: 4px 12px;
+  }
+  [data-training='page'] {
+    position: sticky;
+    top: 0;
+    z-index: 10;
     border-bottom: 1px solid var(--color-border);
   }
   .row,
@@ -262,7 +279,7 @@
   .trade aside {
     grid-area: 1/2/3/3;
     position: sticky;
-    top: 16px;
+    top: 48px;
   }
   .trade-head {
     background: #122851;

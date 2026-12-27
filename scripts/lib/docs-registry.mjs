@@ -21,6 +21,8 @@ const finance = integration('ledger/reconciliation', 'main');
 const golden = integration('auctions/golden', 'main');
 const rollback = integration('failures/transaction-rollback', 'rollback');
 const browser = ['tests/e2e/auction-round.mjs', 'exercise', 'pnpm test:e2e'];
+const session = (name) => ['tests/e2e/session-context.mjs', name, 'pnpm test:e2e'];
+const visibleAmounts = ['tests/e2e/auction-round.mjs', 'fits', 'pnpm test:e2e'];
 const unit = (file, title) => [`apps/web/test/${file}.test.mjs`, title, 'pnpm test'];
 
 // Одна запись на правило; все указанные проверки нужны для подтверждения.
@@ -38,7 +40,14 @@ export const registry = [
   ['FIN-04', close, 'CloseAuctionHandler.closeNext', golden],
   ['FIN-05', replay, 'PgIdempotencyStore.execute', golden],
   ['FIN-06', `${ledger}/infrastructure/reconciliation/reconcile.ts`, 'reconcile', finance],
-  ['AUTH-01', 'apps/api/src/http/access/request.guard.ts', 'RequestGuard.canActivate', http],
+  [
+    'AUTH-01',
+    'apps/api/src/http/access/request.guard.ts',
+    'RequestGuard.canActivate',
+    http,
+    session('verifyReportAccess'),
+    session('revokeOnFocus'),
+  ],
   [
     'AUTH-02',
     `${backend}/organization/src/application/accept-invitation.ts`,
@@ -46,6 +55,7 @@ export const registry = [
     http,
     integration('identity/invitations', 'checkInvitations'),
     integration('identity/access', 'checkAccess'),
+    session('revokeOnFocus'),
   ],
   ['AUTH-03', bid, 'PlaceBidHandler.accept', http],
   [
@@ -53,6 +63,7 @@ export const registry = [
     `${backend}/identity/src/application/resolve-session.ts`,
     'ResolveSession.execute',
     http,
+    session('verifySessionContext'),
   ],
   ['LOT-01', aggregate, 'AuctionAggregate.publish', golden],
   ['LOT-02', `${domain}/auction-phase.ts`, 'phaseAt', golden],
@@ -109,7 +120,13 @@ export const registry = [
   ['LIVE-01', `${details}/use-trading-session.ts`, 'useTradingSession', browser],
   ['LIVE-02', `${details}/refresh-scheduler.ts`, 'createRefreshScheduler', browser],
   ['LIVE-03', `${web}/features/place-bid/ui/bid-form.tsx`, 'BidForm', browser],
-  ['UI-01', `${web}/features/place-bid/ui/confirm-bid-dialog.tsx`, 'ConfirmBidDialog', browser],
+  [
+    'UI-01',
+    `${web}/features/place-bid/ui/confirm-bid-dialog.tsx`,
+    'ConfirmBidDialog',
+    browser,
+    visibleAmounts,
+  ],
   [
     'REP-01',
     `${backend}/reporting/src/infrastructure/pg-summary-reader.ts`,

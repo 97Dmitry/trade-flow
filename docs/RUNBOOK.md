@@ -76,3 +76,24 @@ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4318/v1/traces docker compose -
 | Сверка показывает расхождения | Остановите приём операций и worker, сохраните копию и журнал. Проверьте время последней успешной сверки `tf_reconciled_timestamp_seconds`, запустите `tools ledger:check` и локализуйте нарушение по FIN-ID. Не правьте остатки вручную; повторите диагностику на копии. |
 
 У каждого worker свой снимок показателей БД: при нескольких экземплярах для длины очереди и расхождений берите максимум. Пропущенный сбор данных и нулевой счётчик различаются. Метрики доступны только внутри сети Compose с `Authorization: Bearer …`.
+
+<a id="runner"></a>
+
+## GitHub Actions: нет runner и steps
+
+**Симптом.** `security` и `verify` завершаются за секунды. Сначала сопоставьте SHA, номер попытки и результаты обоих заданий. Пример диагностики [запуска № 2](https://github.com/97Dmitry/trade-flow/actions/runs/51908962906) для `42162f6`:
+
+```sh
+gh run list --repo 97Dmitry/trade-flow --commit 42162f64d4606ba0814ce2bdffb15c4ab3861984
+gh run view 51908962906 --repo 97Dmitry/trade-flow --json headSha,attempt,status,conclusion,jobs
+gh api repos/97Dmitry/trade-flow/actions/runs/51908962906/jobs --jq '.jobs[] | {id,runner_id,steps}'
+gh api repos/97Dmitry/trade-flow/actions/runs/51908962906/artifacts --jq .total_count
+gh api repos/97Dmitry/trade-flow/check-runs/160489550963/annotations
+gh api repos/97Dmitry/trade-flow/check-runs/160489551207/annotations
+```
+
+На первой попытке оба `runner_id=0`, `steps=[]`, журналов и артефактов нет. В обеих аннотациях:
+
+> The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings.
+
+До назначения исполнителя даже шаг `always()` не выполняется. Владелец аккаунта проверяет платежи и лимит в **Billing & plans**. Сообщение не уточняет, какое из двух условий сработало. Сохраните обязательные проверки и повторите [их локально](TESTING.md). При отсутствии доступа к аннотациям причина остаётся неизвестной. Для другой ревизии получите её собственные run и job ID. Закрыть инцидент можно только после успешных обязательных заданий на публикуемом SHA.

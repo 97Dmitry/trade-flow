@@ -153,9 +153,10 @@ try {
   if (restore) verifyRestore(compose, runBinary, env);
   if (e2e) {
     const { exercise } = await import('../tests/e2e/auction-round.mjs');
+    const { ownerFixture } = await import('../tests/support/smoke-membership.mjs');
     const { lots } = JSON.parse(compose('run', '--rm', '--no-deps', 'tools', 'demo:catalog'));
     const round = JSON.parse(compose('run', '--rm', '--no-deps', 'tools', 'demo:round'));
-    await exercise(base, round, compose, lots);
+    await exercise(base, round, compose, lots, ownerFixture(compose, project));
     assert.match(compose('run', '--rm', '--no-deps', 'tools', 'ledger:check'), /"ok":\s*true/);
   }
   compose('stop', 'postgres');

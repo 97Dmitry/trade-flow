@@ -29,46 +29,21 @@ async function deny(client, status) {
   );
 }
 
-for (const status of [401, 403]) {
-  test(`${status}: скрываем старые лоты, очищаем кэш, повторяем SSR только один раз`, async () => {
-    const storage = tab();
-    const events = [];
-    const client = () =>
-      createSessionClient(
-        () => events.push('hide'),
-        () => storage,
-        () => events.push('reload'),
-      );
-    const intent = 'command:["u","org","bid","lot"]';
-    storage.setItem(intent, 'pending');
-    const first = client();
-    first.setQueryData(queryKey, ['private']);
-    first.setQueryData(['wallet', 'u', 'org'], '123');
-    await deny(first, status);
-    assert.deepEqual(first.getQueryCache().getAll(), []);
-    assert.equal(storage.getItem(intent), 'pending');
-    await deny(client(), status);
-    assert.deepEqual(events, ['hide', 'reload', 'hide']);
-    const restored = client();
-    await restored.fetchQuery({ queryKey, queryFn: async () => [] });
-    await deny(restored, status);
-    assert.deepEqual(events.slice(-2), ['hide', 'reload']);
-  });
-}
-
-test('При недоступном sessionStorage отказ закрывает экран без цикла; 500 не завершает сеанс', async () => {
+test('BASE-03: отказ операции не сбрасывает другую компанию и не перезагружает вкладку', async () => {
   const events = [];
-  const client = createSessionClient(
-    () => events.push('hide'),
-    () => {
-      throw new Error();
-    },
-    () => events.push('reload'),
-  );
+  const client = createSessionClient(() => events.push('hide'));
+  const other = ['wallet', 'u', 'other'];
+  client.setQueryData(queryKey, ['private']);
+  client.setQueryData(other, '123');
+  await deny(client, 403);
+  await deny(client, 403);
+  assert.equal(client.getQueryData(queryKey), undefined);
+  assert.equal(client.getQueryData(other), '123');
   await deny(client, 500);
   assert.deepEqual(events, []);
-  await deny(client, 403);
+  await deny(client, 401);
   assert.deepEqual(events, ['hide']);
+  assert.deepEqual(client.getQueryCache().getAll(), []);
 });
 
 test('Выход сбрасывает выбор компании и повторы чтения, сохраняя незавершённые команды', () => {

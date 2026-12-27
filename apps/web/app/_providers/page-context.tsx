@@ -4,7 +4,8 @@ import { redirect } from 'next/navigation';
 import { organizations } from '@/entities/organization';
 import { currentSession } from '@/entities/session/server';
 import { serverApi } from '@/shared/api/server';
-import { ApiError, type Api } from '@/shared/api';
+import { ApiError, type Api, type Schema } from '@/shared/api';
+import { TrainingNotice } from '@/shared/ui';
 import { GuestRedirect, SessionProvider } from './session-provider';
 
 type Search = Record<string, string | string[] | undefined>;
@@ -45,6 +46,7 @@ export async function accountPage(children: ReactNode) {
 export async function companyPage(
   searchParams: Promise<Search>,
   render: (api: Api, query: string, userId: string) => ReactNode | Promise<ReactNode>,
+  roles?: readonly Schema['Organization']['role'][],
 ) {
   const [account, search] = await Promise.all([loadAccount(), searchParams]);
   if (!account) return <GuestRedirect />;
@@ -52,6 +54,20 @@ export async function companyPage(
   const org = account.orgs.find((item) => item.id === search.org);
   if (!org)
     return <SessionProvider {...account} mode={search.org === undefined ? 'restore' : 'invalid'} />;
+  if (roles && !roles.includes(org.role))
+    return (
+      <SessionProvider
+        key={`${account.user.id}:${org.id}:${org.role}`}
+        {...account}
+        org={org}
+        mode="company"
+        notice={<TrainingNotice />}
+      >
+        <h1>Недостаточно прав</h1>
+        <p>Этот раздел недоступен для вашей роли в компании «{org.name}».</p>
+        <a href={`/market?org=${org.id}`}>Перейти в каталог</a>
+      </SessionProvider>
+    );
   const api = await serverApi(org.id);
   if (!api) return <GuestRedirect />;
   let content: ReactNode;
@@ -76,6 +92,7 @@ export async function companyPage(
       {...account}
       org={org}
       mode="company"
+      notice={<TrainingNotice />}
     >
       {content}
     </SessionProvider>

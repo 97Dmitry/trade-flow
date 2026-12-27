@@ -69,7 +69,52 @@ test('Восстановление: роль на второй странице,
   await trigger('online');
   assert.deepEqual(events, []);
   await trigger('online');
-  assert.deepEqual(events, ['membership']);
+  assert.deepEqual(events, ['role']);
+});
+
+test('BASE-03: неизвестный 403 скрывает данные до проверки и отменяет запоздалый ответ', async (t) => {
+  const late = Promise.withResolvers();
+  const check = Promise.withResolvers();
+  const { events, reads, session } = connect(t, [
+    late.promise,
+    Response.json({ code: 'FORBIDDEN' }, { status: 403 }),
+    check.promise,
+  ]);
+  const previous = session.api('get', '/reports/summary', {});
+  const denied = session.api('get', '/wallet', {});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ['checking']);
+  assert.deepEqual(reads.at(-1), ['/api/v1/organizations/mine', user.id, org.id]);
+  late.resolve(Response.json({ secret: 'late' }));
+  await assert.rejects(previous, { name: 'AbortError' });
+  check.resolve(Response.json({ items: [org], nextCursor: null }));
+  await assert.rejects(denied, { name: 'AbortError' });
+  assert.deepEqual(events, ['checking', 'restricted']);
+  await assert.rejects(session.api('get', '/wallet', {}), { name: 'AbortError' });
+  assert.equal(reads.length, 3);
+});
+
+test('Нет сети после 403: ручная проверка; CSRF и бизнес-отказ различаются', async (t) => {
+  const denied = (code) => Response.json({ code }, { status: 403 });
+  const { events, session } = connect(t, [
+    denied('OWN_AUCTION'),
+    denied('UNKNOWN'),
+    new TypeError('offline'),
+  ]);
+  await assert.rejects(session.api('post', '/auctions/{id}/bids', { params: { id: 'lot' } }), {
+    status: 403,
+  });
+  assert.deepEqual(events, []);
+  await assert.rejects(session.api('get', '/wallet', {}), { name: 'AbortError' });
+  assert.deepEqual(events, ['checking', 'unverified']);
+});
+
+test('CSRF_INVALID завершает сеанс без повторной проверки роли', async (t) => {
+  const { events, session } = connect(t, [
+    Response.json({ code: 'CSRF_INVALID' }, { status: 403 }),
+  ]);
+  await assert.rejects(session.api('post', '/auth/logout', {}), { name: 'AbortError' });
+  assert.deepEqual(events, ['logout']);
 });
 
 test('При смене актёра 401 прерывает проверку членства и завершает старый сеанс', async (t) => {

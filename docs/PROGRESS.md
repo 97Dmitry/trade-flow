@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-Последняя проверка документации и 34 критериев — [R18](#r18). Полный прогон после рефакторинга, нагрузка и ограничения удалённого CI — [R17](#r17). Предыдущие записи относятся к указанным в них версиям.
+Проверка доступа и интерфейса — [R20](#r20), входная проверка и B0 — [R19](#r19). Предыдущая приёмка 34 критериев — [R18](#r18), нагрузка после рефакторинга — [R17](#r17). Результаты относятся к указанным в записях версиям.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -182,3 +182,23 @@ TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a
 TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a | pnpm test | linux/x64 Node v26.15.1 Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8 | pass | LOT-03 | ["libs/backend/auction/test/trading.test.cjs#LOT-03: 31, 30, 8 секунд и жёсткая граница"]
 TF-RUN | sha256:625fdbb3e9e3738aa087f8cdae0e199fc4e0c1c958f6fcc6c1d7d37a0f37d61a | pnpm test:e2e | linux/x64 Node v26.15.1 Локальная копия, без кеша Nx, Docker Desktop, PostgreSQL 18, Redis 8 | pass | IDEM-01 LIVE-01 LIVE-02 LIVE-03 UI-01 | ["tests/e2e/auction-round.mjs#exercise"]
 ```
+
+<a id="r19"></a>
+
+## R19 · 26.12.2026 · 0-A, входная проверка и B0
+
+BASE-01. HEAD `42162f64d4606ba0814ce2bdffb15c4ab3861984`, отслеживаемых изменений на входе нет, два локальных файла поручений. `pnpm install --frozen-lockfile`, `node scripts/docs.mjs --version` (совпадает с R18), `pnpm exec nx show projects --json` (13 проектов). Последняя миграция 0013, решение 0005. Node v26.15.1, pnpm 12.30.1, Nx 24.2.1.
+
+Локально пройдены `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm arch:check` (166), `pnpm api:check` (36), `pnpm docs:check` (48 документов, 34 ID), `pnpm test`, `pnpm build --skip-nx-cache`, `pnpm test:integration`, `pnpm demo:proof` (105 000 ₽, один расчёт, расхождений нет), `pnpm test:smoke`, `pnpm test:e2e`. `CI=true NX_DAEMON=false NX_NO_CLOUD=true NX_SKIP_NX_CACHE=true NEXT_TELEMETRY_DISABLED=1 TF_RACE_SEED=451`, без внешних URL БД и Redis. В `security` проверены actionlint 1.7.12, Gitleaks на копии отслеживаемых файлов и `node scripts/scan-dependencies.mjs` (Trivy, 515 пакетов, 2 графа, 0 HIGH/CRITICAL).
+
+GitHub Actions [51908962906](https://github.com/97Dmitry/trade-flow/actions/runs/51908962906), попытка 1 на том же SHA: `verify` 160489550963 и `security` 160489551207 — **заблокировано** до назначения runner, шагов 0, артефактов и логов нет. Аннотация обоих заданий: “The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings”. [Действие владельца](RUNBOOK.md#runner). Удалённая проверка остаётся открытой.
+
+[B0](evidence/performance.md#b0) — `python3 artifacts/baseline.py` в архиве исходного SHA с локальными измерителями для `scripts/load.mjs`. Первая попытка остановилась до нагрузки при загрузке измерителя. После исправления пути все четыре профиля прошли сверку. Сырые результаты — `artifacts/B0/`. Следующий шаг — 0-B, повторная проверка роли и видимость маркировки.
+
+<a id="r20"></a>
+
+## R20 · 26.12.2026 · 0-B, доступ к компании и учебные суммы
+
+BASE-02…04, UI-01, AUTH-01/02/04. На исходной реализации пять из 11 новых проверок доступа выявили ошибки. После правок `pnpm --filter @tradeflow/web test` (44/44), `pnpm --filter @tradeflow/web typecheck` и `pnpm lint` прошли. Первый `pnpm test:dev` потерял соединение на подготовке данных; первый `TF_SCREENSHOTS=1 pnpm test:e2e` обнаружил отсутствие маркировки в RSC. После закрытия соединения проверки готовности и передачи серверного компонента обе команды прошли.
+
+В [браузере](../tests/e2e/session-context.mjs) проверены прямой вход TRADER без чтения сводки и перезагрузок, возврат к торгам, неизвестный отказ, две вкладки, выход и отзыв через API. Смена OWNER → TRADER воспроизводится [фикстурой одноразового стенда](../tests/support/smoke-membership.mjs): публичное изменение роли владельца по-прежнему запрещено. Пометка видима на 390, 768 и 1440 px и в подтверждении. Обновлены [ставка](screens/bidding.png) и [исход](screens/result.png). Восстановление после обрыва — 45 мс, после пропущенного сигнала — 13 734 мс. Следующий шаг — 0-C, плановая сверка и расширение проверок графа и матрицы.

@@ -5,12 +5,13 @@ import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'r
 import { flushSync } from 'react-dom';
 import { Session, type Account } from '@/entities/session';
 import { restoreChoice, withOrganization } from '@/entities/organization';
-import { browserSession } from '@/shared/api/client';
+import { browserSession, type SessionChange } from '@/shared/api/client';
 import { Brand, Button, Loading } from '@/shared/ui';
 import { AppHeader } from '@/widgets/app-header';
 
 type Props = Pick<Account, 'user' | 'org' | 'orgs'> & {
   children?: ReactNode;
+  notice?: ReactNode;
   mode: 'account' | 'company' | 'restore' | 'invalid';
 };
 
@@ -22,14 +23,21 @@ function rememberOrganization(userId: string, orgId: string) {
   }
 }
 
-export function SessionProvider({ user, org, orgs, mode, children }: Props) {
+export function SessionProvider({ user, org, orgs, mode, children, notice }: Props) {
   const client = useQueryClient();
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<SessionChange | 'select'>();
   const session = useMemo(
     () =>
       browserSession(user, org, (reason) => {
-        flushSync(() => setLeaving(true));
-        client.clear();
+        flushSync(() => setLeaving(reason));
+        if (org && ['checking', 'role', 'membership'].includes(reason)) {
+          const scope = {
+            predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+              queryKey[1] === user.id && queryKey[2] === org.id,
+          };
+          void client.cancelQueries(scope);
+          client.removeQueries(scope);
+        } else if (['login', 'logout', 'signed-out'].includes(reason)) client.clear();
         if (reason === 'membership') {
           try {
             if (sessionStorage.getItem(user.id) === org?.id) sessionStorage.removeItem(user.id);
@@ -37,15 +45,13 @@ export function SessionProvider({ user, org, orgs, mode, children }: Props) {
             // При запрете хранилища SSR всё равно проверит org из URL.
           }
         }
-        if (reason === 'login' || reason === 'membership') location.reload();
+        if (reason === 'login' || reason === 'membership' || reason === 'role') location.reload();
         if (reason === 'logout') location.replace('/login');
         // Собственный выход завершает SignOutButton после очистки хранилища.
       }),
     [client, user, org],
   );
-  useLayoutEffect(() => {
-    if (!leaving) return session.connect();
-  }, [session, leaving]);
+  useLayoutEffect(() => session.connect(), [session]);
   useEffect(() => {
     if (org) rememberOrganization(user.id, org.id);
     if (mode !== 'restore') return;
@@ -70,7 +76,7 @@ export function SessionProvider({ user, org, orgs, mode, children }: Props) {
   function select(id: string) {
     if (!id || id === org?.id || leaving) return;
     session.stop();
-    flushSync(() => setLeaving(true));
+    flushSync(() => setLeaving('select'));
     rememberOrganization(user.id, id);
     void client.cancelQueries().finally(() => {
       client.clear();
@@ -81,6 +87,27 @@ export function SessionProvider({ user, org, orgs, mode, children }: Props) {
       location.assign(withOrganization(target, id));
     });
   }
+  if (leaving === 'checking')
+    return (
+      <main className="wrap" role="status">
+        Проверяем доступ…
+      </main>
+    );
+  if (leaving === 'unverified' || leaving === 'restricted')
+    return (
+      <main className="wrap stack">
+        <h1 role="alert">
+          {leaving === 'restricted' ? 'Действие недоступно' : 'Не удалось проверить доступ'}
+        </h1>
+        {leaving === 'restricted' && org && (
+          <a href={withOrganization('/market', org.id)}>Перейти в каталог</a>
+        )}
+        {leaving === 'unverified' && (
+          <Button onClick={() => void session.retry()}>Проверить доступ</Button>
+        )}
+        <a href="/market?org=">Выбрать организацию</a>
+      </main>
+    );
   if (leaving) return <Loading />;
   if (mode === 'restore' || mode === 'invalid')
     return (
@@ -108,6 +135,7 @@ export function SessionProvider({ user, org, orgs, mode, children }: Props) {
       }}
     >
       <AppHeader />
+      {notice}
       <main id="content" className="wrap">
         {children}
       </main>

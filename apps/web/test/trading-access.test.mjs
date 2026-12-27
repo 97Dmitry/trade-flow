@@ -12,7 +12,7 @@ const hooks = registerHooks({
     );
   },
 });
-const { walletAccess } = await import('../src/views/auction-details/model/wallet-access.ts');
+const { readWallet } = await import('../src/views/auction-details/model/wallet-access.ts');
 const { bidAttempt } = await import('../src/features/place-bid/model/bid-attempt.ts');
 hooks.deregister();
 
@@ -39,6 +39,10 @@ test('Ставка: после потери ответа отказ в дост�
     finish,
   );
   assert.equal(lost.status, 'retry');
+  for (const change of [{ userId: 'other' }, { organizationId: 'other' }]) {
+    const other = commandIntent(storage, { ...scope, ...change }, (body) => body, null);
+    assert.equal(other.inspect(110), null);
+  }
   for (const status of [401, 403, 404]) {
     const retry = await bidAttempt(
       async () => {
@@ -64,43 +68,24 @@ test('Ставка: после потери ответа отказ в дост�
   assert.equal(rejected.status, 'rejected');
 });
 
-test('LIVE: 403 кошелька останавливает прежнюю сессию до reload; повтор не зацикливается', async () => {
-  const storage = tab();
-  const open = (org = 'a') => walletAccess('user', org, 'lot', () => storage);
+test('BASE-03: отказ кошелька останавливает прежнее чтение без перезагрузки', async () => {
   const calls = [];
   const deny = (error) => calls.push(error.status);
-  const reload = () => calls.push('reload');
   const signal = new AbortController().signal;
   const forbidden = async (method, path) => {
     assert.deepEqual([method, path], ['get', '/wallet']);
     throw new ApiError(403, { message: 'Нет доступа' });
   };
-  const check = (access) => assert.rejects(access.read(forbidden, signal, deny, reload), ApiError);
-  await check(open());
-  await check(open());
-  await check(open('b'));
-  assert.deepEqual(calls, [403, 'reload', 403, 403, 'reload']);
-  open().verified(); // Сервер заново разрешил компанию и роль, снимок доступен.
-  await check(open());
-  assert.deepEqual(calls.slice(-2), [403, 'reload']);
-  calls.length = 0;
-  await check(
-    walletAccess('user', 'a', 'lot', () => {
-      throw Error('blocked');
-    }),
-  );
-  assert.deepEqual(calls, [403]);
+  await assert.rejects(readWallet(forbidden, signal, deny), ApiError);
+  await assert.rejects(readWallet(forbidden, signal, deny), ApiError);
+  assert.deepEqual(calls, [403, 403]);
+  await assert.rejects(readWallet(forbidden, AbortSignal.abort(), assert.fail), ApiError);
   await assert.rejects(
-    open().read(forbidden, AbortSignal.abort(), assert.fail, assert.fail),
-    ApiError,
-  );
-  await assert.rejects(
-    open().read(
+    readWallet(
       async () => {
         throw new ApiError(500, {});
       },
       signal,
-      assert.fail,
       assert.fail,
     ),
     ApiError,

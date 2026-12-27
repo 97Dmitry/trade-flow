@@ -17,7 +17,7 @@ export function PublishAuctionButton({
       onClick={() => {
         if (
           confirm(
-            `Опубликовать лот «${card.title}»? Стартовая цена ${money(card.startMinor)}. После публикации изменения запрещены.`,
+            `Опубликовать лот «${card.title}»? Стартовая цена ${money(card.startMinor)}. Учебные средства. После публикации изменения запрещены.`,
           )
         ) {
           onConfirm({ expectedVersion: card.version });

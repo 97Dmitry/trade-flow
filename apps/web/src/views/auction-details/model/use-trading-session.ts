@@ -6,7 +6,7 @@ import { ApiError, type Schema } from '@/shared/api';
 import { subscribe, type Connection } from '@/shared/realtime';
 import { mergeSnapshot, type Snapshot } from './merge-snapshot';
 import { createRefreshScheduler } from './refresh-scheduler';
-import { walletAccess } from './wallet-access';
+import { readWallet } from './wallet-access';
 
 export type AuctionProps = { id: string; initial?: { card: Schema['Card'] } };
 
@@ -29,7 +29,6 @@ export function useTradingSession({ id, initial }: AuctionProps) {
       tick(performance.now());
     }
     const walletAllowed = org.role === 'OWNER' || org.role === 'TRADER';
-    const access = walletAccess(user.id, org.id, id, () => sessionStorage);
     function denyWallet(error: ApiError) {
       current.current = undefined;
       setSnapshot(undefined);
@@ -48,16 +47,13 @@ export function useTradingSession({ id, initial }: AuctionProps) {
         const request = AbortSignal.any([signal, pair.signal, AbortSignal.timeout(8000)]);
         const [card, wallet] = await Promise.all([
           readAuction(api, id, request),
-          walletAllowed
-            ? access.read(api, request, denyWallet, () => location.reload())
-            : undefined,
+          walletAllowed ? readWallet(api, request, denyWallet) : undefined,
         ]).catch((error: unknown) => {
           // Не оставляем вторую половину снимка за пределами цикла чтения.
           pair.abort();
           throw error;
         });
         if (signal.aborted) throw signal.reason;
-        access.verified();
         const end = performance.now();
         const active = mergeSnapshot(current.current, {
           card,

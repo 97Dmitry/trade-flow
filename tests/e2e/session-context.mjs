@@ -48,9 +48,103 @@ async function cancelCsv(page, owner, other) {
   assert.deepEqual(downloads, []);
 }
 
-async function revokeOnFocus({ page, owner, manager, companyId, origin, password, account }) {
+async function verifyReportAccess({ owner, session, manager, companyId, setOwner, suffix, fits }) {
+  const url = `/reports?org=${companyId}`;
+  const market = `/market?org=${companyId}`;
+  const first = await owner.newPage();
+  const second = await owner.newPage();
+  const visible = (page) => page.getByText('В резерве сейчас:', { exact: false });
+  for (const page of [first, second]) {
+    await page.goto(url);
+    await visible(page).waitFor();
+    await fits(page);
+  }
+  // Неизвестный 403 на уже открытом отчёте: интерфейс очищается до ответа о полномочиях.
+  const permission = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  await second.route('**/api/v1/reports/summary.csv*', (route) =>
+    route.fulfill({ status: 403, json: { code: 'UNKNOWN' } }),
+  );
+  await second.route('**/api/v1/organizations/mine*', async (route) => {
+    started.resolve();
+    await permission.promise;
+    await route.continue();
+  });
+  await button(second, 'Скачать CSV').click();
+  await started.promise;
+  await second.getByText('Проверяем доступ…').waitFor();
+  assert.equal(await visible(second).count(), 0);
+  permission.resolve();
+  await second.getByText('Действие недоступно').waitFor();
+  await second.unrouteAll({ behavior: 'wait' });
+  await second.getByRole('link', { name: 'Перейти в каталог' }).click();
+  await second.waitForURL(market);
+  await second.goto(url);
+  await visible(second).waitFor();
+  const ids = { companyId, ownerId: session.id, managerId: manager.id, suffix };
+  setOwner(ids);
+  const denied = (page) => page.getByRole('heading', { name: 'Недостаточно прав' });
+  try {
+    // Первая вкладка получает 403 на операции, соседняя обнаруживает смену по фокусу.
+    const download = first.waitForResponse(
+      (r) => new URL(r.url()).pathname === api + '/reports/summary.csv',
+    );
+    await button(first, 'Скачать CSV').click();
+    assert.equal((await download).status(), 403);
+    await second.evaluate(() => window.dispatchEvent(new Event('focus')));
+    for (const page of [first, second]) {
+      await denied(page).waitFor();
+      assert.equal(await visible(page).count(), 0);
+      assert.equal(await page.evaluate((id) => sessionStorage.getItem(id), session.id), companyId);
+    }
+    const reads = [];
+    first.on('request', (r) => {
+      if (r.isNavigationRequest() || new URL(r.url()).pathname.startsWith(api + '/reports'))
+        reads.push(new URL(r.url()).pathname);
+    });
+    await first.goto(url);
+    await denied(first).waitFor();
+    await first.getByRole('link', { name: 'Перейти в каталог' }).click();
+    await first.waitForURL(market);
+    await first.getByRole('heading', { name: 'Биржа лотов' }).waitFor();
+    assert.deepEqual(reads, ['/reports', '/market']);
+    await first.goBack();
+    await denied(first).waitFor();
+    assert.equal(await visible(first).count(), 0);
+    for (const path of ['/audit', '/auctions/new']) {
+      await first.goto(`${path}?org=${companyId}`);
+      await denied(first).waitFor();
+    }
+    await first.goto(`/wallet?org=${companyId}`);
+    await first.getByRole('heading', { name: 'Кошелёк' }).waitFor();
+    assert.equal(await button(first, 'Скачать CSV').count(), 0);
+    await fits(first);
+    console.log('BASE-02 BASE-03: отказ TRADER без запроса отчёта, неизвестный 403, смена роли');
+    console.log('TF-CHECK tests/e2e/session-context.mjs#verifyReportAccess');
+  } finally {
+    setOwner(ids, true);
+    await first.close();
+    await second.close();
+  }
+}
+
+async function revokeOnFocus({
+  page,
+  owner,
+  manager,
+  companyId,
+  origin,
+  password,
+  account,
+  setOwner,
+  suffix,
+  fits,
+}) {
   const session = await post(owner, '/auth/login', { email: account.email, password }, 200, origin);
   const headers = { ...origin, 'X-Organization-Id': companyId, 'X-CSRF-Token': session.csrfToken };
+  await verifyReportAccess({ owner, session, manager, companyId, setOwner, suffix, fits });
+  await page.goto(`/wallet?org=${companyId}`);
+  await page.getByRole('heading', { name: 'Недостаточно прав' }).waitFor();
   const title = `Приватный черновик ${crypto.randomUUID()}`;
   const draft = await post(owner, '/auctions', { title, startsAt: 'now' }, 201, {
     ...headers,
@@ -70,9 +164,20 @@ async function revokeOnFocus({ page, owner, manager, companyId, origin, password
   assert.equal(await page.getByLabel('Название').count(), 0);
   assert.equal(await page.evaluate((id) => sessionStorage.getItem(id), manager.id), null);
   assert.equal(page.url(), new URL(path, origin.Origin).href);
+  for (const rsc of [false, true]) {
+    const answer = await page.context().request.get(path, { headers: rsc ? { RSC: '1' } : {} });
+    assert.equal(answer.status(), 200);
+    assert.match(answer.headers()['content-type'], rsc ? /^text\/x-component/ : /^text\/html/);
+    assert.ok(!(await answer.text()).includes(title));
+  }
+  await page.goto(`/market?org=${account.orgId}`);
+  await page.goBack();
+  await page.getByText('Организация недоступна.', { exact: true }).waitFor();
+  assert.ok(!(await page.content()).includes(title));
+  console.log('TF-CHECK tests/e2e/session-context.mjs#revokeOnFocus');
 }
 
-export async function verifySessionContext({ base, browser, round }) {
+export async function verifySessionContext({ base, browser, round, setOwner, fits }) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const context = await browser.newContext({ baseURL: base, locale: 'ru-RU' });
   context.setDefaultTimeout(15000);
@@ -165,6 +270,9 @@ export async function verifySessionContext({ base, browser, round }) {
         origin,
         password: round.password,
         account: a,
+        setOwner,
+        suffix: round.auctionId.slice(0, 8),
+        fits,
       });
     } finally {
       await owner.close();
@@ -183,6 +291,7 @@ export async function verifySessionContext({ base, browser, round }) {
     console.log(
       'F6: отмена CSV, смена пользователя, отзыв членства при фокусе, выход из двух вкладок',
     );
+    console.log('TF-CHECK tests/e2e/session-context.mjs#verifySessionContext');
   } finally {
     await context.close();
   }
