@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { AppDataSource, UnitOfWork } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import type { ActiveSession, SessionContext, SessionPayload, Sessions } from "../application/ports";
+import type { ActiveSession, SessionContext, SessionPayload, Sessions } from "../application";
 
 function digest(token: string): string {
   return createHash("sha256").update(token).digest("hex");

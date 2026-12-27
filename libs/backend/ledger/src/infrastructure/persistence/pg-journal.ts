@@ -1,6 +1,6 @@
 import type { EntityManager } from "typeorm";
-import type { Journal, RecordedPosting } from "../../application/ports";
-import type { Posting } from "../../domain/posting";
+import type { Journal, RecordedPosting } from "../../application";
+import type { Posting } from "../../domain";
 import { requireTransaction } from "./transaction";
 
 export class PostgresJournal implements Journal {

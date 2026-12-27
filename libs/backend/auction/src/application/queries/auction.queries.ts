@@ -1,10 +1,10 @@
-import type {
-  AuctionOrg,
-  AuctionReader,
-  BidHistoryQuery,
-  ListAuctionsQuery,
-} from "../ports/auction-reader.port";
-import { AuctionNotFound } from "../ports/auction-transaction.port";
+import {
+  type AuctionOrg,
+  type AuctionReader,
+  type BidHistoryQuery,
+  type ListAuctionsQuery,
+  AuctionNotFound,
+} from "../ports";
 
 export function canManage(org: AuctionOrg) {
   return org.role === "OWNER" || org.role === "MANAGER";

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { ProjectionReader, begin, brokerAccess, finish, metrics, log } from "@tradeflow/platform";
-import { recordDelivery, type Inbox } from "../application/record-delivery";
+import { recordDelivery, type Inbox } from "../application";
 
 export async function consume(url: string, inbox: Inbox, signal: AbortSignal) {
   const auth = brokerAccess("notifications");

@@ -5,14 +5,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { validateEvent } from "@tradeflow/contracts/events";
 import { readPage, type ArchivePart } from "./legacy";
-import { kafkaAdmin, type BrokerAccess, channels } from "../kafka/client";
 import {
+  kafkaAdmin,
+  type BrokerAccess,
+  channels,
   partitionVector,
   validateVector,
   groupLag,
-  startGeneration,
   type Position,
-} from "../kafka/positions";
+} from "../kafka";
+import { startGeneration } from "../kafka/cli";
 
 const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
 interface Manifest {

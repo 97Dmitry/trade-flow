@@ -5,4 +5,4 @@ export {
   OUTBOX_DISPATCHER,
   type OutboxDispatcher,
   type RedisStreamMessage,
-} from "../messaging/redis-subscriber";
+} from "../messaging";

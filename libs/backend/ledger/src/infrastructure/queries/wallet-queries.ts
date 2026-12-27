@@ -1,5 +1,5 @@
 import { AppDataSource, page, period, type Page, type Period } from "@tradeflow/platform";
-import type { GetWalletRDO, GetHoldsRDO, GetEntriesRDO } from "../../application/read-models";
+import type { GetWalletRDO, GetHoldsRDO, GetEntriesRDO } from "../../application";
 
 type EntryFilters = Page & Period & { kind?: string; auctionId?: string };
 

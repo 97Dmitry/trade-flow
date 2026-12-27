@@ -5,7 +5,7 @@ import { LedgerWriter } from "@tradeflow/ledger";
 import { LedgerModule } from "@tradeflow/ledger/nest";
 import { OutboxService, PgIdempotencyStore, TimeService, UnitOfWork } from "@tradeflow/platform";
 import { PlatformModule } from "@tradeflow/platform/nest";
-import { AuctionTransactions } from "../application/ports/auction-transaction.port";
+import { AuctionTransactions } from "../application/ports";
 import {
   PgAuctionTransactions,
   type EncodeRefusal,

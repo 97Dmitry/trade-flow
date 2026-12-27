@@ -1,5 +1,4 @@
-import type { Member, MembershipRole } from "../domain/membership.policy";
-import type { InvitationRole } from "../domain/invitation.policy";
+import type { Member, MembershipRole, InvitationRole } from "../domain";
 import type { Organization } from "./ports";
 import type { Page } from "@tradeflow/platform";
 

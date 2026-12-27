@@ -1,7 +1,7 @@
 import { phaseAt } from "../auction-phase";
 import type { AuctionState } from "../auction-state";
 import type { Leader } from "../entities/bid";
-import type { Price } from "../value-objects/price";
+import type { Price } from "../value-objects";
 import { AuctionRejection } from "../errors/auction-rejection";
 
 export function minimum(start: Price, step: Price, current?: Price): Price | null {

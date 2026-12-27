@@ -6,11 +6,10 @@ import {
   type BidHistoryQuery,
   type ListAuctionsQuery,
   type PublicBid,
-} from "../../application/ports/auction-reader.port";
-import { project } from "../../application/queries/auction-card";
-import { canManage } from "../../application/queries/auction.queries";
+} from "../../application/ports";
+import { project, canManage } from "../../application/queries";
 import { auctionState } from "../persistence/auction.mapper";
-import type { AuctionEntity } from "../persistence/entities/auction.orm-entity";
+import type { AuctionEntity } from "../persistence/entities";
 
 type Row = AuctionEntity & {
   seller: string;

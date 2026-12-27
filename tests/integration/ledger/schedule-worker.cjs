@@ -4,7 +4,7 @@ const { once } = require("node:events");
 const { worker } = require("../../support/apps.cjs");
 
 const { AppDataSource: db, UnitOfWork, metrics } = worker("@tradeflow/platform");
-const { observeLedger } = worker("./dist/jobs/reconcile-ledger.job.js");
+const { observeLedger } = worker("./dist/jobs");
 
 // Барьер перед первым полным чтением. Счётчик не зависит от результата запуска.
 const snapshot = UnitOfWork.prototype.snapshot;

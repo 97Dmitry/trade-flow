@@ -1,5 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
-import type { LedgerAccountType } from "../../../domain/posting";
+import type { LedgerAccountType } from "../../../domain";
 
 @Entity("ledger_accounts")
 export class LedgerAccountEntity {

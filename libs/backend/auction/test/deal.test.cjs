@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { AppDataSource } = require("@tradeflow/platform");
-const { GetDeal } = require("../dist/application/queries/get-deal");
-const { PgDealReader } = require("../dist/infrastructure/queries/pg-deal-reader");
+const { GetDeal } = require("../dist/application/queries");
+const { PgDealReader } = require("../dist/infrastructure/queries");
 
 const query = new GetDeal(new PgDealReader());
 

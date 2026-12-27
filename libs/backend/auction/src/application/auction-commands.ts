@@ -2,8 +2,8 @@ import { AuctionRejection } from "../domain";
 import type { AuctionFields } from "./auction-fields";
 import { createAuction } from "./create-auction/create-auction.handler";
 import { editAuction } from "./edit-auction/edit-auction.handler";
-import { AuctionNotFound, AuctionTransactions } from "./ports/auction-transaction.port";
-import { project } from "./queries/auction-card";
+import { AuctionNotFound, AuctionTransactions } from "./ports";
+import { project } from "./queries";
 
 type SellerCommand =
   | { kind: "CREATE_AUCTION"; body: AuctionFields & { title: string } }

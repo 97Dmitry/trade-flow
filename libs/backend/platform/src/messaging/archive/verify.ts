@@ -1,8 +1,14 @@
 import { routing, validateEvent } from "@tradeflow/contracts/events";
 import type { QueryResult } from "pg";
 import { openOperator } from "./export";
-import { channels, consumers, kafkaAdmin, type BrokerAccess } from "../kafka/client";
-import { partitionVector, groupLag } from "../kafka/positions";
+import {
+  channels,
+  consumers,
+  kafkaAdmin,
+  type BrokerAccess,
+  partitionVector,
+  groupLag,
+} from "../kafka";
 
 export async function verifyEvents(url: string) {
   const db = await openOperator(url);

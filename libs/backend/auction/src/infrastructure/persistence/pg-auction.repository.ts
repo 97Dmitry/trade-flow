@@ -1,6 +1,6 @@
 import type { EntityManager } from "typeorm";
 import { HoldInvariantError } from "@tradeflow/ledger";
-import type { AuctionRepository } from "../../application/ports/auction-repository.port";
+import type { AuctionRepository } from "../../application/ports";
 import {
   AuctionAggregate,
   type AcceptedBid,
@@ -8,8 +8,7 @@ import {
   type Settlement,
   Price,
 } from "../../domain";
-import { AuctionEntity } from "./entities/auction.orm-entity";
-import type { BidEntity } from "./entities/bid.orm-entity";
+import { AuctionEntity, type BidEntity } from "./entities";
 import { auctionState, date, draftFields } from "./auction.mapper";
 import { current, metrics } from "@tradeflow/platform";
 

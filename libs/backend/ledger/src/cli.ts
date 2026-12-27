@@ -1,8 +1,10 @@
 import type { EntityManager } from "typeorm";
 import { DemoCredits } from "./application/credit-demo";
-import { PostgresJournal } from "./infrastructure/persistence/pg-journal";
-import { PgWalletRepository } from "./infrastructure/persistence/pg-wallet.repository";
-import { requireTransaction } from "./infrastructure/persistence/transaction";
+import {
+  PostgresJournal,
+  PgWalletRepository,
+  requireTransaction,
+} from "./infrastructure/persistence";
 
 export function createDemoCredits(m: EntityManager) {
   requireTransaction(m);

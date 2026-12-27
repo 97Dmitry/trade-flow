@@ -1,5 +1,4 @@
-import { requireInvitation } from "../domain/invitation.policy";
-import { assertAssignable, OrganizationError } from "../domain/membership.policy";
+import { requireInvitation, assertAssignable, OrganizationError } from "../domain";
 import type { OrganizationTransaction } from "./ports";
 
 export async function acceptInvitation(

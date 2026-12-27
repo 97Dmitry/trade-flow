@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { verifyGeneration } from "./generation";
-import type { BrokerAccess } from "../kafka/client";
+import type { BrokerAccess } from "../kafka";
 
 // The reference is deliberately independent of the event log and read models.
 // Amounts are text all the way to the offline verifier, including SQL sums.

@@ -1,5 +1,5 @@
 import { AppDataSource, period, type Period } from "@tradeflow/platform";
-import type { ReportSummary, SummaryReader } from "../queries/organization-summary";
+import type { ReportSummary, SummaryReader } from "../queries";
 
 type SummaryRow = Omit<ReportSummary, "orgId" | "period">;
 

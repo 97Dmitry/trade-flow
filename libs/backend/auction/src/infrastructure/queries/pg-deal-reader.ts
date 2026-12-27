@@ -1,5 +1,5 @@
 import { AppDataSource } from "@tradeflow/platform";
-import type { Deal, DealReader } from "../../application/queries/get-deal";
+import type { Deal, DealReader } from "../../application/queries";
 
 type DealRow = Omit<Deal, "settledAt"> & { settledAt: Date };
 

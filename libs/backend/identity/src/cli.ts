@@ -1,10 +1,9 @@
 import { AppDataSource } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import { normalizeEmail, type NewUser, type SessionPayload } from "./application/ports";
-import { issue } from "./infrastructure/session-store";
-import { insertUser } from "./infrastructure/user-store";
+import { normalizeEmail, type NewUser, type SessionPayload } from "./application";
+import { issue, insertUser } from "./infrastructure";
 
-export { hashPassword } from "./infrastructure/password-hasher";
+export { hashPassword } from "./infrastructure";
 
 export async function createDemoSession(
   userId: string,

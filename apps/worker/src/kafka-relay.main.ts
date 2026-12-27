@@ -7,7 +7,7 @@ import {
   projectionControl,
 } from "@tradeflow/platform";
 import { publishIntegrationEvents } from "./jobs/publish-integration-events.job";
-import { workerMetrics } from "./runtime/metrics-server";
+import { workerMetrics } from "./runtime";
 
 async function run() {
   if (process.env.KAFKA_RELAY_ENABLED !== "true") throw Error("Kafka relay disabled");

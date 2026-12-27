@@ -1,5 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
-import type { InvitationRole } from "../../domain/invitation.policy";
+import type { InvitationRole } from "../../domain";
 
 @Entity("invitations")
 export class InvitationEntity {

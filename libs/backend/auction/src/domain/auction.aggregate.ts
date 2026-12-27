@@ -3,11 +3,8 @@ import type { AuctionState, Terms } from "./auction-state";
 import type { Leader } from "./entities/bid";
 import { AuctionRejection } from "./errors/auction-rejection";
 import type { AuctionChanged, Change } from "./events/auction-changed";
-import { checkAdmission, checkOffer, minimum } from "./policies/bidding.policy";
-import { extendedDeadline } from "./policies/extension.policy";
-import { auctionPeriod } from "./value-objects/auction-period";
-import { validateBidStep } from "./value-objects/bid-step";
-import type { Price } from "./value-objects/price";
+import { checkAdmission, checkOffer, minimum, extendedDeadline } from "./policies";
+import { auctionPeriod, validateBidStep, type Price } from "./value-objects";
 
 function length(value: string, min: number, max: number) {
   if (typeof value !== "string") return false;

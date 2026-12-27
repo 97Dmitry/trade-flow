@@ -1,10 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { HoldInvariantError } = require("@tradeflow/ledger");
-const {
-  CloseAuctionHandler,
-  SettlementFailure,
-} = require("../dist/application/close-auction/close-auction.handler");
+const { CloseAuctionHandler, SettlementFailure } = require("../dist");
 
 test("Закрытие: повтор планируется отдельно, FIN-03 определяется по типу ошибки", async () => {
   for (const [cause, code] of [

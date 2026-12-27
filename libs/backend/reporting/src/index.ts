@@ -5,6 +5,7 @@ export {
   type WorkspaceResult,
   type LotFilters,
   type ParticipationFilters,
-} from "./queries/workspace-lots";
-export { ReportQueries, type ReportSummary } from "./queries/organization-summary";
+  ReportQueries,
+  type ReportSummary,
+} from "./queries";
 export type { Period } from "@tradeflow/platform";

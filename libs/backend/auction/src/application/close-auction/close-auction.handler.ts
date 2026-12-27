@@ -1,7 +1,6 @@
 import { HoldInvariantError } from "@tradeflow/ledger";
 import type { ParticipantNotice } from "@tradeflow/notifications";
-import type { RecordedDeal } from "../ports/auction-repository.port";
-import type { AuctionTransactions } from "../ports/auction-transaction.port";
+import type { RecordedDeal, AuctionTransactions } from "../ports";
 import type { SettlementResult } from "./settlement-result";
 
 export class SettlementFailure extends Error {

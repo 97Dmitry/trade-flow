@@ -1,4 +1,4 @@
-import type { AuctionCard } from "../queries/auction-card";
+import type { AuctionCard } from "../queries";
 
 export type AuctionOrg = { id: string; role: string };
 export type BidHistoryQuery = { cursor?: string; limit?: number };

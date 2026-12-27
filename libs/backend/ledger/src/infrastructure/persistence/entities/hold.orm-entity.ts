@@ -1,5 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from "typeorm";
-import type { HoldStatus } from "../../../domain/hold";
+import type { HoldStatus } from "../../../domain";
 
 @Entity("holds")
 export class HoldEntity {

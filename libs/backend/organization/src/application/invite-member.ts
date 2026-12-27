@@ -1,5 +1,4 @@
-import { invitationTerms, type InvitationRole } from "../domain/invitation.policy";
-import { OrganizationError } from "../domain/membership.policy";
+import { invitationTerms, type InvitationRole, OrganizationError } from "../domain";
 import { lockMembership } from "./lock-membership";
 import type { OrganizationTransaction } from "./ports";
 

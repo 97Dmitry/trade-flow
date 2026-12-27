@@ -1,5 +1,5 @@
 import * as argon2 from "argon2";
-import type { Passwords } from "../application/ports";
+import type { Passwords } from "../application";
 
 export function hashPassword(password: string): Promise<string> {
   return argon2.hash(password, {

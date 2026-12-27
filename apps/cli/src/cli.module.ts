@@ -10,9 +10,7 @@ import { notificationEntities } from "@tradeflow/notifications/persistence";
 import { organizationEntities } from "@tradeflow/organization/persistence";
 import { PlatformModule } from "@tradeflow/platform/nest";
 import { configureDatabase, OutboxEntity } from "@tradeflow/platform/persistence";
-import { catalog } from "./commands/demo-catalog";
-import { round } from "./commands/demo-round";
-import { seed } from "./commands/demo-seed";
+import { catalog, round, seed } from "./commands";
 
 @Module({ imports: [PlatformModule, LedgerModule, AuditModule, AuctionApiModule.register()] })
 export class CliModule {}

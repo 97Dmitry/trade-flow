@@ -2,9 +2,7 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { log, startTracing, stopTracing, workerMetrics, brokerAccess } from "@tradeflow/platform";
 import { DeliveryModule } from "./delivery.module";
-import { PgInbox } from "./infrastructure/pg-inbox";
-import { consume } from "./infrastructure/notification-consumer";
-import { dispatch } from "./infrastructure/redis-signal.publisher";
+import { PgInbox, consume, dispatch } from "./infrastructure";
 
 async function run() {
   const url = process.env.DELIVERY_DATABASE_URL;

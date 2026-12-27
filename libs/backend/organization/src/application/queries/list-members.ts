@@ -1,6 +1,6 @@
 import type { Page } from "@tradeflow/platform";
 import type { OrganizationReader } from "../read-models";
-import { OrganizationError } from "../../domain/membership.policy";
+import { OrganizationError } from "../../domain";
 
 export async function listMembers(
   reader: OrganizationReader,

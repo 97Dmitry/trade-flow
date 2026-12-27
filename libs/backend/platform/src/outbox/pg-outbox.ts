@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { EntityManager } from "typeorm";
 import { AppDataSource } from "../database/data-source";
-import { TimeService } from "../database/db-clock";
+import { TimeService } from "../database";
 import { eventContext } from "../telemetry";
 import { batchSize, type LeasedEvent } from "./lease";
 import { OutboxEntity } from "./outbox.orm-entity";

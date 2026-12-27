@@ -1,4 +1,4 @@
-import { requireInvitation } from "../domain/invitation.policy";
+import { requireInvitation } from "../domain";
 import { lockMembership } from "./lock-membership";
 import type { OrganizationTransaction } from "./ports";
 

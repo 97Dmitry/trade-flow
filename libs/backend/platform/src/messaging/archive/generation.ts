@@ -1,7 +1,13 @@
 import type { Client } from "pg";
 import { openOperator, projectionTopics, type Projection } from "./export";
-import { kafkaAdmin, type BrokerAccess } from "../kafka/client";
-import { groupLag, partitionVector, validateVector, type Position } from "../kafka/positions";
+import {
+  kafkaAdmin,
+  type BrokerAccess,
+  groupLag,
+  partitionVector,
+  validateVector,
+  type Position,
+} from "../kafka";
 
 async function boundary(db: Client, group: string) {
   const {

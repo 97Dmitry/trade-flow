@@ -6,7 +6,7 @@ import { ledgerEntities } from "@tradeflow/ledger/persistence";
 import { auctionEntities } from "@tradeflow/auction/persistence";
 import { WorkerModule } from "./worker.module";
 import { runJobs } from "./bootstrap/register-jobs";
-import { workerMetrics } from "./runtime/metrics-server";
+import { workerMetrics } from "./runtime";
 
 async function run() {
   validateRuntime("worker");

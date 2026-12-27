@@ -2,20 +2,21 @@ export {
   OrganizationCommands,
   lockActiveMember,
   lockMembership,
-} from "./infrastructure/organization-commands";
-export { OrganizationQueries } from "./infrastructure/organization-queries";
-export { checkSessionMemberships, isActiveMember } from "./infrastructure/membership-access";
+  OrganizationQueries,
+  checkSessionMemberships,
+  isActiveMember,
+} from "./infrastructure";
 export {
   OrganizationError,
   type MembershipRole,
   type MembershipStatus,
   type Member,
-} from "./domain/membership.policy";
-export type { InvitationRole } from "./domain/invitation.policy";
-export type { Organization } from "./application/ports";
+  type InvitationRole,
+} from "./domain";
 export type {
+  Organization,
   ActiveMembership,
   MyOrganization,
   MembershipView,
   PendingInvitation,
-} from "./application/read-models";
+} from "./application";

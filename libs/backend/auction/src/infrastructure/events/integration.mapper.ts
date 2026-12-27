@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendIntegration, type IntegrationEvent, type Snapshot } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import type { RecordedDeal } from "../../application/ports/auction-repository.port";
+import type { RecordedDeal } from "../../application/ports";
 import type { AuctionAggregate, Leader } from "../../domain";
 
 const instant = (ms: number) => new Date(ms).toISOString();

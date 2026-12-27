@@ -1,9 +1,9 @@
 const { createDemoCredits } = require("../dist/cli");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { TransactionLedger } = require("../dist/application/ledger-writer");
-const { Money } = require("../dist/domain/money");
-const { LedgerWriter } = require("../dist/infrastructure/ledger-writer");
+const { LedgerWriter } = require("../dist");
+const { TransactionLedger } = require("../dist/application");
+const { Money } = require("../dist/domain");
 
 const leader = { orgId: "a", bidId: "first", amountMinor: "10000000" };
 const active = { ...leader, id: "old", walletId: "wa" };

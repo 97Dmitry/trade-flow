@@ -1,6 +1,5 @@
-import type { AuctionState } from "../../domain";
-import { Price } from "../../domain";
-import type { AuctionEntity } from "./entities/auction.orm-entity";
+import { Price, type AuctionState } from "../../domain";
+import type { AuctionEntity } from "./entities";
 
 export function auctionState(row: AuctionEntity): AuctionState {
   return {

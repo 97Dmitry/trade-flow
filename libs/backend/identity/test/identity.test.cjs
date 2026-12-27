@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createHash } = require("node:crypto");
 const { RegisterUser, SignIn, SignOut, ResolveSession } = require("../dist");
-const { SessionStore } = require("../dist/infrastructure/session-store");
+const { SessionStore } = require("../dist/infrastructure");
 
 const profile = { id: "u", email: "user@example.org", displayName: "Анна", status: "active" };
 const input = { email: " USER@example.org ", password: "secret", displayName: "Анна" };

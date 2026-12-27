@@ -1,6 +1,6 @@
 import type { AuctionSearchDocumentChanged } from "@tradeflow/contracts/events";
 import type { Client } from "pg";
-import type { BrokerAccess } from "../kafka/client";
+import type { BrokerAccess } from "../kafka";
 import { verifyGeneration } from "./generation";
 import { readPage } from "./legacy";
 

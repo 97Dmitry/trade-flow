@@ -1,7 +1,12 @@
 import { current, page, period } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import { appendEntry, type AuditEntryDTO } from "../application/append-entry";
-import type { AuditItem, AuditQuery, ListAuditRDO } from "../application/list-entries";
+import {
+  appendEntry,
+  type AuditEntryDTO,
+  type AuditItem,
+  type AuditQuery,
+  type ListAuditRDO,
+} from "../application";
 
 export class AuditService {
   async log(entry: AuditEntryDTO, m: EntityManager): Promise<void> {

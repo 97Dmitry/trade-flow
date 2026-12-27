@@ -1,5 +1,5 @@
 import { fingerprint } from "@tradeflow/platform";
-import type { AuctionAction } from "../../application/ports/auction-transaction.port";
+import type { AuctionAction } from "../../application/ports";
 
 // Имена операций и пути — часть формата уже выданных квитанций.
 const policies = {

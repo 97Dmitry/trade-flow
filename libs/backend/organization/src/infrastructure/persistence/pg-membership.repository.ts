@@ -1,5 +1,5 @@
 import type { EntityManager } from "typeorm";
-import type { Member, MembershipRole } from "../../domain/membership.policy";
+import type { Member, MembershipRole } from "../../domain";
 
 // Строки членства может ещё не быть. Ставки совместимы между собой,
 // а INSERT и повторная активация ждут завершения проверок этой пары.

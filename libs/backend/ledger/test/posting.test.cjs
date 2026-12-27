@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fc = require("fast-check");
-const { Posting } = require("../dist/domain/posting");
+const { Posting } = require("../dist/domain");
 
 const reservation = { auctionId: "lot", bidId: "bid", orgId: "buyer", amountMinor: "12345" };
 const payment = {

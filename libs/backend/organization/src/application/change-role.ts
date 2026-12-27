@@ -1,4 +1,4 @@
-import { changeMember, type MembershipRole } from "../domain/membership.policy";
+import { changeMember, type MembershipRole } from "../domain";
 import { lockMembership } from "./lock-membership";
 import type { OrganizationTransaction } from "./ports";
 

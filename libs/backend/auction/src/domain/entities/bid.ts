@@ -1,4 +1,4 @@
-import type { Price } from "../value-objects/price";
+import type { Price } from "../value-objects";
 
 export type Leader = Readonly<{
   bidId: string;

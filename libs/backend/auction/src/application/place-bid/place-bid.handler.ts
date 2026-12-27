@@ -1,9 +1,5 @@
 import { AuctionRejection, Price } from "../../domain";
-import {
-  AuctionNotFound,
-  AuctionTransactions,
-  type AuctionTransaction,
-} from "../ports/auction-transaction.port";
+import { AuctionNotFound, AuctionTransactions, type AuctionTransaction } from "../ports";
 import type { BidReceipt } from "./bid-receipt";
 import type { PlaceBidCommand } from "./place-bid.command";
 

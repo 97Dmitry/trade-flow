@@ -1,5 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from "typeorm";
-import type { JournalKind } from "../../../domain/posting";
+import type { JournalKind } from "../../../domain";
 
 @Entity("journal_transactions")
 export class JournalTransactionEntity {

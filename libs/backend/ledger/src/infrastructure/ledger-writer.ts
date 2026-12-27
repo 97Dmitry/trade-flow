@@ -1,8 +1,6 @@
 import type { EntityManager } from "typeorm";
-import { TransactionLedger, type LedgerOperations } from "../application/ledger-writer";
-import { PostgresJournal } from "./persistence/pg-journal";
-import { PgWalletRepository } from "./persistence/pg-wallet.repository";
-import { requireTransaction } from "./persistence/transaction";
+import { TransactionLedger, type LedgerOperations } from "../application";
+import { PostgresJournal, PgWalletRepository, requireTransaction } from "./persistence";
 
 export class LedgerWriter {
   inTransaction(m: EntityManager): LedgerOperations {

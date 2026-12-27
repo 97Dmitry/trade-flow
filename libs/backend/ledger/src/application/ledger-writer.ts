@@ -5,8 +5,9 @@ import {
   type ActiveHold,
   type Leader,
   type Wallet,
-} from "../domain/hold";
-import type { Payment, Reservation } from "../domain/posting";
+  type Payment,
+  type Reservation,
+} from "../domain";
 import type { Journal, RecordedPosting, WalletChange, WalletRepository } from "./ports";
 
 type LockRequest = { auctionId: string; orgId: string; leader: Leader | null };
