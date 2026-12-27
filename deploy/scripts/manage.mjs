@@ -24,7 +24,8 @@ else {
         report(c, "startup");
         break;
       case "deploy":
-        if (viaGit) await updateGit(c, { ...candidate(c), rollout: "release" });
+        if (viaGit)
+          await updateGit(c, c.s.pendingGit?.target ?? { ...candidate(c), rollout: "release" });
         else await deploy(c);
         report(c, "upgrade");
         break;
@@ -42,6 +43,12 @@ else {
 
       case "status": {
         const current = status(c);
+        if (viaGit && c.s.pendingGit)
+          current.pendingGit = {
+            action: c.s.pendingGit.action,
+            phase: c.s.pendingGit.phase,
+            revision: c.s.pendingGit.revision,
+          };
         if (viaGit && c.s.release) current.argo = stateOf(application(c));
         console.log(JSON.stringify(current, null, 2));
         break;

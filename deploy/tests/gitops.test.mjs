@@ -3,6 +3,106 @@ import assert from "node:assert/strict";
 import { documents, render } from "../scripts/render.mjs";
 import { text } from "../scripts/local.mjs";
 import { releaseFiles, revert } from "../scripts/deploy-repository.mjs";
+import { continueGit, pauseGit, sync } from "../scripts/gitops.mjs";
+
+test("KUBE-09: при постороннем HEAD повтор останавливается до публикации статики", async () => {
+  const pendingGit = {
+    id: "c".repeat(24),
+    action: "release",
+    parent: "a".repeat(40),
+    tree: "b".repeat(40),
+    target: { tag: "tf-0123456789abcdef-123456abcdef" },
+    phase: "prepared",
+  };
+  const c = {
+    s: { mode: "gitops", pendingGit: structuredClone(pendingGit) },
+    guard() {},
+    argo([command], { input }) {
+      assert.equal(command, "exec");
+      assert.match(input, /git show -s/);
+
+      return `${"e".repeat(40)} ${pendingGit.tree} ${pendingGit.parent} external change`;
+    },
+    kube() {
+      assert.fail("Публикация статики при постороннем HEAD");
+    },
+  };
+
+  await assert.rejects(continueGit(c, "release"), /Посторонний HEAD/);
+  assert.deepEqual(c.s.pendingGit, pendingGit);
+});
+
+test("KUBE-09: намерение паузы записано до публикации commit", async () => {
+  const revision = "a".repeat(40);
+  const tree = "b".repeat(40);
+  let saved;
+  const c = {
+    s: { mode: "gitops", release: { revision, tag: "tf-0123456789abcdef-123456abcdef" } },
+    guard() {},
+    persist() {
+      saved = structuredClone(this.s.pendingGit);
+    },
+    argo(_args, { input }) {
+      if (input.includes("git commit ")) {
+        assert.equal(saved?.parent, revision);
+        assert.equal(saved.tree, tree);
+        assert.equal(saved.action, "pause");
+        assert.match(saved.id, /^[a-f0-9]{24}$/);
+        throw Error("Барьeр публикации");
+      }
+
+      if (input.includes("git write-tree")) return tree;
+
+      return `${revision} ${"c".repeat(40)} ${"d".repeat(40)} old`;
+    },
+  };
+
+  await assert.rejects(pauseGit(c), /Барьeр публикации/);
+});
+
+test("KUBE-09: повтор после успешной синхронизации не запускает хуки повторно", async () => {
+  const revision = "b".repeat(40);
+  const id = "c".repeat(24);
+  const a = {
+    metadata: { uid: "owner", resourceVersion: "2" },
+    spec: {
+      project: "tradeflow",
+      destination: { server: "https://kubernetes.default.svc", namespace: "test" },
+      source: {
+        repoURL: "git://deploy-git:9418/tradeflow.git",
+        targetRevision: "main",
+        path: "deploy/charts/tradeflow",
+      },
+    },
+    status: {
+      sync: { revision, status: "Synced" },
+      health: { status: "Healthy" },
+      operationState: {
+        phase: "Succeeded",
+        operation: { info: [{ name: "operationId", value: id }], sync: { revision } },
+        syncResult: {
+          revision,
+          resources: [
+            { name: "schema-migrate", hookType: "PreSync", hookPhase: "Succeeded" },
+            { name: "check-ready", hookType: "PostSync", hookPhase: "Succeeded" },
+          ],
+        },
+      },
+    },
+  };
+  const c = {
+    s: { mode: "gitops", namespace: "test" },
+    argo([command]) {
+      assert.equal(command, "get");
+
+      return JSON.stringify(a);
+    },
+  };
+
+  assert.equal((await sync(c, revision, { id })).revision, revision);
+  a.operation = { sync: { revision: "d".repeat(40) } };
+  await assert.rejects(sync(c, revision, { id }), /синхронизац/);
+});
 
 test("KUBE-09: возврат требует двух разных проверенных ревизий до обращения к Git", () => {
   let calls = 0;
