@@ -75,7 +75,7 @@ export async function bytes(context, path, rsc) {
   return response.text();
 }
 
-export async function browser(f, revoke) {
+export async function browser(f, revoke, integrity) {
   const baseURL = process.env.ALLOWED_ORIGINS;
   const { id: other } = await f.request(
     1,
@@ -209,6 +209,51 @@ export async function browser(f, revoke) {
     assert.ok(!/110\s000,00/.test(await a.locator("main").innerText()));
     await a.goto(link(org));
     await hasSale(a);
+    await integrity({
+      async convergence(complete) {
+        await a.reload();
+        await summary(a)
+          .getByText(/220\s000,00/)
+          .waitFor();
+        await summary(a)
+          .getByText(complete ? "100,00 %" : "—", { exact: true })
+          .waitFor();
+
+        if (complete) {
+          assert.doesNotMatch(await summary(a).innerText(), /Данные за период неполны/);
+        } else {
+          await summary(a)
+            .getByText(/Данные за период неполны/)
+            .waitFor();
+          assert.doesNotMatch(await summary(a).innerText(), /2 из 1|200,00 %/);
+        }
+      },
+      async rates() {
+        for (const [who, label, value] of [
+          [1, "Победы · 2 из 3", "66,67 %"],
+          [2, "Победы · 1 из 3", "33,33 %"],
+          [0, "Доля побед", "—"],
+        ]) {
+          const context = await browser.newContext(settings);
+
+          try {
+            const [name, cookie] = f.sessionCookie(who).split("=");
+
+            await context.addCookies([{ name, value: cookie, url: baseURL, httpOnly: true }]);
+            const page = await context.newPage();
+
+            await page.goto(link(f.accounts[who].orgId));
+            const card = summary(page);
+
+            await card.getByText(label, { exact: true }).waitFor();
+            await card.getByText(value, { exact: true }).waitFor();
+            assert.doesNotMatch(await card.innerText(), /Данные за период неполны/);
+          } finally {
+            await context.close();
+          }
+        }
+      },
+    });
     await revoke();
     await a.evaluate(() => window.dispatchEvent(new Event("focus")));
     await a.getByText("Недостаточно прав", { exact: true }).waitFor();

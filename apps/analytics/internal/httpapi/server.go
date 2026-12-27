@@ -109,6 +109,7 @@ func reject(w http.ResponseWriter, status int, reason string) {
 
 func New(reader clickhouse.Reader, generation string, key []byte, control *recovery.Client) http.Handler {
 	mux := http.NewServeMux()
+	monitor := reader.Monitor()
 	reg := prometheus.NewRegistry()
 	latency := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "tradeflow_analytics_report_seconds", Help: "Time spent serving scoped reports."}, []string{"operation"})
 	verified := prometheus.NewGauge(prometheus.GaugeOpts{Name: "tradeflow_analytics_verified_timestamp_seconds", Help: "Last successful verification of this generation; 0 when unavailable."})
@@ -166,20 +167,31 @@ func New(reader clickhouse.Reader, generation string, key []byte, control *recov
 			done()
 			if status.LastVerified != nil {
 				verified.Set(float64(status.LastVerified.Unix()))
+			} else {
+				verified.Set(0)
+			}
+			check := monitor.Before(ctx)
+			if check.Conflicts > 0 {
+				status.Add("PROJECTION_MISMATCH")
+			}
+			if check.Gaps > 0 {
+				status.Add("INCOMPLETE_HISTORY")
+			}
+			if check.MissingDeadline > 0 {
+				status.Add("MISSING_DEADLINE")
 			}
 			var data any
 			var err error
 			switch op {
 			case "summary":
-				data, err = reader.Summary(ctx, org, q.period)
+				data, err = reader.Summary(ctx, org, q.period, check.Known && status.ParticipationKnown())
 			case "turnover":
 				data, err = reader.Turnover(ctx, org, q.period, q.side, q.bucket, q.group)
 			case "activity":
 				var a analytics.Activity
 				a, err = reader.Activity(ctx, org, q.period)
 				if a.Seller.Missing > 0 {
-					status.Freshness = "incomplete"
-					status.Gaps = append(status.Gaps, "MISSING_DEADLINE")
+					status.Add("MISSING_DEADLINE")
 				}
 				data = a
 			case "history":
@@ -188,6 +200,15 @@ func New(reader clickhouse.Reader, generation string, key []byte, control *recov
 			if errors.Is(err, clickhouse.ErrNotParticipant) {
 				reject(w, 404, "NOT_FOUND")
 				return
+			}
+			// A later snapshot may invalidate an earlier observation. It can
+			// never upgrade the freshness of the already computed report.
+			if err == nil && !monitor.Unchanged(ctx, check) {
+				status.Add("TELEMETRY_UNAVAILABLE")
+				if summary, ok := data.(analytics.Summary); ok {
+					summary.Percent = nil
+					data = summary
+				}
 			}
 			if err != nil || ctx.Err() != nil {
 				slog.Warn("report unavailable", "operation", op, "errorType", fmt.Sprintf("%T", err), "cancelled", ctx.Err() != nil)

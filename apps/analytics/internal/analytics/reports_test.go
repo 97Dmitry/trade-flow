@@ -14,4 +14,7 @@ func TestPercent(t *testing.T) {
 	if Percent(0, 0) != nil {
 		t.Error("undefined ratio")
 	}
+	if Percent(2, 1) != nil {
+		t.Error("a missing participant must not produce 200%")
+	}
 }

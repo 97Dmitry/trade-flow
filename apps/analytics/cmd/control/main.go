@@ -50,6 +50,11 @@ func run(ctx context.Context, args []string) (any, error) {
 		defer admin.Close()
 		return gen, migrations.Apply(ctx, admin, db, "analytics_"+gen, os.Getenv("CH_READER_PASSWORD"), os.Getenv("CH_WRITER_PASSWORD"))
 	case "inspect", "verify":
+		if command == "verify" {
+			if err := migrations.Compatible(ctx, db); err != nil {
+				return nil, err
+			}
+		}
 		s, err := r.Inspect(ctx)
 		if err != nil {
 			return nil, err
@@ -69,7 +74,11 @@ func run(ctx context.Context, args []string) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return r.Summary(ctx, args[1], p)
+		health, err := r.Health(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return r.Summary(ctx, args[1], p, health.Conflicts+health.Gaps == 0)
 	case "reconcile":
 		if err := migrations.Compatible(ctx, db); err != nil {
 			return nil, err

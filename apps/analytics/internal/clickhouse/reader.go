@@ -26,7 +26,7 @@ func report(ctx context.Context, org string, p analytics.Period) context.Context
 	return Params(ctx, ch.Parameters{"org": org, "start": millis(p.From), "end": millis(p.To)})
 }
 
-func (r Reader) Summary(ctx context.Context, org string, p analytics.Period) (analytics.Summary, error) {
+func (r Reader) Summary(ctx context.Context, org string, p analytics.Period, complete bool) (analytics.Summary, error) {
 	var s analytics.Summary
 	err := r.DB.QueryRow(report(ctx, org, p), summarySQL).Scan(
 		&s.Purchases.Count, &s.Purchases.Sum,
@@ -41,7 +41,9 @@ func (r Reader) Summary(ctx context.Context, org string, p analytics.Period) (an
 	}
 
 	s.Won = s.Purchases.Count
-	s.Percent = analytics.Percent(s.Won, s.Participated)
+	if complete {
+		s.Percent = analytics.Percent(s.Won, s.Participated)
+	}
 	return s, nil
 }
 
@@ -76,27 +78,14 @@ type State struct {
 	Lots      []Lot  `json:"lots"`
 }
 
-func (r Reader) Health(ctx context.Context) (uint64, uint64, error) {
-	var conflicts, gaps uint64
-	err := r.DB.QueryRow(ctx, `
-		SELECT
-			(SELECT count() FROM event_conflicts)
-				+ (SELECT count() FROM bid_groups WHERE NOT valid)
-				+ (SELECT count() FROM deal_groups WHERE NOT valid)
-				+ (SELECT count() FROM latest_lot_groups WHERE NOT valid),
-			(SELECT count() FROM gaps)
-	`).Scan(&conflicts, &gaps)
-
-	return conflicts, gaps, err
-}
-
 // Inspect is only used by the offline verification utility. It has no HTTP route.
 func (r Reader) Inspect(ctx context.Context) (State, error) {
 	s := State{Bids: []Bid{}, Deals: []Deal{}, Lots: []Lot{}}
-	var err error
-	if s.Conflicts, s.Gaps, err = r.Health(ctx); err != nil {
+	health, err := r.Health(ctx)
+	if err != nil {
 		return s, err
 	}
+	s.Conflicts, s.Gaps = health.Conflicts, health.Gaps
 	if err = r.DB.QueryRow(ctx, "SELECT count() FROM events").Scan(&s.Rows); err != nil {
 		return s, err
 	}

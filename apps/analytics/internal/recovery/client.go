@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -31,7 +32,34 @@ type Status struct {
 }
 type measurement struct {
 	Status
+	Generation string   `json:"generation"`
 	LagRecords *float64 `json:"lagRecords,string"`
+}
+
+// Missing telemetry never clears an observed defect. Only these public
+// reasons can cross the boundary; incident keys stay in the control plane.
+func (s *Status) Add(reason string) {
+	switch reason {
+	case "INCOMPLETE_HISTORY", "PROJECTION_MISMATCH", "QUARANTINE", "RANGE_LOST", "MISSING_DEADLINE":
+		s.Freshness = "incomplete"
+	default:
+		reason = "TELEMETRY_UNAVAILABLE"
+		if s.Freshness != "incomplete" {
+			s.Freshness = "unknown"
+		}
+	}
+	if !slices.Contains(s.Gaps, reason) {
+		s.Gaps = append(s.Gaps, reason)
+	}
+}
+
+func (s Status) ParticipationKnown() bool {
+	for _, gap := range s.Gaps {
+		if gap != "MISSING_DEADLINE" && gap != "TELEMETRY_UNAVAILABLE" {
+			return false
+		}
+	}
+	return true
 }
 
 func New(generation string) *Client {
@@ -84,11 +112,27 @@ func (c *Client) Lag(ctx context.Context) *float64 {
 }
 func (c *Client) measure(ctx context.Context) measurement {
 	var s measurement
-	if c.Post(ctx, "status", struct{}{}, &s) == nil && s.Measured != nil && time.Since(*s.Measured) < 15*time.Second {
-		switch s.Freshness {
-		case "lagging", "incomplete", "caught_up":
-			return s
-		}
+	unknown := measurement{Status: Status{Freshness: "unknown", Gaps: []string{"TELEMETRY_UNAVAILABLE"}}}
+	if c.Post(ctx, "status", struct{}{}, &s) != nil || s.Measured == nil ||
+		"tf.local.analytics."+s.Generation != c.group || s.Gaps == nil {
+		return unknown
 	}
-	return measurement{Status: Status{Freshness: "unknown", Gaps: []string{"TELEMETRY_UNAVAILABLE"}}}
+	if age := time.Since(*s.Measured); age >= 15*time.Second || age < 0 ||
+		s.LastVerified != nil && s.LastVerified.After(*s.Measured) {
+		return unknown
+	}
+	signal, gaps := s.Freshness, s.Gaps
+	s.Freshness, s.Gaps = "unknown", []string{}
+	for _, reason := range gaps {
+		s.Add(reason)
+	}
+	if s.Freshness == "incomplete" {
+		return s
+	}
+	if len(gaps) > 0 || s.LagRecords == nil || *s.LagRecords < 0 ||
+		(signal != "caught_up" && signal != "lagging") || signal == "caught_up" && *s.LagRecords != 0 {
+		return unknown
+	}
+	s.Freshness = signal
+	return s
 }
