@@ -1,7 +1,6 @@
 import { Controller, Get } from "@nestjs/common";
 import { HealthService } from "./health.service";
-import type { LiveRDO } from "./rdo/live.rdo";
-import type { ReadyRDO } from "./rdo/ready.rdo";
+import type { LiveRDO, ReadyRDO } from "./rdo";
 
 @Controller("health")
 export class HealthController {

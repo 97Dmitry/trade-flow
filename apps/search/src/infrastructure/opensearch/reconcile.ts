@@ -1,5 +1,5 @@
-import { documentOf, type SearchDocument } from "../../application/index-documents";
-import { physical } from "../../domain/generation";
+import { documentOf, type SearchDocument } from "../../application";
+import { physical } from "../../domain";
 import type { SearchNode } from "./client";
 
 // Source integers for amounts are bounded by the 15 digit minor-unit contract.

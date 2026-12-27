@@ -1,9 +1,8 @@
 import { OrganizationError } from "@tradeflow/organization";
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from "@nestjs/common";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { failure, RetryableTransactionError } from "@tradeflow/platform";
+import { failure, RetryableTransactionError, ReceiptError, QueryError } from "@tradeflow/platform";
 import { AuctionNotFound, AuctionRejection } from "@tradeflow/auction";
-import { ReceiptError, QueryError } from "@tradeflow/platform";
 
 interface ErrorResponse {
   code: string;

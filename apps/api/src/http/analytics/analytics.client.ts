@@ -8,7 +8,7 @@ import { SignJWT } from "jose";
 import { Ajv } from "ajv";
 import addFormats from "ajv-formats";
 import type { Schema } from "@tradeflow/contracts";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { schemas } from "./contract.generated";
 
 const unavailable = () =>

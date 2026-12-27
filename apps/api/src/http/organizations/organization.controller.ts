@@ -15,18 +15,17 @@ import {
   Req,
   Headers,
 } from "@nestjs/common";
-import { CurrentOrganization } from "../access/current-organization.decorator";
-import type { AuthRequest } from "../access/auth-request";
-import { CreateOrganizationDTO } from "./dto/create-organization.dto";
-import { UpdateMembershipDTO } from "./dto/update-membership.dto";
-import { PageDTO } from "../common/page.dto";
-import type { UpdateRoleRDO } from "./rdo/update-role.rdo";
-import type { RevokeRDO } from "./rdo/revoke.rdo";
-import type { CreateOrganizationRDO } from "./rdo/create-organization.rdo";
-import type { ListMembersRDO } from "./rdo/list-members.rdo";
-import { membershipView } from "./rdo/membership.rdo";
-import type { MyOrganizationsRDO } from "./rdo/my-organizations.rdo";
-import { receipt } from "../common/command-receipt";
+import { CurrentOrganization, type AuthRequest } from "../access";
+import { CreateOrganizationDTO, UpdateMembershipDTO } from "./dto";
+import { PageDTO, receipt } from "../common";
+import {
+  type UpdateRoleRDO,
+  type RevokeRDO,
+  type CreateOrganizationRDO,
+  type ListMembersRDO,
+  membershipView,
+  type MyOrganizationsRDO,
+} from "./rdo";
 import type { FastifyReply } from "fastify";
 import { OrganizationCommands, OrganizationQueries } from "@tradeflow/organization";
 

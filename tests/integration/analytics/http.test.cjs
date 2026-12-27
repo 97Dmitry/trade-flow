@@ -207,7 +207,7 @@ async function outage(f, ch) {
 }
 
 async function revoke(f) {
-  const { AnalyticsClient } = api("./dist/http/analytics/analytics.client.js");
+  const { AnalyticsClient } = api("./dist/http");
   const client = f.app.get(AnalyticsClient);
   const original = client.read.bind(client);
   let hits = 0;

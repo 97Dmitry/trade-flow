@@ -1,10 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const { modelKeys } = require("../dist/domain/normalize-model.js");
-const { documentOf, bulkBody } = require("../dist/application/index-documents.js");
-const { BulkWriter } = require("../dist/infrastructure/opensearch/bulk-writer.js");
-const { SearchNode, SearchFailure } = require("../dist/infrastructure/opensearch/client.js");
+const { modelKeys } = require("../dist/domain");
+const { documentOf, bulkBody, Freshness } = require("../dist/application");
+const { BulkWriter, SearchNode } = require("../dist/infrastructure/opensearch/writer");
+const { SearchFailure } = require("../dist/infrastructure/opensearch/client");
 const { validQuery, validResult } = require("@tradeflow/contracts/search");
 
 test("SE-01: русские слова, буквенные варианты и граница цифрового кода", () => {
@@ -41,7 +41,6 @@ test("SE-05: внутренний контракт отклоняет DSL, им�
     assert(!validResult({ ...result, items }));
 });
 test("SE-02: свежесть требует проверенного поколения, известной границы и ограниченного возраста", async () => {
-  const { Freshness } = require("../dist/application/freshness.js");
   const stamp = Date.now();
   const good = {
     generation: "g0001",

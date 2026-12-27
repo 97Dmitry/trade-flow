@@ -15,12 +15,10 @@ const { bootstrapTopics, capture, bootstrapData, waitForFence, verifySearch, pro
   cli("@tradeflow/platform/cli");
 const { projectionControl, ProjectionClient, kafkaAdmin, partitionVector, groupLag } =
   api("@tradeflow/platform");
-const { SearchNode } = search("./dist/infrastructure/opensearch/client.js");
-const { bootstrap, switchAlias } = search("./dist/infrastructure/opensearch/aliases.js");
-const { reconcile } = search("./dist/infrastructure/opensearch/reconcile.js");
-const { physical } = search("./dist/domain/generation.js");
-const { documentOf } = search("./dist/application/index-documents.js");
-const { BulkWriter } = search("./dist/infrastructure/opensearch/bulk-writer.js");
+const { SearchNode, BulkWriter } = search("./dist/infrastructure/opensearch/writer");
+const { bootstrap, switchAlias, reconcile } = search("./dist/infrastructure/opensearch/cli");
+const { physical } = search("./dist/domain");
+const { documentOf } = search("./dist/application");
 const { seed } = require("./corpus.cjs");
 
 const password = () => randomUUID() + randomUUID();

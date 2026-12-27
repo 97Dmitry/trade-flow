@@ -5,7 +5,7 @@ const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
 const { search } = require("../../support/apps.cjs");
 
-const { currentAlias } = search("./dist/infrastructure/opensearch/aliases.js");
+const { currentAlias } = search("./dist/infrastructure/opensearch/cli");
 
 const ids = (page) => page.items.map((i) => i.id);
 const page = (f, query, status = 200, account = 1) =>

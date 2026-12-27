@@ -1,5 +1,5 @@
 import type { SearchQuery } from "@tradeflow/contracts/search";
-import { analyzeCodes } from "../../domain/normalize-model";
+import { analyzeCodes } from "../../domain";
 
 export function queryBody({
   q,

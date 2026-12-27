@@ -1,9 +1,7 @@
 // Загружается только в одноразовом дочернем процессе интеграционного теста.
 if (process.env.NODE_ENV !== "test" || !process.send) throw Error("Test process required");
 
-const {
-  BulkWriter,
-} = require("../../../apps/search/dist/infrastructure/opensearch/bulk-writer.js");
+const { BulkWriter } = require("../../../apps/search/dist/infrastructure/opensearch/writer");
 
 const write = BulkWriter.prototype.write;
 

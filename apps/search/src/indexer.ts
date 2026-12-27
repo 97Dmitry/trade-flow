@@ -5,9 +5,8 @@ import {
   ProjectionReader,
   workerMetrics,
 } from "@tradeflow/platform";
-import { documentOf } from "./application/index-documents";
-import { SearchNode } from "./infrastructure/opensearch/client";
-import { BulkWriter } from "./infrastructure/opensearch/bulk-writer";
+import { documentOf } from "./application";
+import { SearchNode, BulkWriter } from "./infrastructure/opensearch/writer";
 
 async function run() {
   const {

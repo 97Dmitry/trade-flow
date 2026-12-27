@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { metrics, ProjectionConflict } from "@tradeflow/platform";
-import { bulkBody, type SearchDocument } from "../../application/index-documents";
-import { physical } from "../../domain/generation";
+import { bulkBody, type SearchDocument } from "../../application";
+import { physical } from "../../domain";
 import { SearchFailure, type SearchNode } from "./client";
 
 type Result = { items: { index: { status: number; _id?: string } }[] };

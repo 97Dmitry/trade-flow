@@ -9,7 +9,7 @@ import { ResolveSession } from "@tradeflow/identity";
 import { OrganizationQueries } from "@tradeflow/organization";
 import { metrics } from "@tradeflow/platform";
 import type { SearchQuery } from "@tradeflow/contracts/search";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { sessionToken } from "../auth/cookie";
 import { candidates, restart, Unavailable } from "./search-client";
 import { catalogCursor } from "./catalog-cursor";

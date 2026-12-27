@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { restart } from "./search-client";
 
 type Cursor = {

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { alias, physical } from "../../domain/generation";
+import { alias, physical } from "../../domain";
 import { SearchNode, SearchFailure } from "./client";
 
 const spec = (name: string) =>

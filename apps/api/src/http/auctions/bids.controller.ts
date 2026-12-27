@@ -12,10 +12,9 @@ import {
 } from "@nestjs/common";
 import { AuctionQueries, PlaceBidHandler } from "@tradeflow/auction";
 import type { FastifyReply } from "fastify";
-import { receipt } from "../common/command-receipt";
-import type { AuthRequest } from "../access/auth-request";
-import { PlaceBidDTO } from "./dto/place-bid.dto";
-import { GetBidsQueryDTO } from "./dto/get-bids-query.dto";
+import { receipt } from "../common";
+import type { AuthRequest } from "../access";
+import { PlaceBidDTO, GetBidsQueryDTO } from "./dto";
 
 @Controller("auctions")
 export class BidsController {

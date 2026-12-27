@@ -1,12 +1,9 @@
 import { Controller, Get, Req, Query, Header, NotFoundException } from "@nestjs/common";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { WalletQueries } from "@tradeflow/ledger";
-import { csv } from "../common/csv";
-import { PageDTO } from "../common/page.dto";
-import { EntriesDTO } from "./dto/entries.dto";
-import type { GetWalletRDO } from "./rdo/get-wallet.rdo";
-import type { GetHoldsRDO } from "./rdo/get-holds.rdo";
-import type { GetEntriesRDO } from "./rdo/get-entries.rdo";
+import { csv, PageDTO } from "../common";
+import { EntriesDTO } from "./dto";
+import type { GetWalletRDO, GetHoldsRDO, GetEntriesRDO } from "./rdo";
 
 @Controller("wallet")
 export class WalletController {

@@ -1,9 +1,9 @@
 import { Controller, Get, Req, Query, Param, NotFoundException } from "@nestjs/common";
 import { GetDeal } from "@tradeflow/auction";
 import { WorkspaceQueries } from "@tradeflow/reporting";
-import type { AuthRequest } from "../access/auth-request";
-import { LotsDTO, ParticipationsDTO } from "./dto/lots.dto";
-import type { WorkspaceResultRDO, DealRDO } from "./rdo/workspace-lots.rdo";
+import type { AuthRequest } from "../access";
+import { LotsDTO, ParticipationsDTO } from "./dto";
+import type { WorkspaceResultRDO, DealRDO } from "./rdo";
 
 @Controller()
 export class WorkspaceController {

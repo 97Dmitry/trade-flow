@@ -12,7 +12,7 @@ import {
 import { IsIn, IsISO8601, IsOptional, Matches } from "class-validator";
 import { ResolveSession } from "@tradeflow/identity";
 import { OrganizationQueries } from "@tradeflow/organization";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { sessionToken } from "../auth/cookie";
 import { AnalyticsClient } from "./analytics.client";
 

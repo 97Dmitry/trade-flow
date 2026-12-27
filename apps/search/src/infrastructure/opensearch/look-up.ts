@@ -1,6 +1,6 @@
-import type { Lookup } from "../../application/find-auctions";
+import type { Lookup } from "../../application";
 import { metrics } from "@tradeflow/platform";
-import { alias, physical } from "../../domain/generation";
+import { alias, physical } from "../../domain";
 import { queryBody } from "./query-builder";
 import { SearchFailure, type SearchNode } from "./client";
 

@@ -1,9 +1,7 @@
-import { bootstrap, switchAlias, currentAlias } from "./infrastructure/opensearch/aliases";
-import { reconcile } from "./infrastructure/opensearch/reconcile";
-import { SearchNode } from "./infrastructure/opensearch/client";
-import { BulkWriter } from "./infrastructure/opensearch/bulk-writer";
-import { documentOf } from "./application/index-documents";
-import { physical } from "./domain/generation";
+import { bootstrap, switchAlias, currentAlias, reconcile } from "./infrastructure/opensearch/cli";
+import { SearchNode, BulkWriter } from "./infrastructure/opensearch/writer";
+import { documentOf } from "./application";
+import { physical } from "./domain";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
