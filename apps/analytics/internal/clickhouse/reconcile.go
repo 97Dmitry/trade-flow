@@ -3,9 +3,7 @@ package clickhouse
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
-	"strings"
 	"time"
 
 	"tradeflow.local/analytics/internal/analytics"
@@ -30,21 +28,21 @@ func compare[T comparable](bad []string, kind string, expected, actual []T, key 
 	index := make(map[string]T, len(actual))
 	for _, v := range actual {
 		id := key(v)
-		if _, ok := index[id]; ok && len(bad) < 8 {
+		if _, ok := index[id]; ok {
 			bad = append(bad, kind+":"+id)
 		}
 		index[id] = v
 	}
 	for _, v := range expected {
 		id := key(v)
-		if value, ok := index[id]; (!ok || value != v) && len(bad) < 8 {
+		if value, ok := index[id]; !ok || value != v {
 			bad = append(bad, kind+":"+id)
 		}
 		delete(index, id)
 	}
 	for _, v := range actual {
 		id := key(v)
-		if _, ok := index[id]; ok && len(bad) < 8 {
+		if _, ok := index[id]; ok {
 			bad = append(bad, kind+":"+id)
 		}
 	}
@@ -89,9 +87,6 @@ func (r Reader) Reconcile(ctx context.Context, expected Reference) (*Reconciliat
 	bad = compare(bad, "control", expected.Controls, controls, func(v Control) string { return v.ID })
 	period := analytics.Period{From: time.Unix(0, 0), To: time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)}
 	for _, org := range expected.Reports {
-		if len(bad) >= 8 {
-			break
-		}
 		var got analytics.Summary
 		if expected.Live {
 			got, err = snapshotSummary(s, org.ID)
@@ -106,7 +101,7 @@ func (r Reader) Reconcile(ctx context.Context, expected Reference) (*Reconciliat
 		}
 	}
 	if len(bad) > 0 || s.Gaps+s.Conflicts > 0 {
-		return nil, fmt.Errorf("MISMATCH conflicts=%d gaps=%d %s", s.Conflicts, s.Gaps, strings.Join(bad, ","))
+		return nil, newMismatch(s.Conflicts, s.Gaps, bad)
 	}
 	after, err := r.revision(ctx)
 	if err != nil || after[1]|after[2]|after[3] != 0 || !expected.Live && before != after {

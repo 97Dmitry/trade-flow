@@ -1,5 +1,6 @@
 require("../../support/database.cjs");
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { mkdtemp, rm } = require("node:fs/promises");
 const { join } = require("node:path");
@@ -31,12 +32,73 @@ async function auctionEvents(f) {
   return rows.map((r) => r.payload);
 }
 
+async function operatorMismatch(ch, db, auth, active, generation, expected) {
+  const { analytics } = await import("../../../scripts/analytics.mjs");
+  const onlySlice = generation === "g0002";
+  const stack = {
+    analytics: { known: ["g0001", "g0002"], active: "g0001" },
+    compose(args) {
+      const at = args.indexOf("analytics-verify");
+
+      assert(at > 0);
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--require",
+          join(__dirname, "control-transport.cjs"),
+          "apps/cli/dist/main.js",
+          ...args.slice(at + 1),
+        ],
+        {
+          env: {
+            TF_RUN: process.env.TF_RUN,
+            TF_SLICE: onlySlice ? "1" : "0",
+            OPERATOR_DATABASE_URL: db,
+            KAFKA_USERNAME: "analytics",
+            KAFKA_BROKERS: auth.bootstrapBrokers.join(","),
+            KAFKA_PASSWORD: auth.password,
+            ...ch.credentials(generation, "reader"),
+          },
+          encoding: "utf8",
+          timeout: 30000,
+        },
+      );
+
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      const [line, code, end] = result.stderr.split("\n");
+
+      assert.equal(code, "Command failed: ANALYTICS_MISMATCH");
+      assert.equal(end, "");
+      const mismatch = JSON.parse(line);
+
+      assert.equal(mismatch.code, "ANALYTICS_MISMATCH");
+      assert.equal(mismatch.truncated, false);
+      assert.deepEqual(mismatch.details, [...new Set(mismatch.details)].sort());
+      for (const pattern of expected) assert(mismatch.details.some((key) => pattern.test(key)));
+
+      if (onlySlice) {
+        assert.equal(mismatch.details.length, 1);
+        assert.equal(mismatch.gaps + mismatch.conflicts, 0);
+      }
+
+      throw Error("CHECK_REFUSED");
+    },
+  };
+
+  assert.throws(() => analytics(stack, onlySlice ? "switch" : "verify", "g0002"), /CHECK_REFUSED/);
+  assert.equal(stack.analytics.active, "g0001");
+  assert.deepEqual(await active(), ["g0001"]);
+}
+
 async function dimensions(ch, f, db, auth, active) {
   const events = await auctionEvents(f);
   const original = events.find((e) => e.eventType === "DealSettled");
 
   assert.equal(original.data.settledAt, "2025-01-31T23:59:59.999Z");
   const first = events.find((e) => e.eventType === "BidAccepted");
+
+  await operatorMismatch(ch, db, auth, active, "g0002", [/^control:turnover:/]);
   const mutations = [
     ({ deal }) => {
       deal.occurredAt = deal.data.settledAt = "2025-02-01T00:00:00.000Z";
@@ -64,7 +126,10 @@ async function dimensions(ch, f, db, auth, active) {
     mutate({
       copy,
       deal: copy.find((e) => e.eventType === "DealSettled"),
-      bid: copy.find((e) => e.eventType === "BidAccepted"),
+      bid:
+        i === 1
+          ? copy.find((e) => e.data.bidId === original.data.winningBidId)
+          : copy.find((e) => e.eventType === "BidAccepted"),
     });
     ch.control(isolated, "migrate");
     ch.control(isolated, "import", [], { events: copy });
@@ -88,11 +153,25 @@ async function dimensions(ch, f, db, auth, active) {
         async (expected) => ch.control(isolated, "reconcile", [], expected),
         true,
       ),
-      i === 0 ? /deal:/ : i === 3 ? /conflicts=[1-9]/ : /bid:/,
+      i === 0 ? /deal:/ : i === 3 ? /"conflicts":[1-9]/ : /bid:/,
     );
     assert.deepEqual(await active(), ["g0001"]);
+    if (i < 3)
+      await operatorMismatch(
+        ch,
+        db,
+        auth,
+        active,
+        isolated,
+        [
+          [/^deal:/, /^control:turnover:2025-01-31:/, /^control:turnover:2025-02:/],
+          [/^bid:/, /^control:turnover:2025-01:tools$/],
+          [/^bid:/, /^control:activity:2025-01-31:/],
+        ][i],
+      );
   }
 
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#operatorMismatch");
   console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#dimensions");
   await closingAtBoundary(ch, db, auth, active, events);
   await bidirectional(ch, f, db, auth, active, events);
@@ -209,7 +288,7 @@ async function closingAtBoundary(ch, db, auth, active, events) {
         true,
         true,
       ),
-      /gaps=[1-9]/,
+      /"gaps":[1-9]/,
       key,
     );
     assert.deepEqual(await active(), ["g0001"]);

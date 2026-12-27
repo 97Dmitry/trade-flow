@@ -119,7 +119,21 @@ func main() {
 	defer cancel()
 	v, err := run(ctx, os.Args[1:])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "control:", err)
+		if len(os.Args) >= 2 && os.Args[1] == "reconcile" {
+			var mismatch *store.Mismatch
+			switch {
+			case errors.As(err, &mismatch):
+				_ = json.NewEncoder(os.Stderr).Encode(mismatch)
+			case errors.Is(err, context.DeadlineExceeded):
+				fmt.Fprintln(os.Stderr, `{"code":"ANALYTICS_TIMEOUT"}`)
+			case err.Error() == "ANALYTICS_PROTOCOL":
+				fmt.Fprintln(os.Stderr, `{"code":"ANALYTICS_PROTOCOL"}`)
+			default:
+				fmt.Fprintln(os.Stderr, `{"code":"ANALYTICS_UNAVAILABLE"}`)
+			}
+		} else {
+			fmt.Fprintln(os.Stderr, "control:", err)
+		}
 		os.Exit(1)
 	}
 	if json.NewEncoder(os.Stdout).Encode(v) != nil {

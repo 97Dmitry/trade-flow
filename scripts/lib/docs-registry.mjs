@@ -396,6 +396,8 @@ export const registry = [
     "verifyAnalytics",
     ["tests/integration/analytics/recovery.test.cjs", "recover", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "dimensions", "pnpm test:analytics"],
+    ["tests/integration/analytics/recovery.test.cjs", "operatorMismatch", "pnpm test:analytics"],
+    architecture("platform", "AN-06: CLI проверяет диагностику Go и скрывает повреждённый ответ"),
     ["tests/integration/analytics/recovery.test.cjs", "bidirectional", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "closingAtBoundary", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "liveAnalytics", "pnpm test:analytics"],

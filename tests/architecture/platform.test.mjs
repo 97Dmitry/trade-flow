@@ -12,6 +12,51 @@ import { prepareConfig } from "../../scripts/lib/search-node.mjs";
 import { searchGeneration, searchServices } from "../../scripts/lib/search-services.mjs";
 import { search } from "../../scripts/search.mjs";
 import { analytics } from "../../scripts/analytics.mjs";
+
+test("AN-06: CLI проверяет диагностику Go и скрывает повреждённый ответ", async () => {
+  const { reconciliation } = await import("../../apps/cli/dist/commands/reconciliation.js");
+  const fixture = readFileSync(
+    "apps/analytics/internal/clickhouse/testdata/mismatch.json",
+    "utf8",
+  ).trim();
+  const record = JSON.parse(fixture);
+  const sample = JSON.stringify(record);
+  const output = [];
+  const call = (stderr, rest = {}) =>
+    reconciliation({ status: 1, stdout: "", stderr, ...rest }, (line) => output.push(line));
+
+  assert.throws(() => call(sample + "\n"), /ANALYTICS_MISMATCH/);
+  assert.deepEqual(output, [sample]);
+  const secret = "TF_SENSITIVE_CONTROL_EXAMPLE";
+  for (const details of [
+    [...record.details, ...record.details],
+    ["bid:00000000-0000-0000-0000-000000000000"],
+    ["control:activity:2023-02-29:92bc13fa-04ea-4b66-b75b-c193effb2f5b"],
+    ["control:turnover:2025-13:tools"],
+    ["control:turnover:2025-02-30:tools"],
+    ["control:turnover:2025-01:" + "x".repeat(65)],
+    ["control:turnover:2025-01:tools\n" + secret],
+    ["control:arbitrary:" + secret],
+    [...record.details].reverse(),
+  ])
+    assert.throws(() => call(JSON.stringify({ ...record, details })), /ANALYTICS_PROTOCOL/);
+
+  for (const stderr of [
+    secret,
+    sample + "\n" + secret,
+    sample.slice(0, -1),
+    "x".repeat(2049),
+    JSON.stringify({ ...record, payload: secret }),
+    JSON.stringify({ ...record, gaps: -1 }),
+    JSON.stringify({ ...record, conflicts: 1.5 }),
+    JSON.stringify({ ...record, truncated: true }),
+  ])
+    assert.throws(() => call(stderr), /ANALYTICS_PROTOCOL/);
+  assert.throws(() => call(secret, { status: null, signal: "SIGKILL" }), /ANALYTICS_UNAVAILABLE/);
+  assert.throws(() => call(secret, { error: { code: "ETIMEDOUT" } }), /ANALYTICS_TIMEOUT/);
+  assert.throws(() => call("", { status: 0, stdout: secret }), /ANALYTICS_PROTOCOL/);
+  assert.deepEqual(output, [sample]);
+});
 import { replacementArgs } from "../../scripts/lib/replace.mjs";
 import { definition } from "../../scripts/lib/stack.mjs";
 

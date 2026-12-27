@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { brokerAccess } from "@tradeflow/platform";
+import { reconciliation } from "./reconciliation.js";
 import {
   bootstrapTopics,
   bootstrapData,
@@ -147,18 +148,7 @@ export async function runEvents(command: string, args: string[]) {
           },
         });
 
-        if (r.error || r.status !== 0) {
-          const msg = r.stderr?.trim() ?? "";
-          if (
-            /^control: MISMATCH conflicts=\d+ gaps=\d+(?: (?:bid|lot|deal|report):[0-9a-f-]{36}(?:,(?:bid|lot|deal|report):[0-9a-f-]{36}){0,7})?$/.test(
-              msg,
-            )
-          )
-            console.error(msg);
-          throw Error("ANALYTICS_MISMATCH");
-        }
-
-        return JSON.parse(r.stdout);
+        return reconciliation(r);
       },
       values.activate,
       values.live,
