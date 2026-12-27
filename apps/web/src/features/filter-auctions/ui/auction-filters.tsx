@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useSession } from "@/entities/session";
 import type { Schema } from "@/shared/api";
 import { Button, Input } from "@/shared/ui";
@@ -8,6 +9,10 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
   const { org, href } = useSession();
   const p = new URLSearchParams(query);
   const field = (key: string) => p.get(key)?.trim() ?? "";
+  const [text, setText] = useState(field("q"));
+  const [sort, setSort] = useState(
+    field("sort") === "relevance" && !text ? "ending_soon" : field("sort") || "ending_soon",
+  );
 
   return (
     <form key={query} action="/market" method="get" className="panel stack">
@@ -17,7 +22,14 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
           Поиск
           <Input
             type="search"
-            defaultValue={field("q")}
+            value={text}
+            maxLength={160}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+
+              setText(value);
+              if (!value.trim() && sort === "relevance") setSort("ending_soon");
+            }}
             name="q"
             placeholder="Название или описание"
           />
@@ -35,7 +47,7 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
         </label>
         <label>
           Город
-          <Input defaultValue={field("city")} name="city" placeholder="Любой" />
+          <Input maxLength={80} defaultValue={field("city")} name="city" placeholder="Любой" />
         </label>
         <label>
           Статус
@@ -56,8 +68,11 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
         </label>
         <label>
           Сортировка
-          <select name="sort" defaultValue={field("sort")}>
+          <select name="sort" value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
             <option value="ending_soon">Скоро закончатся</option>
+            <option value="relevance" disabled={!text.trim()}>
+              По релевантности
+            </option>
             <option value="newest">Сначала новые</option>
             <option value="price_asc">Сначала дешевле</option>
             <option value="price_desc">Сначала дороже</option>

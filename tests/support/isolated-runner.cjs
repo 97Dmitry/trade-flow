@@ -133,6 +133,8 @@ async function main() {
       "--events",
       "--notifications",
       "--search",
+      "--search-baseline",
+      "--search-evaluate",
       "--analytics",
       "--analytics-http",
       "--analytics-recovery",
@@ -141,7 +143,7 @@ async function main() {
   );
 
   if (extension) {
-    if (extension === "--analytics-http" && process.env.CHROMIUM_PATH)
+    if (["--analytics-http", "--search"].includes(extension) && process.env.CHROMIUM_PATH)
       env.CHROMIUM_PATH = process.env.CHROMIUM_PATH;
     for (const name of ["RELAY", "OPERATOR", "ANALYTICS", "SEARCH", "NOTIFICATIONS"])
       env[`${name}_DB_PASSWORD`] = randomBytes(24).toString("hex");
@@ -169,6 +171,8 @@ async function main() {
   if (extension === "--analytics-http") return node("tests/integration/analytics/http.test.cjs");
   if (extension === "--analytics-recovery")
     return node("tests/integration/analytics/recovery.test.cjs");
+  if (extension?.startsWith("--search"))
+    return node(`tests/integration/search/${extension.slice(9) || "search"}.test.cjs`);
   if (extension) return node(`tests/integration/events/${extension.slice(2)}.test.cjs`);
 
   if (process.env.TF_RACE_SEED) {

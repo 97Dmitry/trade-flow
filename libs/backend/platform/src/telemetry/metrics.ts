@@ -8,6 +8,20 @@ const buckets = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 1, 2, 5, 
 // Метки определяются кодом. Идентификаторы команд и ресурсов остаются в логах.
 export const metrics = {
   registry,
+  search: new Histogram({
+    registers,
+    name: "tf_search_seconds",
+    help: "Catalog request time",
+    buckets,
+    labelNames: ["source"],
+  }),
+  pit: new Gauge({ registers, name: "tf_search_pit_active", help: "Live catalog snapshots" }),
+  searchOutcome: new Counter({
+    registers,
+    name: "tf_search_outcomes_total",
+    help: "Search fallback, shadow comparison and indexing outcomes",
+    labelNames: ["outcome"],
+  }),
   http: new Histogram({
     registers,
     name: "tf_http_seconds",

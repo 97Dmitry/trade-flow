@@ -21,6 +21,7 @@ import { CreateAuctionDTO } from "./dto/create-auction.dto";
 import { CancelAuctionDTO } from "./dto/cancel-auction.dto";
 import { EditAuctionDTO } from "./dto/edit-auction.dto";
 import { ListAuctionsQueryDTO } from "./dto/list-auctions-query.dto";
+import { CatalogEngine } from "../search/catalog-engine";
 
 @Controller("categories")
 export class CategoryController {
@@ -36,6 +37,7 @@ export class AuctionController {
   constructor(
     private readonly commands: AuctionCommands,
     private readonly queries: AuctionQueries,
+    private readonly catalog: CatalogEngine,
   ) {}
 
   @Post()
@@ -117,8 +119,8 @@ export class AuctionController {
   }
 
   @Get()
-  list(@Query() query: ListAuctionsQueryDTO) {
-    return this.queries.listAuctions(query);
+  list(@Query() query: ListAuctionsQueryDTO, @Req() req: AuthRequest) {
+    return this.catalog.list(query, req);
   }
 
   @Get(":id")

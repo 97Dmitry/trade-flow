@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 export function cursorFor(
   filters: object,
   raw?: string,
-  kind: "price" | "time" | "ordinal" = "time",
+  kind: "price" | "time" | "ordinal" | "rank" = "time",
 ) {
   const scope = createHash("sha256").update(JSON.stringify(filters)).digest("base64url");
   const encode = (value: string | Date | number, id: string) =>
@@ -23,7 +23,9 @@ export function cursorFor(
         ? new Date(value).toISOString() !== value
         : kind === "price"
           ? !/^\d{1,15}$/.test(value)
-          : !/^[1-9]\d{0,8}$/.test(value)
+          : kind === "rank"
+            ? !/^\d{1,8}(?:\.\d{1,15})?(?:e-\d{1,2})?$/.test(value)
+            : !/^[1-9]\d{0,8}$/.test(value)
     )
       throw Error();
 

@@ -2,9 +2,9 @@
 
 [Сценарии](../specs/README.md) · [Критерии](../specs/acceptance.md) · [Как подтвердить прогон](../specs/evidence.md) · [История](PROGRESS.md)
 
-Версия исходного дерева: `sha256:f07679cef299ca06491395b88e2754c877ae3c3b465a911909d7ad00c0a7348b`.
+Версия исходного дерева: `sha256:4843d63440b1da4f7b8ede948d7dd3d705ef7be57b7bfc695df4f15d424d4d3e`.
 
-Подтверждено по журналу: **0 из 62**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
+Подтверждено по журналу: **0 из 67**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
 
 ## Ядро · 0 из 34
 
@@ -87,6 +87,16 @@
 | <a id="an-06"></a>[AN-06](../specs/acceptance.md#an-06) | [verifyAnalytics](../libs/backend/platform/src/messaging/archive/analytics.ts#L87) | [recovery.test.cjs › recover](../tests/integration/analytics/recovery.test.cjs#L16) · `pnpm test:analytics` | Не подтверждено |
 | <a id="an-07"></a>[AN-07](../specs/acceptance.md#an-07) | [CompanyAnalyticsView](../apps/web/src/views/company-analytics/ui/company-analytics-view.tsx#L13) | [analytics.mjs › browser](../tests/e2e/analytics.mjs#L78) · `pnpm test:analytics` | Не подтверждено |
 | <a id="an-08"></a>[AN-08](../specs/acceptance.md#an-08) | [Reader.Activity](../apps/analytics/internal/clickhouse/charts.go#L65) | [http.test.cjs › partial](../tests/integration/analytics/http.test.cjs#L136) · `pnpm test:analytics`<br>[http.test.cjs › activity](../tests/integration/analytics/http.test.cjs#L110) · `pnpm test:analytics`<br>[http.test.cjs › outage](../tests/integration/analytics/http.test.cjs#L167) · `pnpm test:analytics` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
+
+## v3.2 · 0 из 5
+
+| Правило | Реализация | Именованный тест и команда профиля | Результат и среда |
+| --- | --- | --- | --- |
+| <a id="se-01"></a>[SE-01](../specs/acceptance.md#se-01) | [analyzeCodes](../apps/search/src/domain/normalize-model.ts#L19) | [search.test.cjs › shadow](../tests/integration/search/search.test.cjs#L15) · `pnpm test:search`<br>[search.mjs › catalogBrowser](../tests/e2e/search.mjs#L6) · `pnpm test:search` | Не подтверждено<br>Не подтверждено |
+| <a id="se-02"></a>[SE-02](../specs/acceptance.md#se-02) | [queryBody](../apps/search/src/infrastructure/opensearch/query-builder.ts#L4) | [search.test.cjs › shadow](../tests/integration/search/search.test.cjs#L15) · `pnpm test:search` | Не подтверждено |
+| <a id="se-03"></a>[SE-03](../specs/acceptance.md#se-03) | [documentOf](../apps/search/src/application/index-documents.ts#L13) | [search.test.cjs › replay](../tests/integration/search/search.test.cjs#L141) · `pnpm test:search` | Не подтверждено |
+| <a id="se-04"></a>[SE-04](../specs/acceptance.md#se-04) | [BulkWriter.write](../apps/search/src/infrastructure/opensearch/bulk-writer.ts#L20) | [search.test.cjs › shadow](../tests/integration/search/search.test.cjs#L15) · `pnpm test:search`<br>[SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет](../apps/search/test/search.test.cjs#L108) · `pnpm test:search` | Не подтверждено<br>Не подтверждено |
+| <a id="se-05"></a>[SE-05](../specs/acceptance.md#se-05) | [CatalogEngine.list](../apps/api/src/http/search/catalog-engine.ts#L76) | [search.mjs › catalogBrowser](../tests/e2e/search.mjs#L6) · `pnpm test:search`<br>[search.test.cjs › replay](../tests/integration/search/search.test.cjs#L141) · `pnpm test:search` | Не подтверждено<br>Не подтверждено |
 
 ## Регрессии интерфейса
 

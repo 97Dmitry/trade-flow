@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-async function startWeb(baseURL, api) {
+export async function startWeb(baseURL, api) {
   const port = new URL(baseURL).port;
   const web = spawn(
     "pnpm",
@@ -62,7 +62,7 @@ async function startWeb(baseURL, api) {
   }
 }
 
-async function bytes(context, path, rsc) {
+export async function bytes(context, path, rsc) {
   const response = await context.request.get(path, {
     headers: rsc ? { RSC: "1" } : {},
     timeout: 60000,

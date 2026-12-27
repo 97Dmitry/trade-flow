@@ -121,7 +121,10 @@ export function observer(command) {
   const pending = new Map(
     tests
       .filter((test) => !test.go)
-      .map(({ key, name }) => [key, nodeTest ? [name] : markers(key)]),
+      .map(({ key, name }) => [
+        key,
+        nodeTest || key.startsWith("apps/search/test/") ? [name] : markers(key),
+      ]),
   );
   const observed = new Set();
 
@@ -131,13 +134,15 @@ export function observer(command) {
     },
     accept(line) {
       go.accept(line);
-      const value = nodeTest
-        ? stripVTControlCharacters(line)
-            .trim()
-            .match(/^(?:✔ |ok \d+ - )(.+?)(?: \([\d.]+ms\))?$/)?.[1]
-        : line;
+      const passed =
+        nodeTest || command === "pnpm test:search"
+          ? stripVTControlCharacters(line)
+              .trim()
+              .match(/^(?:✔ |ok \d+ - )(.+?)(?: \([\d.]+ms\))?$/)?.[1]
+          : undefined;
 
       for (const [key, parts] of pending) {
+        const value = nodeTest || key.startsWith("apps/search/test/") ? passed : line;
         const index = parts.findIndex((part) =>
           typeof part === "string" ? part === value : part.test(value),
         );

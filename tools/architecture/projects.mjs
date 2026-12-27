@@ -7,7 +7,7 @@ function ts(id, type, root, nxName = `@tradeflow/${id}`) {
 }
 
 export const projects = [
-  ...["api", "web", "cli", "worker", "notifications-delivery"].map((id) =>
+  ...["api", "web", "cli", "worker", "notifications-delivery", "search"].map((id) =>
     ts(id, "app", `apps/${id}`, id),
   ),
   {

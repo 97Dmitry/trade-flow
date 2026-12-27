@@ -19,7 +19,7 @@ export function MarketCatalog({ query, categories, invalid, page }: Props) {
 
   return (
     <>
-      <AuctionFilters query={query} categories={categories} invalid={invalid} />
+      <AuctionFilters key={query} query={query} categories={categories} invalid={invalid} />
       {!invalid &&
         page &&
         (page.items.length ? (

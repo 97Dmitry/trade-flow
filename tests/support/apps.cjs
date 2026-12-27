@@ -5,5 +5,6 @@ const fromApp = (name) => createRequire(resolve(__dirname, "../../apps", name, "
 
 exports.api = fromApp("api");
 exports.web = fromApp("web");
+exports.search = fromApp("search");
 exports.worker = fromApp("worker");
 exports.cli = fromApp("cli");

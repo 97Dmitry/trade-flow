@@ -9,7 +9,7 @@ export type ListAuctionsQuery = BidHistoryQuery & {
   phase?: "SCHEDULED" | "LIVE" | "SETTLING";
   minPriceMinor?: string;
   maxPriceMinor?: string;
-  sort?: "ending_soon" | "newest" | "price_asc" | "price_desc";
+  sort?: "ending_soon" | "newest" | "price_asc" | "price_desc" | "relevance";
 };
 
 export type AuctionPage<T> = { items: T[]; nextCursor: string | null };
@@ -40,5 +40,13 @@ export abstract class AuctionReader {
     org: AuctionOrg,
     query: BidHistoryQuery,
   ): Promise<AuctionPage<PublicBid> | null>;
-  abstract listAuctions(query: ListAuctionsQuery): Promise<AuctionPage<AuctionCard>>;
+  abstract catalogTime(): Promise<Date>;
+  abstract hydrate(
+    ids: string[],
+    query: ListAuctionsQuery,
+    cutAt: Date,
+    actorId: string,
+    org: AuctionOrg,
+  ): Promise<AuctionCard[]>;
+  abstract listAuctions(query: ListAuctionsQuery, cutAt?: Date): Promise<AuctionPage<AuctionCard>>;
 }

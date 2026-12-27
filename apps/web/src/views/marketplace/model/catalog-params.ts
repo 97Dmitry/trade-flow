@@ -3,6 +3,7 @@ export function catalogParams(query: string, minor: (value: string) => string | 
   const field = (key: string) => p.get(key)?.trim() || undefined;
   const phase = field("phase");
   const sort = field("sort");
+  const q = field("q")?.replace(/\s+/gu, " ");
   const min = minor(field("min") ?? "");
   const max = minor(field("max") ?? "");
   if (
@@ -13,13 +14,19 @@ export function catalogParams(query: string, minor: (value: string) => string | 
     return null;
 
   return {
-    cursor: field("cursor"),
-    q: field("q"),
+    cursor: !q && sort === "relevance" ? undefined : field("cursor"),
+    q,
     city: field("city"),
     category: field("category"),
     minPriceMinor: min ?? undefined,
     maxPriceMinor: max ?? undefined,
     phase: phase === "LIVE" || phase === "SCHEDULED" || phase === "SETTLING" ? phase : undefined,
-    sort: sort === "price_asc" || sort === "price_desc" || sort === "newest" ? sort : "ending_soon",
+    sort:
+      sort === "price_asc" ||
+      sort === "price_desc" ||
+      sort === "newest" ||
+      (sort === "relevance" && q)
+        ? sort
+        : "ending_soon",
   } as const;
 }

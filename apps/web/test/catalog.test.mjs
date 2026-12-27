@@ -3,6 +3,18 @@ import test from "node:test";
 import { minor } from "../src/shared/lib/money.ts";
 import { catalogParams } from "../src/views/marketplace/model/catalog-params.ts";
 
+test("SE-01: прямая ссылка сохраняет релевантность, очистка снимает курсор", () => {
+  const p = catalogParams("q=+серверы+++R+740+&sort=relevance&cursor=abc", minor);
+
+  assert.equal(p.q, "серверы R 740");
+  assert.equal(p.sort, "relevance");
+  assert.equal(p.cursor, "abc");
+  const empty = catalogParams("q=+&sort=relevance&cursor=abc", minor);
+
+  assert.deepEqual(empty, catalogParams("", minor));
+  assert.equal(catalogParams("q=R740", minor).sort, "ending_soon");
+});
+
 test("Каталог: фильтры URL одинаково читаются без браузера, org остаётся вне query API", () => {
   const url = new URLSearchParams({
     org: "company",

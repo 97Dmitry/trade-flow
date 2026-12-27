@@ -306,3 +306,15 @@ AN-01…08. В интеграционном прогоне обе группы �
 TF-RUN | sha256:599186d46d3f076d8700ef26d0c3f1b83a2075fe67233fa22bc35c7aaf120cfa | pnpm test:analytics | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 | ["tests/integration/analytics/analytics.test.cjs#golden","tests/integration/analytics/analytics.test.cjs#restart","tests/integration/analytics/analytics.test.cjs#incident","tests/integration/analytics/analytics.test.cjs#conflicts","tests/integration/analytics/analytics.test.cjs#reorder","tests/integration/analytics/http.test.cjs#reports","tests/integration/analytics/http.test.cjs#revoke","tests/integration/analytics/http.test.cjs#outage","tests/integration/analytics/recovery.test.cjs#recover","tests/e2e/analytics.mjs#browser","tests/integration/analytics/http.test.cjs#partial","tests/integration/analytics/http.test.cjs#activity"]
 TF-RUN | sha256:599186d46d3f076d8700ef26d0c3f1b83a2075fe67233fa22bc35c7aaf120cfa | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-02 AN-05 | ["tradeflow.local/analytics/internal/ingestion#TestPrefix","tradeflow.local/analytics/internal/httpapi#TestContext"]
 ```
+
+<a id="r28"></a>
+
+## R28 · 26.12.2026 · 3.2-A, поисковые документы и теневое сравнение
+
+SE-01…05. [Исходный замер](../specs/search/relevance.md) до изменения каталога: `env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true node tests/support/isolated-runner.cjs --search-baseline`. На 1 000 размеченных лотов проверены словоформы и обозначения моделей. PostgreSQL обслуживает выдачу, `shadow` сравнивает только ID. Совпали 28 проверок фильтров и времени. После изменения цены с 10 000 000 до 10 500 000 копеек проверка кандидата исключила его по старому потолку. В индексе нет черновика. Проверены TLS, отдельные роли, версия до 9223372036854775807, скрытие при порядке 2 → 3 → 4 → 3, повтор после `SIGKILL` между записью и подтверждением Kafka. Частичный ответ 429 воспроизведён тестом транспорта. В Chromium проверены HTML, RSC, прямая ссылка и возврат назад. Следующий шаг — проверить выдачу OpenSearch с PIT, отказ поиска и перестройку.
+
+Префикс: `env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 NX_SKIP_NX_CACHE=true TF_RACE_SEED=457 TMPDIR=/tmp/opencode GOTOOLCHAIN=local GOTELEMETRY=off node scripts/evidence.mjs 'Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium'`.
+
+```text
+TF-RUN | sha256:f68c60b372ff3d4ecdfab043704223cd9f34ad50683f328dc518bf05fc068f7e | pnpm test:search | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет"]
+```

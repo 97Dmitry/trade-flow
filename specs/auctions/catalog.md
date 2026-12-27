@@ -12,4 +12,4 @@
 
 Для [проверки срока](lifecycle.md#deadline) сравнить фильтр фазы с карточкой до и после начала и окончания торгов. Пока лот ожидает расчёта, он доступен с фильтром `SETTLING`.
 
-[Выборка и сортировка](../../libs/backend/auction/src/infrastructure/queries/pg-auction-reader.ts#L121) · [Тест границ фазы](../../tests/integration/auctions/catalog-phase.test.cjs#L4) · [Первый ответ каталога](../organizations/active-organization.md) · [Карта сценариев](../README.md)
+[Выборка и сортировка](../../libs/backend/auction/src/infrastructure/queries/pg-auction-reader.ts#L243) · [Тест границ фазы](../../tests/integration/auctions/catalog-phase.test.cjs#L4) · [Первый ответ каталога](../organizations/active-organization.md) · [Карта сценариев](../README.md)

@@ -25,6 +25,7 @@ async function run() {
     .map((username) => ({
       url: process.env[username.toUpperCase() + "_CONTROL_DB"]!,
       secret: process.env[username.toUpperCase() + "_CONTROL_KEY"] ?? "",
+      statusSecret: username === "search" ? process.env.SEARCH_STATUS_KEY : undefined,
       auth: {
         username,
         password: process.env[username.toUpperCase() + "_KAFKA_PASSWORD"]!,

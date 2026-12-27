@@ -11,6 +11,7 @@ export interface ControlAccess {
   url: string;
   auth: BrokerAccess;
   secret: string;
+  statusSecret?: string;
 }
 type Owner = "analytics" | "search";
 type Payload = {
@@ -168,6 +169,14 @@ class Controls {
   }
 
   async status(group: string) {
+    if (group === "tf.local.search.active") {
+      const active = await this.db.query(
+        "SELECT group_name FROM projection_runs WHERE consumer='search' AND state='active'",
+      );
+      if (active.rows.length !== 1) throw Error("SEARCH_NOT_READY");
+      group = active.rows[0].group_name;
+    }
+
     // Сначала измеряется очередь БД, затем граница Kafka, потом позиция потребителя.
     const {
       rows: [backlog],
@@ -208,7 +217,9 @@ class Controls {
     metrics.projectionAge.set({ consumer: this.access.auth.username }, Math.max(0, backlog.age));
 
     return {
+      generation: group.split(".").at(-1),
       lastVerifiedAt: run.verified,
+      oldestPendingSeconds: Math.max(0, backlog.age),
       measuredAt: new Date().toISOString(),
       freshness:
         run.incomplete || lost
@@ -231,8 +242,12 @@ export async function projectionControl(
   host: string,
   port: number,
 ) {
+  const keys = access.flatMap((a) =>
+    a.statusSecret === undefined ? [a.secret] : [a.secret, a.statusSecret],
+  );
   if (
-    new Set(access.map((a) => a.secret)).size !== access.length ||
+    new Set(keys).size !== keys.length ||
+    keys.some((key) => key.length < 32) ||
     new Set(access.map((a) => a.auth.username)).size !== access.length
   )
     throw Error("Shared projection credential");
@@ -256,9 +271,11 @@ export async function projectionControl(
       let group: string;
 
       try {
+        const statusOnly =
+          owner === "search" && operation === "status" && !!peer.access.statusSecret;
         const { payload } = await jwtVerify(
           req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? "",
-          keyOf(peer.access.secret),
+          keyOf(statusOnly ? peer.access.statusSecret! : peer.access.secret),
           {
             issuer: owner,
             audience,
@@ -269,7 +286,9 @@ export async function projectionControl(
         );
         if (
           !payload.sub ||
-          !new RegExp(`^tf\\.local\\.${owner}\\.g[0-9]{1,16}$`).test(payload.sub) ||
+          (statusOnly
+            ? payload.sub !== "tf.local.search.active"
+            : !new RegExp(`^tf\\.local\\.${owner}\\.g[0-9]{1,16}$`).test(payload.sub)) ||
           payload.operation !== operation
         )
           throw Error("Invalid caller");

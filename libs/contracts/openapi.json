@@ -1199,7 +1199,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 4096
             }
           },
           {
@@ -1218,7 +1219,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 160
             }
           },
           {
@@ -1226,7 +1228,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 64
             }
           },
           {
@@ -1234,7 +1237,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 80
             }
           },
           {
@@ -1259,7 +1263,8 @@
               "pattern": "^(0|[1-9][0-9]*)$",
               "examples": [
                 "10500000"
-              ]
+              ],
+              "maxLength": 15
             }
           },
           {
@@ -1271,7 +1276,8 @@
               "pattern": "^(0|[1-9][0-9]*)$",
               "examples": [
                 "10500000"
-              ]
+              ],
+              "maxLength": 15
             }
           },
           {
@@ -1284,7 +1290,8 @@
                 "price_asc",
                 "price_desc",
                 "newest",
-                "ending_soon"
+                "ending_soon",
+                "relevance"
               ]
             }
           }
@@ -1300,30 +1307,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Listing"
-                      }
-                    },
-                    "nextCursor": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "nextCursor"
-                  ]
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SEARCH_CURSOR_EXPIRED или SEARCH_RESTART_REQUIRED: запросить первую страницу с прежними фильтрами.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -4885,6 +4879,53 @@
           "purchases",
           "winRatePercent",
           "activeHoldsMinor"
+        ]
+      },
+      "Catalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Listing"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "opensearch"
+            ]
+          },
+          "degradation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SEARCH_UNAVAILABLE",
+                  "SEARCH_STALE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       },
       "AnalyticsSummary": {

@@ -398,6 +398,43 @@ export const registry = [
     ["tests/integration/analytics/http.test.cjs", "activity", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "outage", "pnpm test:analytics"],
   ],
+  [
+    "SE-01",
+    "apps/search/src/domain/normalize-model.ts",
+    "analyzeCodes",
+    ["tests/integration/search/search.test.cjs", "shadow", "pnpm test:search"],
+    ["tests/e2e/search.mjs", "catalogBrowser", "pnpm test:search"],
+  ],
+  [
+    "SE-02",
+    "apps/search/src/infrastructure/opensearch/query-builder.ts",
+    "queryBody",
+    ["tests/integration/search/search.test.cjs", "shadow", "pnpm test:search"],
+  ],
+  [
+    "SE-03",
+    "apps/search/src/application/index-documents.ts",
+    "documentOf",
+    ["tests/integration/search/search.test.cjs", "replay", "pnpm test:search"],
+  ],
+  [
+    "SE-04",
+    "apps/search/src/infrastructure/opensearch/bulk-writer.ts",
+    "BulkWriter.write",
+    ["tests/integration/search/search.test.cjs", "shadow", "pnpm test:search"],
+    [
+      "apps/search/test/search.test.cjs",
+      "SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет",
+      "pnpm test:search",
+    ],
+  ],
+  [
+    "SE-05",
+    "apps/api/src/http/search/catalog-engine.ts",
+    "CatalogEngine.list",
+    ["tests/e2e/search.mjs", "catalogBrowser", "pnpm test:search"],
+    ["tests/integration/search/search.test.cjs", "replay", "pnpm test:search"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

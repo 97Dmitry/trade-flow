@@ -1,0 +1,23 @@
+{
+  "dynamic": "strict",
+  "properties": {
+    "auctionId": { "type": "keyword" },
+    "categoryCode": { "type": "keyword" },
+    "status": { "type": "keyword" },
+    "visible": { "type": "boolean" },
+    "title": { "type": "text", "analyzer": "russian", "fields": { "raw": { "type": "keyword" } } },
+    "description": { "type": "text", "analyzer": "russian" },
+    "modelKeys": { "type": "keyword" },
+    "sellerName": { "type": "keyword", "normalizer": "folded" },
+    "city": { "type": "keyword", "normalizer": "folded" },
+    "publishedAt": { "type": "date", "format": "strict_date_time" },
+    "startsAt": { "type": "date", "format": "strict_date_time" },
+    "endsAt": { "type": "date", "format": "strict_date_time" },
+    "startMinor": { "type": "long" },
+    "currentMinor": { "type": "long" },
+    "effectiveMinor": { "type": "long" },
+    "bidCount": { "type": "long" },
+    "versionText": { "type": "keyword" },
+    "contentHash": { "type": "keyword" }
+  }
+}

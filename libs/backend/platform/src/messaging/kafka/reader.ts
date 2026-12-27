@@ -6,6 +6,7 @@ import { channels, kafkaAdmin, kafkaConsumer, kafkaProducer, type BrokerAccess }
 import { identifier, preserve, ProjectionConflict, type Reason, type Stream } from "./quarantine";
 import { partitionVector, groupLag } from "./positions";
 import { log, metrics } from "../../telemetry";
+import type { ProjectionClient } from "./control";
 
 export type EventSource = {
   topic: string;
@@ -19,18 +20,21 @@ type Effect = (event: IntegrationEvent, source: EventSource) => Promise<void>;
 
 export class ProjectionReader {
   private readonly routes = new Map<string, { stream: Stream; recovery: boolean }>();
-  private readonly db: Pool;
+  private readonly db?: Pool;
+  private readonly control?: ProjectionClient;
   private readonly sender;
 
   constructor(
-    url: string,
+    url: string | ProjectionClient,
     private readonly auth: BrokerAccess,
     private readonly group: string,
     streams: Stream[],
   ) {
     if (
       !streams.length ||
-      new URL(url).username !== `tf_${auth.username}` ||
+      (typeof url === "string"
+        ? new URL(url).username !== `tf_${auth.username}`
+        : auth.username !== "search") ||
       !group.startsWith(`tf.local.${auth.username}.`)
     )
       throw Error("Invalid subscriber");
@@ -42,13 +46,15 @@ export class ProjectionReader {
       this.routes.set(recovery, { stream, recovery: true });
     }
 
-    this.db = new Pool({
-      connectionString: url,
-      max: 4,
-      connectionTimeoutMillis: 3500,
-      statement_timeout: 6000,
-    });
-    this.db.on("error", () => log.warn({ code: "RECOVERY_DB_UNAVAILABLE" }));
+    if (typeof url === "string") {
+      this.db = new Pool({
+        connectionString: url,
+        max: 4,
+        connectionTimeoutMillis: 3500,
+        statement_timeout: 6000,
+      });
+      this.db.on("error", () => log.warn({ code: "RECOVERY_DB_UNAVAILABLE" }));
+    } else this.control = url;
     this.sender = kafkaProducer(auth);
   }
 
@@ -132,7 +138,13 @@ export class ProjectionReader {
         });
 
         if (caseId) {
-          const result = await this.db.query(
+          if (this.control) {
+            await this.control.post("applied", { caseId, eventId: record.eventId });
+
+            return;
+          }
+
+          const result = await this.db!.query(
             `UPDATE quarantine_cases SET applied_at=COALESCE(applied_at,clock_timestamp())
             WHERE case_id=$1 AND event_id=$2 AND group_name=$3`,
             [caseId, record.eventId, this.group],
@@ -147,13 +159,30 @@ export class ProjectionReader {
       }
     }
 
-    const incident = await preserve(this.db, this.group, stream, topicId, message, reason, id);
+    if (this.control) {
+      const bytes = (v: Buffer | null | undefined) => v?.toString("base64") ?? null;
+
+      await this.control.post("store", {
+        topic: message.topic,
+        partition: message.partition,
+        offset: String(message.offset),
+        key: bytes(message.key),
+        value: bytes(message.value),
+        headers: message.headerEntries.map(([k, v]) => [bytes(k), bytes(v)]),
+        reason,
+      });
+
+      return;
+    }
+
+    const incident = await preserve(this.db!, this.group, stream, topicId, message, reason, id);
 
     if (!incident.announced) {
       await this.sendPointer(stream, message, topicId, incident.caseId, reason);
-      await this.db.query("UPDATE quarantine_cases SET dlq_at=clock_timestamp() WHERE case_id=$1", [
-        incident.caseId,
-      ]);
+      await this.db!.query(
+        "UPDATE quarantine_cases SET dlq_at=clock_timestamp() WHERE case_id=$1",
+        [incident.caseId],
+      );
       metrics.quarantine.inc({ consumer: this.auth.username, reason });
     }
   }
@@ -251,7 +280,7 @@ export class ProjectionReader {
         consumer.close(true),
         this.sender.close(true),
         admin.close(),
-        this.db.end(),
+        this.db?.end(),
       ]);
     }
   }

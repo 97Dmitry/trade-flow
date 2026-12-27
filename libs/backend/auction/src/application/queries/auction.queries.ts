@@ -21,8 +21,16 @@ export class AuctionQueries {
     return this.reader.isPublished(id);
   }
 
-  listAuctions(query: ListAuctionsQuery) {
-    return this.reader.listAuctions(query);
+  catalogTime() {
+    return this.reader.catalogTime();
+  }
+
+  hydrate(ids: string[], query: ListAuctionsQuery, cutAt: Date, actorId: string, org: AuctionOrg) {
+    return this.reader.hydrate(ids, query, cutAt, actorId, org);
+  }
+
+  listAuctions(query: ListAuctionsQuery, cutAt?: Date) {
+    return this.reader.listAuctions(query, cutAt);
   }
 
   async history(id: string, actorId: string, org: AuctionOrg, query: BidHistoryQuery) {

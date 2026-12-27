@@ -7,11 +7,31 @@ async function boundary(db: Client, group: string) {
   const {
     rows: [row],
   } = await db.query(
-    `SELECT
-      EXISTS(SELECT 1 FROM event_deliveries WHERE destination='kafka' AND status<>'published') AS pending,
-      EXISTS(SELECT 1 FROM quarantine_cases WHERE group_name=$1 AND reconciled_at IS NULL) AS incident,
-      EXISTS(SELECT 1 FROM auctions WHERE status='PUBLISHED' AND ends_at<=clock_timestamp()) AS due,
-      (SELECT count(*)::text FROM integration_events) AS total`,
+    `
+      SELECT
+        EXISTS (
+          SELECT 1
+          FROM event_deliveries
+          WHERE destination = 'kafka'
+            AND status <> 'published'
+        ) AS pending,
+        EXISTS (
+          SELECT 1
+          FROM quarantine_cases
+          WHERE group_name = $1
+            AND reconciled_at IS NULL
+        ) AS incident,
+        EXISTS (
+          SELECT 1
+          FROM auctions
+          WHERE status = 'PUBLISHED'
+            AND ends_at <= clock_timestamp()
+        ) AS due,
+        (
+          SELECT count(*)::text
+          FROM integration_events
+        ) AS total
+    `,
     [group],
   );
   if (row.pending) throw Error("QUEUE_NOT_EMPTY");
@@ -32,6 +52,7 @@ export async function verifyGeneration<T, U>(
   reference: (db: Client) => Promise<T>,
   check: (expected: T) => Promise<U>,
   activate: boolean,
+  move?: (previous: string | null) => Promise<() => Promise<void>>,
 ) {
   if (auth.username !== consumer) throw Error("INVALID_CONSUMER");
 
@@ -39,14 +60,23 @@ export async function verifyGeneration<T, U>(
   const db = await openOperator(url);
   const admin = kafkaAdmin(auth);
   const topics = projectionTopics(consumer);
+  let compensate: (() => Promise<void>) | undefined;
 
   try {
-    const locked = await db.query("SELECT pg_try_advisory_lock(hashtext($1),2) AS ok", [consumer]);
+    const locked = await db.query("SELECT pg_try_advisory_lock(hashtext($1), 2) AS ok", [consumer]);
     if (!locked.rows[0].ok) throw Error("VERIFICATION_BUSY");
 
     const runs = await db.query(
-      `SELECT group_name,state,coalesce(end_vector,start_vector) checkpoint
-      FROM projection_runs WHERE consumer=$1 AND (group_name=$2 OR state='active')`,
+      `
+        SELECT group_name, state, coalesce(end_vector, start_vector)
+        checkpoint
+        FROM projection_runs
+        WHERE consumer = $1
+          AND (
+            group_name = $2
+            OR state = 'active'
+          )
+      `,
       [consumer, group],
     );
     const run = runs.rows.find((r) => r.group_name === group);
@@ -57,7 +87,7 @@ export async function verifyGeneration<T, U>(
 
     validateVector(run.checkpoint, target);
     await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    await db.query("SET LOCAL transaction_timeout='5min'");
+    await db.query("SET LOCAL transaction_timeout = '5min'");
     const total = await boundary(db, group);
     const expected = await reference(db);
 
@@ -88,27 +118,63 @@ export async function verifyGeneration<T, U>(
     const result = await check(expected);
 
     await compareOffsets();
+
+    if (activate && move) {
+      const previous =
+        runs.rows
+          .find((r) => r.state === "active")
+          ?.group_name.split(".")
+          .at(-1) ?? null;
+
+      compensate = await move(previous);
+    }
+
     await db.query("BEGIN");
     if ((await boundary(db, group)) !== total) throw Error("BOUNDARY_MOVED");
     if (activate)
       await db.query(
-        `UPDATE projection_runs SET state='retained',updated_at=clock_timestamp()
-      WHERE consumer=$1 AND group_name<>$2 AND state='active'`,
+        `
+          UPDATE projection_runs
+          SET state = 'retained', updated_at = clock_timestamp()
+          WHERE consumer = $1
+            AND group_name <> $2
+            AND state = 'active'
+        `,
         [consumer, group],
       );
 
     const end: Position[] = target;
     const r = await db.query(
-      `UPDATE projection_runs SET end_vector=$2,
-      verified_at=clock_timestamp(),updated_at=clock_timestamp(),
-      state=CASE WHEN $3 THEN 'active' WHEN state='catching_up' THEN 'verified' ELSE state END
-      WHERE group_name=$1 AND state=$4`,
+      `
+        UPDATE projection_runs
+        SET
+          end_vector = $2,
+          verified_at = clock_timestamp(),
+          updated_at = clock_timestamp(),
+          state = CASE
+            WHEN $3 THEN 'active'
+            WHEN state = 'catching_up' THEN 'verified'
+            ELSE state
+          END
+        WHERE group_name = $1
+          AND state = $4
+      `,
       [group, JSON.stringify(end), activate, run.state],
     );
     if (r.rowCount !== 1) throw Error("GENERATION_MOVED");
     await db.query("COMMIT");
 
     return result;
+  } catch (error) {
+    if (compensate) {
+      try {
+        await compensate();
+      } catch {
+        throw Error("ALIAS_RECONCILIATION_REQUIRED");
+      }
+    }
+
+    throw error;
   } finally {
     // Disconnect releases the session-level operator lock even on error.
     await Promise.all([db.end(), admin.close()]);

@@ -266,18 +266,38 @@ route("post", "/invitations/accept", "accept", obj({ orgId: uuid, orgName: str, 
 });
 route("delete", "/invitations/{id}", "cancelInvitation", ok);
 route("get", "/categories", "categories", page(ref("Category")));
-route("get", "/auctions", "catalog", page(ref("Listing")), {
+const catalogFilters = {
+  q: { ...str, maxLength: 160 },
+  category: { ...str, maxLength: 64 },
+  city: { ...str, maxLength: 80 },
+  phase: enumeration("SCHEDULED", "LIVE", "SETTLING"),
+  minPriceMinor: { ...money, maxLength: 15 },
+  maxPriceMinor: { ...money, maxLength: 15 },
+  sort: enumeration("price_asc", "price_desc", "newest", "ending_soon", "relevance"),
+};
+const pageSize = { ...int, minimum: 1, maximum: 100 };
+
+schemas.Catalog = obj(
+  {
+    ...page(ref("Listing")).properties,
+    source: enumeration("postgres", "opensearch"),
+    degradation: nullable(enumeration("SEARCH_UNAVAILABLE", "SEARCH_STALE")),
+  },
+  ["items", "nextCursor"],
+);
+route("get", "/auctions", "catalog", ref("Catalog"), {
   query: {
     ...paging,
-    q: str,
-    category: str,
-    city: str,
-    phase: enumeration("SCHEDULED", "LIVE", "SETTLING"),
-    minPriceMinor: money,
-    maxPriceMinor: money,
-    sort: enumeration("price_asc", "price_desc", "newest", "ending_soon"),
+    limit: { ...pageSize, default: 25 },
+    cursor: { ...str, maxLength: 4096 },
+    ...catalogFilters,
   },
 });
+paths["/auctions"].get.responses[409] = {
+  description:
+    "SEARCH_CURSOR_EXPIRED или SEARCH_RESTART_REQUIRED: запросить первую страницу с прежними фильтрами.",
+  ...content(ref("Error")),
+};
 route("post", "/auctions", "draft", ref("Auction"), {
   ...command,
   status: 201,
@@ -534,12 +554,78 @@ const internal = {
     securitySchemes: { service: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
   },
 };
+const continuation = { ...str, pattern: "^[A-Za-z0-9_-]+$", minLength: 1, maxLength: 2800 };
+const searchSchemas = {
+  SearchQuery: obj({ ...catalogFilters, limit: pageSize, cutAt: date, continuation }, [
+    "limit",
+    "sort",
+    "cutAt",
+  ]),
+  SearchResult: obj({
+    items: {
+      type: "array",
+      items: obj({ id: uuid, version: { ...str, pattern: "^[1-9][0-9]{0,18}$" } }),
+      maxItems: 100,
+    },
+    next: nullable(continuation),
+    measuredAt: date,
+    freshness: enumeration("caught_up", "lagging"),
+  }),
+  SearchError: obj({
+    code: enumeration(
+      "SEARCH_CURSOR_EXPIRED",
+      "SEARCH_RESTART_REQUIRED",
+      "SEARCH_STALE",
+      "SEARCH_UNAVAILABLE",
+      "INVALID_SEARCH",
+      "ACCESS_DENIED",
+    ),
+  }),
+};
+const searchApi = {
+  openapi: api.openapi,
+  info: {
+    title: "Поиск лотов",
+    version: "1.0.0",
+    description:
+      "JWT HS256, issuer tradeflow-api, audience search, subject catalog, SHA-256 тела, срок до 20 с. Срез живёт до 60 с. Не более 3 порций и 1800 мс на страницу.",
+  },
+  paths: {
+    "/internal/v1/auctions/search": {
+      post: {
+        operationId: "searchCandidates",
+        security: [{ service: [] }],
+        requestBody: { required: true, ...content(ref("SearchQuery")) },
+        responses: {
+          200: { description: "Упорядоченные кандидаты", ...content(ref("SearchResult")) },
+          409: {
+            description: "Потерян снимок или требуется перезапуск",
+            ...content(ref("SearchError")),
+          },
+          default: {
+            description: "Отказ доступа, неверные параметры или недоступность",
+            ...content(ref("SearchError")),
+          },
+        },
+      },
+    },
+  },
+  components: { securitySchemes: internal.components.securitySchemes, schemas: searchSchemas },
+};
 if (process.argv.includes("--write")) mkdirSync("libs/contracts/internal", { recursive: true });
 
 for (const [name, source] of [
   ["openapi.json", JSON.stringify(api, null, 2) + "\n"],
   ["api.d.ts", declarations],
   ["internal/analytics.openapi.yaml", JSON.stringify(internal, null, 2) + "\n"],
+  ["internal/search.openapi.yaml", JSON.stringify(searchApi, null, 2) + "\n"],
+  [
+    "src/search-schema.generated.ts",
+    `// pnpm api:generate\nexport const schemas = ${JSON.stringify(searchSchemas, null, 2)};\n` +
+      Object.entries(searchSchemas)
+        .map(([name, schema]) => `export type ${name} = ${type(schema)};\n`)
+        .join(""),
+  ],
   [
     "../../apps/api/src/http/analytics/contract.generated.ts",
     `// pnpm api:generate\nexport const schemas = ${JSON.stringify(analyticSchemas, null, 2)};\n`,

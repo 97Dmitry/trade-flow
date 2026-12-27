@@ -179,8 +179,6 @@ export function inspect(file, text, checkNode) {
       case "ExportNamedDeclaration":
       case "ExportAllDeclaration":
       case "ImportExpression":
-        source = node.source;
-        break;
       case "TSImportType":
         source = node.source;
         break;
@@ -249,7 +247,7 @@ export function publicEntries(files, pkg, fail) {
   const exports = pkg.json.exports ?? {};
   const allowed =
     pkg.id === "contracts"
-      ? [".", "./client", "./api", "./realtime", "./events"]
+      ? [".", "./client", "./api", "./realtime", "./events", "./search"]
       : [".", "./nest", "./persistence"];
   if (["auction", "identity", "organization", "ledger", "platform"].includes(pkg.id))
     allowed.push("./cli");

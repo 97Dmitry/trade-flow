@@ -12,6 +12,10 @@
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
     },
+    "./search": {
+      "types": "./dist/src/search.d.ts",
+      "default": "./dist/src/search.js"
+    },
     "./events": {
       "types": "./dist/src/events.d.ts",
       "default": "./dist/src/events.js"

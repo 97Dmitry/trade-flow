@@ -1,0 +1,20 @@
+cluster.name: tradeflow-local
+node.name: opensearch
+network.host: 0.0.0.0
+discovery.type: single-node
+action.auto_create_index: false
+plugins.security.ssl.transport.pemcert_filepath: node.pem
+plugins.security.ssl.transport.pemkey_filepath: node-key.pem
+plugins.security.ssl.transport.pemtrustedcas_filepath: ca.pem
+plugins.security.ssl.transport.enforce_hostname_verification: true
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.pemcert_filepath: node.pem
+plugins.security.ssl.http.pemkey_filepath: node-key.pem
+plugins.security.ssl.http.pemtrustedcas_filepath: ca.pem
+plugins.security.allow_default_init_securityindex: true
+plugins.security.nodes_dn:
+  - "CN=opensearch"
+plugins.security.restapi.roles_enabled: ["all_access"]
+plugins.security.audit.type: internal_opensearch
+plugins.security.audit.config.enable_rest: false
+plugins.security.audit.config.enable_transport: false

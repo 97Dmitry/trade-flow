@@ -34,6 +34,7 @@
     "analytics:switch": "node scripts/analytics.mjs switch",
     "analytics:rollback": "node scripts/analytics.mjs rollback",
     "analytics:disable": "node scripts/analytics.mjs disable",
+    "test:search": "pnpm build:server && node --test apps/search/test/*.test.cjs apps/web/test/catalog.test.mjs && node tests/support/isolated-runner.cjs --search",
     "test:smoke": "node scripts/smoke.mjs",
     "test:observability": "node scripts/smoke.mjs --observe",
     "test:load": "node scripts/load.mjs",
@@ -62,7 +63,7 @@
     "demo:round": "nx run cli:demo:round",
     "demo:catalog": "nx run cli:demo:catalog",
     "arch:check": "pnpm build:server && node tools/architecture/check.mjs && node --test tests/architecture/*.test.*",
-    "build:server": "nx run-many -t build -p api worker cli notifications-delivery",
+    "build:server": "nx run-many -t build -p api worker cli notifications-delivery search",
     "demo:proof": "node scripts/demo-proof.mjs",
     "lint:fix": "oxlint --fix --deny-warnings apps libs scripts k6 tests tools benchmarks"
   },

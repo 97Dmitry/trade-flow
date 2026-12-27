@@ -35,6 +35,22 @@ export function validateRuntime(kind: "api" | "worker", env: Env = process.env) 
     throw new Error("Invalid NOTIFICATION_TRANSPORT");
 
   if (kind === "api") {
+    const engine = env.CATALOG_ENGINE ?? "postgres";
+    if (!["postgres", "shadow"].includes(engine)) throw Error("Invalid CATALOG_ENGINE");
+
+    if (engine !== "postgres") {
+      const target = url(env, "SEARCH_URL", ["https:", "http:"]);
+      if (
+        target.username ||
+        target.password ||
+        target.search ||
+        target.pathname !== "/" ||
+        (env.SEARCH_API_KEY?.length ?? 0) < 32 ||
+        env.SEARCH_API_KEY === env.ANALYTICS_KEY
+      )
+        throw Error("Invalid search configuration");
+    }
+
     const demo = env.TRADEFLOW_MODE === "demo";
     const origins = env.ALLOWED_ORIGINS?.split(",").map((o) => o.trim());
     if (

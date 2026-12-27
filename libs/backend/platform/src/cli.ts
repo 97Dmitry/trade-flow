@@ -5,3 +5,4 @@ export { startGeneration } from "./messaging/kafka/positions";
 export * from "./messaging/archive/export";
 export * from "./messaging/archive/verify";
 export { verifyAnalytics } from "./messaging/archive/analytics";
+export { verifySearch } from "./messaging/archive/search";

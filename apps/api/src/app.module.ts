@@ -18,6 +18,7 @@ import { WorkspaceController } from "./http/workspace/workspace.controller";
 import { ReportsController } from "./http/reports/reports.controller";
 import { AnalyticsController } from "./http/analytics/analytics.controller";
 import { AnalyticsClient } from "./http/analytics/analytics.client";
+import { CatalogEngine } from "./http/search/catalog-engine";
 import { RealtimeModule } from "./realtime";
 
 @Module({
@@ -38,6 +39,6 @@ import { RealtimeModule } from "./realtime";
     ReportsController,
     AnalyticsController,
   ],
-  providers: [HealthService, RateLimiter, RequestGuard, AnalyticsClient],
+  providers: [HealthService, RateLimiter, RequestGuard, AnalyticsClient, CatalogEngine],
 })
 export class AppModule {}
