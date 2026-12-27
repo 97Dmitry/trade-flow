@@ -1,4 +1,10 @@
-import { bootstrap, switchAlias, currentAlias, reconcile } from "./infrastructure/opensearch/cli";
+import {
+  bootstrap,
+  switchAlias,
+  currentAlias,
+  reconcile,
+  confirmDocuments,
+} from "./infrastructure/opensearch/cli";
 import { SearchNode, BulkWriter } from "./infrastructure/opensearch/writer";
 import { documentOf } from "./application";
 import { physical } from "./domain";
@@ -83,17 +89,16 @@ async function run() {
       }
 
       case "verify":
-        return await reconcile(node, generation, await input());
+      case "verify-live":
+        return await reconcile(node, generation, await input(), operation === "verify-live");
+      case "compare":
+        return confirmDocuments(await input());
       case "alias":
         return await currentAlias(node);
       case "switch":
         await switchAlias(node, generation, previous === "none" ? null : physical(previous));
 
         return { generation };
-      case "undo":
-        await switchAlias(node, previous === "none" ? null : previous, physical(generation));
-
-        return { restored: true };
       default:
         throw Error("INVALID_OPERATION");
     }

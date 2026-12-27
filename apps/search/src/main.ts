@@ -44,7 +44,9 @@ export async function startSearch(host: string, port: number) {
   );
   const node = new SearchNode();
   const snapshots = new CatalogSnapshots(node);
-  const find = new FindAuctions(state, snapshots.lookup);
+  const find = new FindAuctions(state, snapshots.lookup, () =>
+    control.post("status", { gate: true }),
+  );
   @Module({
     controllers: [SearchController],
     providers: [{ provide: FindAuctions, useValue: find }],

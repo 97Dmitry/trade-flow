@@ -74,7 +74,7 @@ async function golden(ch, f, a, b, first) {
   );
   const sale = await f.one(
     `
-      SELECT id, winning_bid_id, seller_org_id, buyer_org_id, amount_minor
+      SELECT id, winning_bid_id, seller_org_id, buyer_org_id, amount_minor, settled_at
       FROM deals
       WHERE auction_id = $1
     `,
@@ -89,6 +89,7 @@ async function golden(ch, f, a, b, first) {
       sellerOrgId: sale.seller_org_id,
       buyerOrgId: sale.buyer_org_id,
       amountMinor: sale.amount_minor,
+      settledAt: String(sale.settled_at.getTime()),
     },
   ]);
   assert.equal(state.deals[0].id, deal.data.dealId);
@@ -174,7 +175,14 @@ function reorder(ch, first, second, buyer) {
   assert.equal(after.gaps, 0);
   assert.equal(after.bids.length, 3);
   assert.equal(after.deals.length, 1);
-  assert.deepEqual(after.lots, [{ id: lot, status: "SOLD", version: closed.aggregateVersion }]);
+  assert.deepEqual(after.lots, [
+    {
+      id: lot,
+      status: "SOLD",
+      version: closed.aggregateVersion,
+      categoryCode: closed.data.snapshot.categoryCode,
+    },
+  ]);
 
   const check = (expected) => {
     const report = summary(ch, buyer, "g0002");

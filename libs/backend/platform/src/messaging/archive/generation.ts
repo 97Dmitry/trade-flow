@@ -1,4 +1,6 @@
 import type { Client } from "pg";
+import { commitSearch, moveSearch, type SearchSwitch } from "./search-switch";
+import { healthy, liveBoundary, requiredFacts } from "./live";
 import { openOperator, projectionTopics, type Projection } from "./export";
 import {
   kafkaAdmin,
@@ -56,17 +58,20 @@ export async function verifyGeneration<T, U>(
   consumer: Projection,
   generation: string,
   reference: (db: Client) => Promise<T>,
-  check: (expected: T) => Promise<U>,
+  check: (expected: T, db: Client, eventIds: string[]) => Promise<U>,
   activate: boolean,
-  move?: (previous: string | null) => Promise<() => Promise<void>>,
+  move?: SearchSwitch,
+  live = false,
 ) {
   if (auth.username !== consumer) throw Error("INVALID_CONSUMER");
+  if (live && !activate) throw Error("LIVE_REQUIRES_ACTIVATION");
+
+  const deadline = Date.now() + 60000;
 
   const group = `tf.local.${consumer}.${generation}`;
   const db = await openOperator(url);
   const admin = kafkaAdmin(auth);
   const topics = projectionTopics(consumer);
-  let compensate: (() => Promise<void>) | undefined;
 
   try {
     const locked = await db.query("SELECT pg_try_advisory_lock(hashtext($1), 2) AS ok", [consumer]);
@@ -89,17 +94,25 @@ export async function verifyGeneration<T, U>(
     if (!run || !["catching_up", "verified", "retained", "active"].includes(run.state))
       throw Error("PROJECTION_NOT_READY");
 
-    const target = await partitionVector(admin, topics);
+    const initial = await partitionVector(admin, topics);
 
-    validateVector(run.checkpoint, target);
+    for (const row of runs.rows) validateVector(row.checkpoint, initial);
+    await healthy(db, runs.rows);
     await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await db.query("SET LOCAL transaction_timeout = '5min'");
-    const total = await boundary(db, group);
+    const total = live ? null : await boundary(db, group);
+    const facts = live ? await requiredFacts(db, consumer) : [];
     const expected = await reference(db);
 
     await db.query("COMMIT");
+    const cut = live
+      ? await liveBoundary(db, admin, runs.rows, group, initial, facts, deadline)
+      : null;
+    const target = cut?.target ?? initial;
 
     async function compareOffsets() {
+      if (cut) return cut.confirm(true);
+
       const current = await partitionVector(admin, topics);
 
       validateVector(target, current);
@@ -121,22 +134,26 @@ export async function verifyGeneration<T, U>(
     }
 
     await compareOffsets();
-    const result = await check(expected);
+    const result = await check(
+      expected,
+      db,
+      facts.map((f) => f.id),
+    );
 
     await compareOffsets();
 
-    if (activate && move) {
-      const previous =
-        runs.rows
-          .find((r) => r.state === "active")
-          ?.group_name.split(".")
-          .at(-1) ?? null;
+    const previous =
+      runs.rows
+        .find((r) => r.state === "active")
+        ?.group_name.split(".")
+        .at(-1) ?? null;
+    const operation =
+      activate && move ? await moveSearch(db, move, previous, generation, target) : undefined;
 
-      compensate = await move(previous);
-    }
-
+    if (cut) await cut.confirm(false);
     await db.query("BEGIN");
-    if ((await boundary(db, group)) !== total) throw Error("BOUNDARY_MOVED");
+    await healthy(db, runs.rows);
+    if (!live && (await boundary(db, group)) !== total) throw Error("BOUNDARY_MOVED");
     if (activate)
       await db.query(
         `
@@ -168,19 +185,10 @@ export async function verifyGeneration<T, U>(
       [group, JSON.stringify(end), activate, run.state],
     );
     if (r.rowCount !== 1) throw Error("GENERATION_MOVED");
+    if (operation) await commitSearch(db, operation);
     await db.query("COMMIT");
 
     return result;
-  } catch (error) {
-    if (compensate) {
-      try {
-        await compensate();
-      } catch {
-        throw Error("ALIAS_RECONCILIATION_REQUIRED");
-      }
-    }
-
-    throw error;
   } finally {
     // Disconnect releases the session-level operator lock even on error.
     await Promise.all([db.end(), admin.close()]);

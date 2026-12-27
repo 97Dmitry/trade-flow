@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { alias, physical } from "../../domain";
 import { SearchNode, SearchFailure } from "./client";
+import { currentAlias } from "./read-alias";
 
 const spec = (name: string) =>
   JSON.parse(readFileSync(resolve(__dirname, `../../../index/${name}-v1.json`), "utf8"));
@@ -23,6 +24,7 @@ export async function bootstrap(node: SearchNode, env: NodeJS.ProcessEnv) {
       indices: [alias, "tradeflow-auctions-v001-*"],
       actions: [
         "indices:data/read/search*",
+        "indices:admin/aliases/get",
         "indices:data/read/point_in_time/*",
         "indices:monitor/point_in_time/*",
       ],
@@ -63,19 +65,6 @@ export async function bootstrap(node: SearchNode, env: NodeJS.ProcessEnv) {
   }
 
   return index;
-}
-
-export async function currentAlias(node: SearchNode) {
-  try {
-    const found = Object.keys(await node.request<object>("GET", `/_alias/${alias}`));
-    if (found.length !== 1 || !/^tradeflow-auctions-v001-\d{6}$/.test(found[0]))
-      throw Error("AMBIGUOUS_ALIAS");
-
-    return found[0];
-  } catch (e) {
-    if (e instanceof SearchFailure && e.status === 404) return null;
-    throw e;
-  }
 }
 
 export async function switchAlias(

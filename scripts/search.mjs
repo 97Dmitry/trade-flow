@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { randomUUID } from "node:crypto";
 import { stack } from "./lib/stack.mjs";
 import { searchGeneration } from "./lib/search-services.mjs";
 
@@ -89,32 +90,39 @@ export function search(s, command, requested) {
     throw Error("Допустим откат только к предыдущему поколению");
 
   const activate = command !== "verify" && id !== active;
-  const pause = activate && active ? indexer(active) : null;
+  if (active && activate) s.compose(["start", indexer(active)]);
+  if (state.pending && (!activate || state.pending.to !== id || state.pending.from !== active))
+    throw Error("Сначала возобновите search:switch --generation " + state.pending.to);
+  fence();
 
-  try {
-    if (pause) {
-      s.compose(["stop", "-t", "30", pause]);
-      if (s.compose(["ps", "-a", "--format", "{{.ExitCode}}", pause], true) !== "0")
-        throw Error("Старый индексатор не подтвердил штатную остановку");
-    }
+  if (activate && !state.pending) {
+    state.pending = { id: randomUUID(), from: active, to: id };
+    s.save();
+  }
 
-    fence();
-    s.compose([
-      ...run,
-      "search-verify",
-      "events:check-search",
-      "--generation",
-      id,
-      ...(activate ? ["--activate"] : []),
-    ]);
+  s.compose([
+    ...run,
+    "search-verify",
+    "events:check-search",
+    "--generation",
+    id,
+    ...(activate
+      ? [
+          "--activate",
+          "--operation",
+          state.pending.id,
+          "--from",
+          active ?? "none",
+          ...(active ? ["--live"] : []),
+        ]
+      : []),
+  ]);
 
-    if (activate) {
-      state.previous = active;
-      state.active = id;
-      s.save();
-    }
-  } finally {
-    if (pause) s.compose(["start", pause]);
+  if (activate) {
+    state.previous = active;
+    state.active = id;
+    delete state.pending;
+    s.save();
   }
 }
 

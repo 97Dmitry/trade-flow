@@ -27,18 +27,31 @@ export async function runEvents(command: string, args: string[]) {
 
   if (command === "events:check-search") {
     const {
-      values: { generation, activate },
+      values: { generation, activate, operation, from, live },
     } = parseArgs({
       args,
-      options: { generation: { type: "string" }, activate: { type: "boolean" } },
+      options: {
+        generation: { type: "string" },
+        activate: { type: "boolean" },
+        operation: { type: "string" },
+        from: { type: "string" },
+        live: { type: "boolean" },
+      },
     });
     if (!generation || !/^g\d{4,6}$/.test(generation) || !process.env.SEARCH_PASSWORD)
       throw Error("INVALID_CONFIGURATION");
+    if (
+      (operation !== undefined || from !== undefined) &&
+      (!activate ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(operation ?? "") ||
+        !/^(none|g\d{4,6})$/.test(from ?? ""))
+    )
+      throw Error("INVALID_SWITCH");
 
     // Передаём только разрешённые поисковые документы. У дочернего процесса
     // нет параметров подключения к основной БД, Kafka и исходному архиву.
     function search(
-      action: "verify" | "switch" | "undo",
+      action: "verify" | "verify-live" | "compare" | "switch" | "alias",
       previous?: string | null,
       documents?: unknown[],
     ) {
@@ -71,23 +84,29 @@ export async function runEvents(command: string, args: string[]) {
       url,
       brokerAccess("search"),
       generation,
-      async (events) => search("verify", null, events),
+      async (events) => search(live ? "verify-live" : "verify", null, events),
       activate
-        ? async (previous) => {
-            search("switch", previous);
-
-            return async () => {
-              search("undo", previous);
-            };
+        ? {
+            id: operation,
+            from: from === "none" ? null : from,
+            read: async () => search("alias"),
+            move: async (previous) => {
+              search("switch", previous);
+            },
           }
         : undefined,
+      live ? async (pairs) => search("compare", null, pairs) : undefined,
     );
   }
 
   if (command === "events:check-analytics") {
     const { values } = parseArgs({
       args,
-      options: { generation: { type: "string" }, activate: { type: "boolean" } },
+      options: {
+        generation: { type: "string" },
+        activate: { type: "boolean" },
+        live: { type: "boolean" },
+      },
     });
     const g = values.generation;
     if (!g || !process.env.CH_PASSWORD) throw Error("INVALID_CONFIGURATION");
@@ -123,6 +142,7 @@ export async function runEvents(command: string, args: string[]) {
         return JSON.parse(r.stdout);
       },
       values.activate,
+      values.live,
     );
   }
 

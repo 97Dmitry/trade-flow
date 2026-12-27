@@ -92,7 +92,7 @@ export function analytics(s, command, requested) {
     "events:check-analytics",
     "--generation",
     id,
-    ...(command === "verify" ? [] : ["--activate"]),
+    ...(command === "verify" ? [] : ["--activate", ...(active ? ["--live"] : [])]),
   ]);
 
   if (command !== "verify") {

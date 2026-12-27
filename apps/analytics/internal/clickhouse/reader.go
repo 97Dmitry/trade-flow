@@ -54,19 +54,27 @@ type Deal struct {
 	Seller       string `json:"sellerOrgId"`
 	Buyer        string `json:"buyerOrgId"`
 	Amount       string `json:"amountMinor"`
+	SettledAt    string `json:"settledAt"`
 }
 
 type Bid struct {
-	ID        string `json:"id"`
-	AuctionID string `json:"auctionId"`
-	Bidder    string `json:"bidderOrgId"`
-	Amount    string `json:"amountMinor"`
+	ID             string `json:"id"`
+	AuctionID      string `json:"auctionId"`
+	Bidder         string `json:"bidderOrgId"`
+	Amount         string `json:"amountMinor"`
+	Seller         string `json:"sellerOrgId"`
+	Ordinal        string `json:"ordinal"`
+	AcceptedAt     string `json:"acceptedAt"`
+	PreviousEndsAt string `json:"previousEndsAt"`
+	EndsAt         string `json:"endsAt"`
+	Category       string `json:"categoryCode"`
 }
 
 type Lot struct {
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Version string `json:"version"`
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	Version  string `json:"version"`
+	Category string `json:"categoryCode"`
 }
 
 type State struct {
@@ -100,14 +108,20 @@ func (r Reader) Inspect(ctx context.Context) (State, error) {
 					toString(bid_id),
 					toString(auction_id),
 					toString(bidder_org_id),
-					toString(amount_minor)
+					toString(amount_minor),
+					toString(seller_org_id),
+					toString(ordinal),
+					toString(toUnixTimestamp64Milli(accepted_at)),
+					ifNull(toString(toUnixTimestamp64Milli(previous_ends_at)), ''),
+					toString(toUnixTimestamp64Milli(ends_at)),
+					category_code
 				FROM canonical_bids
 				ORDER BY auction_id, ordinal
 			`,
 			row: func() []any {
 				s.Bids = append(s.Bids, Bid{})
 				b := &s.Bids[len(s.Bids)-1]
-				return []any{&b.ID, &b.AuctionID, &b.Bidder, &b.Amount}
+				return []any{&b.ID, &b.AuctionID, &b.Bidder, &b.Amount, &b.Seller, &b.Ordinal, &b.AcceptedAt, &b.PreviousEndsAt, &b.EndsAt, &b.Category}
 			},
 		},
 		{
@@ -118,14 +132,15 @@ func (r Reader) Inspect(ctx context.Context) (State, error) {
 					toString(winning_bid_id),
 					toString(seller_org_id),
 					toString(buyer_org_id),
-					toString(amount_minor)
+					toString(amount_minor),
+					toString(toUnixTimestamp64Milli(settled_at))
 				FROM canonical_deals
 				ORDER BY deal_id
 			`,
 			row: func() []any {
 				s.Deals = append(s.Deals, Deal{})
 				d := &s.Deals[len(s.Deals)-1]
-				return []any{&d.ID, &d.AuctionID, &d.WinningBidID, &d.Seller, &d.Buyer, &d.Amount}
+				return []any{&d.ID, &d.AuctionID, &d.WinningBidID, &d.Seller, &d.Buyer, &d.Amount, &d.SettledAt}
 			},
 		},
 		{
@@ -133,14 +148,15 @@ func (r Reader) Inspect(ctx context.Context) (State, error) {
 				SELECT
 					toString(auction_id),
 					toString(status),
-					toString(aggregate_version)
+					toString(aggregate_version),
+					JSONExtractString(snapshot_json, 'categoryCode')
 				FROM latest_lots
 				ORDER BY auction_id
 			`,
 			row: func() []any {
 				s.Lots = append(s.Lots, Lot{})
 				l := &s.Lots[len(s.Lots)-1]
-				return []any{&l.ID, &l.Status, &l.Version}
+				return []any{&l.ID, &l.Status, &l.Version, &l.Category}
 			},
 		},
 	}

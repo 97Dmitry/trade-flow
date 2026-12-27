@@ -8,10 +8,226 @@ const { cli, api } = require("../../support/apps.cjs");
 const { clickhouse } = require("../../support/clickhouse.cjs");
 const { broker } = require("../../support/broker.cjs");
 const { round, url, flush } = require("../../support/platform-round.cjs");
+const { whenPending } = require("../../support/pending-delivery.cjs");
 
 const { bootstrapTopics, capture, bootstrapData, waitForFence, verifyAnalytics, projectionTopics } =
   cli("@tradeflow/platform/cli");
 const { kafkaAdmin, partitionVector, groupLag } = api("@tradeflow/platform");
+
+async function dimensions(ch, f, db, auth, active) {
+  const rows = await f.rows(
+    `
+    SELECT payload
+    FROM integration_events
+    WHERE aggregate_id = $1
+      AND stream IN ('auctions', 'settlements')
+    ORDER BY aggregate_version, stream
+  `,
+    [f.auctionId],
+  );
+  const events = rows.map((r) => r.payload);
+  const original = events.find((e) => e.eventType === "DealSettled");
+
+  assert.equal(original.data.settledAt, "2025-01-31T23:59:59.999Z");
+  const first = events.find((e) => e.eventType === "BidAccepted");
+  const mutations = [
+    ({ deal }) => {
+      deal.occurredAt = deal.data.settledAt = "2025-02-01T00:00:00.000Z";
+    },
+    ({ bid }) => {
+      bid.data.snapshot.categoryCode =
+        first.data.snapshot.categoryCode === "tools" ? "parts" : "tools";
+    },
+    ({ bid }) => {
+      bid.data.previousEndsAt = new Date(Date.parse(bid.data.acceptedAt) + 30000).toISOString();
+    },
+    ({ deal, copy }) => {
+      const conflict = structuredClone(deal);
+
+      conflict.eventId = randomUUID();
+      conflict.data.amountMinor = "11000001";
+      copy.push(conflict);
+    },
+  ];
+
+  for (const [i, mutate] of mutations.entries()) {
+    const isolated = `g010${i}`;
+    const copy = structuredClone(events);
+
+    mutate({
+      copy,
+      deal: copy.find((e) => e.eventType === "DealSettled"),
+      bid: copy.find((e) => e.eventType === "BidAccepted"),
+    });
+    ch.control(isolated, "migrate");
+    ch.control(isolated, "import", [], { events: copy });
+    const state = ch.control(isolated, "inspect");
+
+    if (i === 3) {
+      assert.ok(state.conflicts > 0);
+    } else {
+      assert.equal(state.conflicts + state.gaps, 0);
+      assert.equal(state.deals[0].id, original.data.dealId);
+      assert.equal(state.deals[0].amountMinor, "11000000");
+    }
+
+    // Реальные позиции g0002 и независимый эталон. Повреждение только в
+    // отдельной базе, поданной той же утилите вместо рабочей проекции.
+    await assert.rejects(
+      verifyAnalytics(
+        db,
+        auth,
+        "g0002",
+        async (expected) => ch.control(isolated, "reconcile", [], expected),
+        true,
+      ),
+      i === 0 ? /deal:/ : i === 3 ? /conflicts=[1-9]/ : /bid:/,
+    );
+    assert.deepEqual(await active(), ["g0001"]);
+  }
+
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#dimensions");
+  await closingAtBoundary(ch, db, auth, active, events);
+}
+
+// Те же идентификаторы событий, ставки и сделка. Меняем только закрытие:
+// в режиме продолжающихся торгов его связь со сделкой тоже обязательна.
+async function closingAtBoundary(ch, db, auth, active, events) {
+  const first = events.find((e) => e.eventType === "BidAccepted").data;
+  const changes = [
+    ["winningBidId", first.bidId],
+    ["currentMinor", "11000001"],
+    ["sellerOrgId", first.bidderOrgId],
+    ["bidCount", 4],
+  ];
+
+  for (const [i, [key, value]] of changes.entries()) {
+    const isolated = `g011${i}`;
+    const copy = structuredClone(events);
+    const closing = copy.find((e) => e.eventType === "AuctionClosed").data;
+    const target = key === "winningBidId" ? closing : closing.snapshot;
+
+    assert.notEqual(target[key], value);
+    target[key] = value;
+    ch.control(isolated, "migrate");
+    ch.control(isolated, "import", [], { events: copy });
+    const state = ch.control(isolated, "inspect");
+
+    assert.equal(state.conflicts, 0);
+    assert.equal(state.gaps, 1, key);
+    await assert.rejects(
+      verifyAnalytics(
+        db,
+        auth,
+        "g0002",
+        async (expected) => ch.control(isolated, "reconcile", [], expected),
+        true,
+        true,
+      ),
+      /gaps=[1-9]/,
+      key,
+    );
+    assert.deepEqual(await active(), ["g0001"]);
+  }
+
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#closingAtBoundary");
+}
+
+async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
+  const categoryId = (await f.request(0, "/categories")).items[0].id;
+  const concurrent = new Set();
+
+  for (const [i, gen] of ["g0002", "g0001"].entries()) {
+    const started = Date.now();
+    const open = f.start + 200000 * (i + 1);
+
+    f.clock(open);
+    const { id } = await f.request(
+      0,
+      "/auctions",
+      "POST",
+      {
+        title: "Оборудование для склада",
+        description: "Доставка оборудования со склада",
+        city: "Москва",
+        categoryId,
+        unit: "шт",
+        quantity: 1,
+        durationSeconds: 120,
+        startMinor: "10000",
+        stepMinor: "500",
+        startsAt: "now",
+      },
+      201,
+    );
+
+    await f.request(0, `/auctions/${id}/publish`, "POST", { expectedVersion: 1 });
+    const [pending] = await f.rows(
+      `
+      SELECT event_id AS id
+      FROM integration_events
+      WHERE stream = 'auctions' AND aggregate_id = $1
+    `,
+      [id],
+    );
+    const checked = await whenPending(
+      pending.id,
+      () => flush(k),
+      () =>
+        verifyAnalytics(
+          db,
+          auth,
+          gen,
+          async (expected) => {
+            assert(expected.eventIds.includes(pending.id));
+            assert.equal(expected.lots.find((l) => l.id === id).status, "PUBLISHED");
+            await f.request(1, `/auctions/${id}/bids`, "POST", { amountMinor: "10500" }, 201);
+            await f.request(2, `/auctions/${id}/bids`, "POST", { amountMinor: "11000" }, 201);
+            f.clock(open + 121000);
+            const sale = await f.closeNext();
+
+            assert.deepEqual([sale.auctionId, sale.outcome], [id, "SOLD"]);
+            const rows = await f.rows(
+              `
+        SELECT event_id AS id
+        FROM integration_events
+        WHERE stream IN ('auctions','settlements')
+          AND aggregate_id = $1
+          AND NOT (event_id = ANY ($2))
+      `,
+              [id, expected.eventIds],
+            );
+
+            assert.equal(rows.length, 4);
+            rows.forEach((row) => concurrent.add(row.id));
+            await flush(k);
+            await Promise.all([fence("g0001"), fence("g0002")]);
+            const current = ch.control(gen, "inspect");
+
+            assert.equal(current.deals.length, expected.deals.length + 1);
+
+            return ch.control(gen, "reconcile", [], expected);
+          },
+          true,
+          true,
+        ),
+    );
+
+    assert.equal(checked.deals, i + 1);
+    assert.deepEqual(await active(), [gen]);
+    assert.ok(Date.now() - started < 90000);
+  }
+
+  assert.equal(concurrent.size, 8);
+
+  for (const gen of ["g0001", "g0002"]) {
+    const strict = await verify(gen);
+
+    assert.deepEqual([strict.lots, strict.deals, strict.bids], [3, 3, 7]);
+  }
+
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#liveAnalytics");
+}
 
 async function recover(ch, k, dir) {
   assert.equal(typeof verifyAnalytics, "function");
@@ -69,7 +285,7 @@ async function recover(ch, k, dir) {
     await build("g0001");
     await verify("g0001", true);
     select("g0001");
-    const f = await round();
+    const f = await round({ start: Date.parse("2025-01-31T23:59:59.999Z") - 143000 });
 
     resources.push(() => f.close());
     const report = () =>
@@ -135,11 +351,14 @@ async function recover(ch, k, dir) {
 
     assert.deepEqual(await active(), ["g0001"]);
 
+    await dimensions(ch, f, db, auth, active);
+
     for (const gen of ["g0002", "g0001"]) {
       const checked = await verify(gen, true);
 
       assert.deepEqual([checked.bids, checked.deals, checked.lots], [3, 1, 1]);
       assert.ok(checked.reports >= 3);
+      assert.equal(checked.controls, 3);
       assert.deepEqual(await active(), [gen]);
       select(gen);
       const r = await report();
@@ -157,6 +376,7 @@ async function recover(ch, k, dir) {
     console.log(
       "AN-06: 2 live groups, overlapping bid, 3 bids, 1 deal, verified switch and rollback",
     );
+    await liveAnalytics({ ch, k, f, db, auth, active, fence, verify });
   } finally {
     await admin.close();
     for (const stop of resources.reverse()) await stop();

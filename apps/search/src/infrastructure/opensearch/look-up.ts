@@ -1,6 +1,7 @@
 import type { Lookup } from "../../application";
 import { metrics } from "@tradeflow/platform";
-import { alias, physical } from "../../domain";
+import { physical } from "../../domain";
+import { currentAlias } from "./read-alias";
 import { queryBody } from "./query-builder";
 import { SearchFailure, type SearchNode } from "./client";
 
@@ -76,7 +77,7 @@ export class CatalogSnapshots {
       const expires = Date.now() + 60000;
       const r = await this.node.request<{ pit_id: string; _shards: { failed: number } }>(
         "POST",
-        `/${alias}/_search/point_in_time?keep_alive=65s&allow_partial_pit_creation=false`,
+        `/${physical(generation)}/_search/point_in_time?keep_alive=65s&allow_partial_pit_creation=false`,
         undefined,
         signal,
       );
@@ -102,6 +103,11 @@ export class CatalogSnapshots {
   }
 
   readonly lookup: Lookup = async (query, generation, signal) => {
+    signal.throwIfAborted();
+    // Проверка _index у попаданий ничего не говорит о пустой выдаче.
+    if (!query.continuation && (await currentAlias(this.node, signal)) !== physical(generation))
+      throw Error("SEARCH_STALE");
+
     const snapshot = query.preview
       ? undefined
       : query.continuation
@@ -110,13 +116,16 @@ export class CatalogSnapshots {
     let keep = !!query.continuation;
 
     try {
+      signal.throwIfAborted();
       const body = queryBody(query);
       const result = await this.node.request<Hits>(
         "POST",
-        snapshot ? "/_search" : `/${alias}/_search`,
+        snapshot ? "/_search" : `/${physical(generation)}/_search`,
         snapshot ? { ...body, pit: { id: snapshot.id }, search_after: snapshot.after } : body,
         signal,
       );
+
+      signal.throwIfAborted();
       const hits = result.hits.hits;
       const index = physical(snapshot?.generation ?? generation);
       if (result.timed_out || result._shards.failed !== 0 || hits.some((h) => h._index !== index))

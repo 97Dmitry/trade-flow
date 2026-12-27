@@ -16,7 +16,9 @@ const { bootstrapTopics, capture, bootstrapData, waitForFence, verifySearch, pro
 const { projectionControl, ProjectionClient, kafkaAdmin, partitionVector, groupLag } =
   api("@tradeflow/platform");
 const { SearchNode, BulkWriter } = search("./dist/infrastructure/opensearch/writer");
-const { bootstrap, switchAlias, reconcile } = search("./dist/infrastructure/opensearch/cli");
+const { bootstrap, currentAlias, switchAlias, reconcile, confirmDocuments } = search(
+  "./dist/infrastructure/opensearch/cli",
+);
 const { physical } = search("./dist/domain");
 const { documentOf } = search("./dist/application");
 const { seed } = require("./corpus.cjs");
@@ -164,19 +166,19 @@ async function rig(action, existing) {
           },
           crash,
         );
-      const verify = (activate = false, transform = (v) => v) =>
+      const verify = (activate = false, transform = (v) => v, live = false) =>
         verifySearch(
           db,
           auth,
           gen,
-          (events) => reconcile(admin, gen, transform(events)),
+          async (events) => reconcile(admin, gen, await transform(events), live),
           activate
-            ? async (previous) => {
-                await switchAlias(admin, gen, previous ? physical(previous) : null);
-
-                return () => switchAlias(admin, previous, index);
+            ? {
+                read: () => currentAlias(admin),
+                move: (previous) => switchAlias(admin, gen, previous ? physical(previous) : null),
               }
             : undefined,
+          live ? async (pairs) => confirmDocuments(pairs) : undefined,
         );
       const result = {
         index,
@@ -272,6 +274,23 @@ async function rig(action, existing) {
       first,
       lookup,
       status,
+      operator: { db, auth },
+      async expireRange({ topic, partition, offset, committed }) {
+        assert(!existing && projectionTopics("search").includes(topic));
+        assert(committed !== null && BigInt(committed) < BigInt(offset));
+        const ddl = kafkaAdmin(k.auth("ddl"));
+
+        try {
+          await ddl.deleteRecords({
+            topics: [{ name: topic, partitions: [{ partition, offset: BigInt(offset) }] }],
+          });
+          const positions = await partitionVector(ddl, [topic]);
+
+          assert.equal(positions.find((p) => p.partition === partition).first, offset);
+        } finally {
+          await ddl.close();
+        }
+      },
       os,
       build,
       admin,

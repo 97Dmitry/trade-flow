@@ -1,11 +1,16 @@
 require("../../support/database.cjs");
 const assert = require("node:assert/strict");
 const { rig } = require("./rig.cjs");
+const { Worker } = require("node:worker_threads");
+const { once } = require("node:events");
+const { randomUUID } = require("node:crypto");
 const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
+const { whenPending } = require("../../support/pending-delivery.cjs");
 const { search } = require("../../support/apps.cjs");
 
-const { currentAlias } = search("./dist/infrastructure/opensearch/cli");
+const { bootstrap, currentAlias, switchAlias } = search("./dist/infrastructure/opensearch/cli");
+const { alias } = search("./dist/domain");
 
 const ids = (page) => page.items.map((i) => i.id);
 const page = (f, query, status = 200, account = 1) =>
@@ -100,7 +105,214 @@ async function pages({ f, first, admin, publish, draft }) {
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#pages");
 }
 
-async function generations({ f, first, admin, publish, build, status }) {
+async function recoverSwitch({ f, admin, os, operator, status, first }, replacement) {
+  const { SEARCH_CA, SEARCH_NODE, SEARCH_PASSWORD } = os.env("admin");
+  const { db, auth } = operator;
+  let saved = {
+    known: ["g0002", "g0003"],
+    active: "g0002",
+    previous: "g0003",
+    sources: {
+      g0002: { archive: "old", hash: "checked" },
+      g0003: { archive: "new", hash: "checked" },
+    },
+  };
+  const operations = [];
+
+  const env = {
+    OPERATOR_DATABASE_URL: db,
+    KAFKA_USERNAME: auth.username,
+    KAFKA_BROKERS: auth.bootstrapBrokers.join(","),
+    KAFKA_PASSWORD: auth.password,
+    SEARCH_CA,
+    SEARCH_NODE,
+    SEARCH_PASSWORD,
+  };
+
+  const attempt = async (to, fault) => {
+    const worker = new Worker(require.resolve("./switch-command.mjs"), {
+      workerData: { saved, to, fault, env },
+    });
+    let result;
+
+    worker.once("message", (value) => {
+      result = value;
+    });
+    const [code] = await once(worker, "exit");
+
+    assert.equal(code, 0);
+    assert(result?.operation);
+    operations.push(result.operation);
+    saved = result.saved;
+    if (result.failure) throw Error(result.failure);
+  };
+
+  for (const [fault, target] of [
+    ["post", "g0003"],
+    ["read", "g0002"],
+    ["commit", "g0003"],
+    ["file", "g0002"],
+  ]) {
+    const from = saved.active;
+
+    await Promise.all([first.fence(), replacement.fence()]);
+    assert.equal((await page(f, { q: "ничегонет" })).source, "opensearch");
+    await assert.rejects(
+      attempt(target, fault),
+      /SEARCH_MISMATCH|CONFIRMATION_LOST|ACK_LOST|SAVE_INTERRUPTED/,
+    );
+    assert.equal(saved.active, from);
+    assert.equal(await currentAlias(admin), target === "g0003" ? replacement.index : first.index);
+
+    if (fault === "post" || fault === "read") {
+      assert.equal((await page(f, { q: "ничегонет" })).source, "postgres");
+      await assert.rejects(status.post("status", {}), /Projection control unavailable/);
+      const id = saved.pending.id;
+
+      saved.pending.id = randomUUID();
+      await assert.rejects(attempt(target), /SWITCH_BUSY/);
+      saved.pending.id = id;
+    }
+
+    if (fault === "post") {
+      // Тестовая поломка второй привязкой. Оператор не вправе выбирать
+      // «правильную» из двух, даже зная ID незавершённой операции.
+      const binding = { alias, index: first.index };
+
+      await admin.request("POST", "/_aliases", { actions: [{ add: binding }] });
+
+      try {
+        await assert.rejects(attempt(target), /AMBIGUOUS_ALIAS/);
+        await assert.rejects(currentAlias(admin), /AMBIGUOUS_ALIAS/);
+        assert.equal((await page(f, { q: "ничегонет" })).source, "postgres");
+      } finally {
+        await admin.request("POST", "/_aliases", { actions: [{ remove: binding }] });
+      }
+
+      const foreign = await bootstrap(admin, os.env("admin", "g0010"));
+
+      await switchAlias(admin, "g0010", replacement.index);
+
+      try {
+        await assert.rejects(attempt(target), /FOREIGN_ALIAS/);
+        assert.equal(await currentAlias(admin), foreign);
+      } finally {
+        await switchAlias(admin, "g0003", foreign);
+      }
+    }
+
+    if (fault === "commit") {
+      assert.equal((await status.post("status", {})).generation, target);
+      await switchAlias(admin, from, replacement.index);
+      assert.equal((await page(f, { q: "ничегонет" })).source, "postgres");
+    }
+
+    const id = saved.pending.id;
+
+    await attempt(target);
+    assert.equal(operations.at(-1), id);
+    assert.equal(saved.active, target);
+    assert.equal(saved.previous, from);
+    assert.equal((await status.post("status", {})).generation, target);
+    assert.equal(await currentAlias(admin), target === "g0003" ? replacement.index : first.index);
+    assert(first.proc.exitCode === null && replacement.proc.exitCode === null);
+  }
+
+  saved.pending = { id: operations[0], from: "g0002", to: "g0003" };
+  await assert.rejects(attempt("g0003"), /STALE_SWITCH/);
+  assert.equal(await currentAlias(admin), first.index);
+  assert.equal((await status.post("status", {})).generation, "g0002");
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#recoverSwitch");
+}
+
+async function liveSwitch({ f, first, publish, admin }, replacement) {
+  const hot = await draftLot(f, "Станок Q-547");
+
+  await publishLot(f, hot);
+  await assert.rejects(replacement.verify(true), /QUEUE_NOT_EMPTY/);
+  const events = new Set();
+
+  for (const [i, to] of [replacement, first].entries()) {
+    const start = Date.now();
+    // Одна обязательная запись ждёт relay в момент открытия снимка.
+    const queued = await draftLot(f, "Принтер S-697");
+
+    await publishLot(f, queued);
+    const [pending] = await f.rows(
+      `
+      SELECT event_id AS id
+      FROM integration_events
+      WHERE aggregate_id = $1 AND stream = 'search-documents'
+    `,
+      [queued],
+    );
+    const result = await whenPending(pending.id, publish, () =>
+      to.verify(
+        true,
+        async (expected) => {
+          assert(expected.some((e) => e.auctionId === queued));
+          await cancel(f, queued);
+          await f.request(
+            i + 1,
+            `/auctions/${hot}/bids`,
+            "POST",
+            { amountMinor: String(10500 + i * 500) },
+            201,
+          );
+          f.clock(f.start - 240000);
+          const other = await draftLot(f, "Генератор J-723");
+
+          await publishLot(f, other);
+          await bid(f, other);
+          f.clock(f.start - 119000);
+          const closed = await f.closeNext();
+
+          assert.deepEqual([closed.auctionId, closed.outcome], [other, "SOLD"]);
+          f.clock(f.start + 5000);
+          const ids = await f.rows(
+            `
+        SELECT event_id AS id
+        FROM integration_events
+        WHERE stream = 'search-documents'
+          AND aggregate_id = ANY ($1)
+      `,
+            [[hot, queued, other]],
+          );
+          const fresh = ids.filter(
+            (e) => !events.has(e.id) && !expected.some((v) => v.eventId === e.id),
+          );
+
+          assert.ok(fresh.length >= 5);
+          fresh.forEach((e) => events.add(e.id));
+          await publish();
+          await Promise.all([first.fence(), replacement.fence()]);
+
+          return expected;
+        },
+        true,
+      ),
+    );
+
+    assert(result.advanced >= 3);
+    assert.equal(await currentAlias(admin), to.index);
+    assert.equal((await to.read(queued)).visible, false);
+    assert.equal((await to.read(hot)).currentMinor, 10500 + i * 500);
+    assert.ok(Date.now() - start < 90000);
+  }
+
+  await publish();
+
+  for (const gen of [first, replacement]) {
+    await gen.fence();
+    await gen.verify();
+  }
+
+  console.log("SE-08 live: %d фактов во время переключения и возврата", events.size);
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#liveSwitch");
+}
+
+async function generations(env) {
+  const { f, first, admin, publish, build, status } = env;
   const lot = await draftLot(f, "Сервер G811");
   const before = await page(f, { sort: "price_asc", limit: 5 });
   const replacement = await build("g0003", async () => {
@@ -113,16 +325,10 @@ async function generations({ f, first, admin, publish, build, status }) {
   await replacement.fence();
 
   const switchTo = async (from, to, fail = false) => {
-    assert.deepEqual(await from.proc.stop(), [0, null]);
-
-    try {
-      await to.fence();
-      if (fail) await to.verify(true, (events) => events.slice(1));
-      else await to.verify(true);
-    } finally {
-      from.proc = from.start();
-      await from.proc.waitStarted();
-    }
+    assert.equal(from.proc.exitCode, null);
+    await to.fence();
+    if (fail) await to.verify(true, (events) => events.slice(1));
+    else await to.verify(true);
   };
 
   await assert.rejects(switchTo(first, replacement, true), /DOCUMENT_MISMATCH/);
@@ -145,6 +351,8 @@ async function generations({ f, first, admin, publish, build, status }) {
   assert.equal(await currentAlias(admin), first.index);
   assert.equal((await status.post("status", {})).generation, "g0002");
 
+  await recoverSwitch(env, replacement);
+
   for (const gen of [first, replacement]) {
     const checked = await gen.verify();
 
@@ -155,6 +363,7 @@ async function generations({ f, first, admin, publish, build, status }) {
     assert((await gen.lag()).every((p) => p.committed === p.offset));
   }
 
+  await liveSwitch(env, replacement);
   console.log("SE-08: переключение и откат после одновременных изменений");
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#generations");
 }
@@ -230,12 +439,47 @@ async function outage({ f, os, first, publish, admin, reader }) {
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#outage");
 }
 
-rig(async (env) => {
+// Последняя проверка одноразового брокера: за границей архива истёк
+// диапазон, уже обработанный рабочей группой, но не кандидатом.
+async function lostSwitchRange({ f, first, build, publish, expireRange, status, admin }) {
+  const candidate = await build("g0004");
+  const id = await draftLot(f, "Принтер T-952");
+
+  await publishLot(f, id);
+  await publish();
+  await first.fence();
+  await first.verify(true, (v) => v, true);
+  const before = await candidate.lag();
+  const missed = before.filter((p) => p.committed !== p.offset);
+
+  assert.equal(missed.length, 1);
+  await expireRange(missed[0]);
+  await assert.rejects(
+    candidate.verify(true, (v) => v, true),
+    /RANGE_LOST/,
+  );
+  const after = await candidate.lag();
+
+  assert.deepEqual(
+    after.map((p) => p.committed),
+    before.map((p) => p.committed),
+  );
+  assert.equal(await currentAlias(admin), first.index);
+  assert.equal((await status.post("status", {})).generation, "g0002");
+  const result = await page(f, { q: "T-952" });
+
+  assert.equal(result.source, "opensearch");
+  assert(ids(result).includes(id));
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#lostSwitchRange");
+}
+
+rig(async function pagination(env) {
   process.env.CATALOG_ENGINE = "opensearch";
   env.first.proc = env.first.start();
   await pages(env);
   await generations(env);
   await outage(env);
+  await lostSwitchRange(env);
 }).catch((e) => {
   console.error(e);
   process.exitCode = 1;

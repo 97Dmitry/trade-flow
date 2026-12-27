@@ -83,9 +83,9 @@ func (w Writer) Import(ctx context.Context, part Part) error {
 		if err = lots.Append(lot.AuctionID, version, lot.Snapshot.Status, string(state), lot.Unavailable); err != nil {
 			return err
 		}
-		for _, b := range lot.Bids {
+		for i, b := range lot.Bids {
 			amount, err := strconv.ParseUint(b.AmountMinor, 10, 64)
-			if err != nil || amount == 0 || amount > 100000000000000 || b.Ordinal == 0 {
+			if err != nil || amount == 0 || amount > 100000000000000 || b.Ordinal != uint64(i+1) {
 				return contracts.ErrInvalid
 			}
 			at, err := time.Parse(time.RFC3339Nano, b.AcceptedAt)
@@ -93,8 +93,8 @@ func (w Writer) Import(ctx context.Context, part Part) error {
 				return err
 			}
 			end, err := time.Parse(time.RFC3339Nano, b.EndsAt)
-			if err != nil {
-				return err
+			if err != nil || !end.After(at) {
+				return contracts.ErrInvalid
 			}
 			var prev *time.Time
 			if b.PreviousEndsAt != nil {
