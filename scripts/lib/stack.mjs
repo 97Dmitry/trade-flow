@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, writeFileSync, renameSync } from "
 import { brokerSecrets } from "./stack-config.mjs";
 import { analyticsServices } from "./analytics-services.mjs";
 import { searchServices, searchGeneration } from "./search-services.mjs";
-import { image, initialize } from "./search-node.mjs";
+import { image, initialize, prepareConfig } from "./search-node.mjs";
 import { resolve } from "node:path";
 
 const profiles = {
@@ -211,8 +211,9 @@ export function stack(profile, observe = false) {
     const stat = lstatSync(pki);
     if (!stat.isDirectory() || stat.mode & 0o077 || stat.uid !== process.getuid())
       throw Error("Небезопасный каталог сертификатов");
-    env.TF_SEARCH_PKI = pki;
     env.TF_SEARCH_IMAGE = image;
+    if (profile)
+      prepareConfig(pki, [...args, "run", "--rm", "--no-deps", "-T", "search-config"], env);
   }
 
   function writer(id) {
@@ -231,7 +232,7 @@ export function stack(profile, observe = false) {
   function compose(argv, read = false) {
     const services = {
       ...(analytics ? analyticsServices(analytics) : {}),
-      ...(search ? searchServices(search, pki) : {}),
+      ...(search ? searchServices(search) : {}),
     };
 
     if (search) {

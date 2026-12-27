@@ -449,6 +449,12 @@ export const registry = [
     "CatalogEngine.list",
     ["tests/e2e/search.mjs", "catalogBrowser", "pnpm test:search"],
     ["tests/integration/search/search.test.cjs", "replay", "pnpm test:search"],
+    ["tests/support/opensearch.cjs", "privateConfig", "pnpm test:search"],
+    architecture(
+      "platform",
+      "SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку",
+    ),
+    architecture("platform", "SE-05: Compose передаёт клиентам поиска только сертификат CA"),
   ],
   [
     "SE-06",

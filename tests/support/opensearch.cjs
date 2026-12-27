@@ -1,9 +1,35 @@
+const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { resolve } = require("node:path");
 const { rmSync, mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { until } = require("./platform-round.cjs");
+
+function privateConfig(docker, id) {
+  const mounts = JSON.parse(docker("inspect", "-f", "{{json .Mounts}}", id));
+  const config = mounts.find((m) => m.Destination === "/usr/share/opensearch/config");
+
+  assert.equal(config?.Type, "volume");
+  assert.equal(config.RW, false);
+  assert(!mounts.some((m) => m.Type === "bind"));
+
+  docker(
+    "exec",
+    id,
+    "bash",
+    "-ec",
+    `
+    test "$(id -u)" != 0
+    for file in config/{ca,node,node-key}.pem config/opensearch-security/internal_users.yml; do
+      test -r "$file" && test "$(stat -c '%u:%a' "$file")" = "$(id -u):600" || exit 1
+    done
+    test ! -e config/ca.key
+    test ! -e config/node.csr
+  `,
+  );
+  console.log("TF-CHECK tests/support/opensearch.cjs#privateConfig");
+}
 
 async function opensearch(run) {
   if (!/^[a-f0-9]{16}$/.test(run) || run !== process.env.TF_RUN)
@@ -18,6 +44,7 @@ async function opensearch(run) {
   const docker = (...args) =>
     execFileSync("docker", args, { encoding: "utf8", stdio: "pipe", timeout: 60000 }).trim();
   let id;
+  let volume;
 
   function manage(action) {
     if (
@@ -35,6 +62,14 @@ async function opensearch(run) {
       id = null;
     }
 
+    if (volume) {
+      const owner = docker("volume", "inspect", "-f", '{{index .Labels "tradeflow.test"}}', volume);
+
+      assert.equal(owner, run, "Foreign volume");
+      docker("volume", "rm", volume);
+      volume = null;
+    }
+
     rmSync(dir, { recursive: true, force: true });
   }
 
@@ -42,6 +77,23 @@ async function opensearch(run) {
 
   try {
     node.initialize(tls, admin);
+    volume = docker("volume", "create", "--label", `tradeflow.test=${run}`);
+    const mount = `${volume}:/usr/share/opensearch/config`;
+
+    node.prepareConfig(tls, [
+      "run",
+      "--rm",
+      "-i",
+      "--network",
+      "none",
+      "--cap-drop=ALL",
+      "-v",
+      mount,
+      "--entrypoint",
+      "bash",
+      node.image,
+      "-ec",
+    ]);
     id = docker(
       "run",
       "--detach",
@@ -65,7 +117,8 @@ async function opensearch(run) {
       "2s",
       "--health-retries",
       "60",
-      ...node.mounts(tls).flatMap((m) => ["-v", m]),
+      "-v",
+      `${mount}:ro`,
       node.image,
     );
     await until(
@@ -78,6 +131,7 @@ async function opensearch(run) {
       "Search readiness",
       110000,
     );
+    privateConfig(docker, id);
     const base = {
       SEARCH_NODE: "https://" + docker("port", id, "9200/tcp"),
       SEARCH_CA: tls + "/ca.pem",

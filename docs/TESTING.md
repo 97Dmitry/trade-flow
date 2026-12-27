@@ -16,7 +16,7 @@
 
 `pnpm platform:check --through 3.1` добавляет проверку аналитики. Для профиля `analytics` нужны минимум 8 ГиБ памяти и 16 ГиБ диска Docker, Go с CGO и Chromium. В CI путь к браузеру передаётся через `CHROMIUM_PATH`. Проверка использует локальные контейнеры и отдельный сервер Next.js. Для ручной диагностики доступен [порядок смены поколения](runbooks/analytics-rebuild.md).
 
-`pnpm platform:check --through 3.2` добавляет поиск. Для `search` нужны 2 CPU, 8 ГиБ памяти, 16 ГиБ свободного диска Docker, OpenSSL, `vm.max_map_count` от 262144. Для `full` — 12 ГиБ памяти и 24 ГиБ диска. С `--observability` добавьте ещё 3 и 4 ГиБ соответственно. Для изолированного теста заранее получите [образ](../scripts/lib/search-node.mjs):
+`pnpm platform:check --through 3.2` добавляет поиск. Для `search` нужны 2 CPU, 8 ГиБ памяти, 16 ГиБ свободного диска Docker, OpenSSL и `tar` на хосте, `vm.max_map_count` от 262144. Для `full` — 12 ГиБ памяти и 24 ГиБ диска. С `--observability` добавьте ещё 3 и 4 ГиБ соответственно. Для изолированного теста заранее получите [образ](../scripts/lib/search-node.mjs):
 
 ```sh
 docker pull opensearchproject/opensearch:3.5.0@sha256:dbb01641baadae5104e18acd888bf05e8fdd9af3567fd30624a76ba3e5a31dec

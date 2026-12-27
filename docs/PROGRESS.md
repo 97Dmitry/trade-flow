@@ -685,3 +685,33 @@ TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1
 TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm k8s:check | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | KUBE-01 KUBE-11 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles","deploy/tests/headlamp.test.mjs#operatorPolicy"]
 TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm k8s:test:headlamp | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | KUBE-11 | ["deploy/tests/headlamp.mjs#headlampSession"]
 ```
+
+<a id="r37"></a>
+## R37 · 27.12.2026 · Доступ OpenSearch к сертификатам при разных UID
+
+SE-05, рабочая копия поверх `f99196b`. С прежними файловыми монтированиями узел OpenSearch 3.5.0 (UID 1000) завершался с `Unable to read the file ca.pem`, когда файлы `0600` принадлежали UID 1001. Ошибка совпала с [ошибкой в CI](https://github.com/97Dmitry/trade-flow/actions/runs/52169831563/job/161322092630). Фактический UID того runner не установлен.
+
+Теперь `prepareConfig` передаёт шесть файлов через стандартный ввод одноразового контейнера без сети. Пользователь образа создаёт закрытые файлы в томе конфигурации. Узел подключает его только для чтения. Клиентам Compose доступен отдельный том с `ca.pem`. Ключ CA в контейнеры не передаётся. Сохранение томов при остановке описано в [инструкции поиска](runbooks/search-reindex.md).
+
+До исправления проверки Compose и `privateConfig` выявили отсутствие отдельного тома. После исправления дополнительно проверен запуск только узла OpenSearch в конфигурациях `search` и `full` с UID 1001 у запускающего процесса и 1000 у узла: ключ узла `0600`, TLS без авторизации — `401`, с правами подготовки — `200`. Повторная подготовка успешна. После удаления одноразовых стендов сохранились те же 10 томов.
+
+Проверки: `pnpm arch:check` — 204/204; `pnpm test:search` — 13/13 модульных проверок и три изолированных запуска с `privateConfig`, включая браузер, восстановление и лимит PIT. Собраны свидетельства для SE-01…08 и архитектурной части BASE-01, BASE-06…08.
+
+```sh
+environment='Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium'
+env CI=true NX_DAEMON=false NX_NO_CLOUD=true TMPDIR=/tmp/opencode node scripts/evidence.mjs "$environment" pnpm arch:check
+flock -n artifacts env -u DATABASE_URL -u REDIS_URL -u TF_STACK -u TF_KIND CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 TMPDIR=/tmp/opencode node scripts/evidence.mjs "$environment" pnpm test:search
+node scripts/evidence.mjs --report arch:check=BASE-01,BASE-06,BASE-07,BASE-08,SE-05 test:search=SE-01,SE-02,SE-03,SE-04,SE-05,SE-06,SE-07,SE-08
+pnpm lint
+pnpm format:check
+pnpm docs:generate
+pnpm docs:check
+git diff --check HEAD
+```
+
+Следующий шаг после публикации — подтвердить `events (search)` на GitHub Actions. Удалённый запуск, `pnpm search:evaluate`, `pnpm smoke:search` и общая приёмка на этой версии не выполнялись.
+
+```text
+TF-RUN | sha256:5e3b512a018c34579ab617f97b6e34993802ca774254a9b8202c711ef803ec03 | pnpm arch:check | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | BASE-01 BASE-06 BASE-07 BASE-08 SE-05 | ["tests/architecture/delivery.test.mjs#BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub","tests/architecture/nx-graph.test.mjs#BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера","tests/architecture/go-project.test.mjs#BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета","tests/architecture/nx-graph.test.mjs#свежий граф Nx: все проекты, теги и зависимости, включая web → contracts","tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs.test.mjs#BASE-07: из README доступны путь ставки, full, проверка отказа и измерения","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон","tests/architecture/platform.test.mjs#BASE-08: версия, профиль и обязательные команды проверяются до старта стенда","tests/architecture/platform.test.mjs#SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку","tests/architecture/platform.test.mjs#SE-05: Compose передаёт клиентам поиска только сертификат CA"]
+TF-RUN | sha256:5e3b512a018c34579ab617f97b6e34993802ca774254a9b8202c711ef803ec03 | pnpm test:search | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 SE-06 SE-07 SE-08 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет","tests/support/opensearch.cjs#privateConfig","tests/integration/search/pages.test.cjs#pages","tests/integration/search/pages.test.cjs#snapshotBudget","tests/e2e/search.mjs#emptyNavigation","tests/e2e/search.mjs#continuationBrowser","tests/integration/search/pages.test.cjs#outage","tests/integration/search/pages.test.cjs#generations","tests/integration/search/pages.test.cjs#recoverSwitch","tests/integration/search/pages.test.cjs#liveSwitch","tests/integration/search/pages.test.cjs#lostSwitchRange"]
+```

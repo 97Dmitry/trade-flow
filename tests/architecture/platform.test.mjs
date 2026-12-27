@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { parse } from "yaml";
 import { checkExample } from "../../scripts/lib/check-example.mjs";
 import { plan, requireChecks } from "../../scripts/lib/platform.mjs";
 import { analyticsServices } from "../../scripts/lib/analytics-services.mjs";
+import { prepareConfig } from "../../scripts/lib/search-node.mjs";
 import { searchGeneration, searchServices } from "../../scripts/lib/search-services.mjs";
 import { search } from "../../scripts/search.mjs";
 import { definition } from "../../scripts/lib/stack.mjs";
@@ -52,7 +56,7 @@ test("v4.0: Helm, GitOps и отдельные профили требуют с�
 test("Каталог: отдельные полномочия индексаторов, проверенный режим и зависимости профиля", () => {
   const known = ["g0001", "g0002"];
   const state = { known, active: known[0], engine: "opensearch" };
-  const services = searchServices(state, "/pki");
+  const services = searchServices(state);
 
   for (const id of known) {
     const service = services["search-indexer-" + id];
@@ -65,7 +69,7 @@ test("Каталог: отдельные полномочия индексато
     );
   }
 
-  assert.throws(() => searchServices({ ...state, active: null }, "/pki"));
+  assert.throws(() => searchServices({ ...state, active: null }));
   for (const id of ["g001", "g00001", "g1234567", "../secret"])
     assert.throws(() => searchGeneration(id));
   const full = definition("full");
@@ -74,6 +78,50 @@ test("Каталог: отдельные полномочия индексато
   assert.deepEqual(full.profiles, []);
   assert.equal(requireChecks("3.2", plan("3.2")).get("test:search").size, 8);
   assert.equal(requireChecks("3.2", plan("3.2")).get("search:evaluate").size, 1);
+});
+
+test("SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "tf-search-config-"));
+  const key = join(dir, "node-key.pem");
+
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ["ca.pem", "node.pem", "node-key.pem"])
+    writeFileSync(join(dir, name), "fixture", { mode: 0o600 });
+  chmodSync(key, 0o640);
+  assert.throws(() => prepareConfig(dir, []), /Небезопасный файл OpenSearch: node-key\.pem/);
+  chmodSync(key, 0o600);
+  symlinkSync(key, join(dir, "users.yml"));
+  assert.throws(() => prepareConfig(dir, []), /Небезопасный файл OpenSearch: users\.yml/);
+});
+
+test("SE-05: Compose передаёт клиентам поиска только сертификат CA", () => {
+  const { services } = parse(readFileSync("infra/search.yml", "utf8"), { merge: true });
+  const indexers = searchServices({ known: ["g0001"], active: null, engine: "postgres" });
+  const config = "search-config:/usr/share/opensearch/config";
+
+  assert(services.opensearch.volumes.includes(`${config}:ro`));
+  assert.equal(services["search-config"].network_mode, "none");
+  assert.deepEqual(services["search-config"].cap_drop, ["ALL"]);
+  assert.deepEqual(services["search-config"].volumes, [
+    config,
+    "search-ca:/usr/share/opensearch/data",
+  ]);
+
+  for (const name of [
+    "search",
+    "search-bootstrap",
+    "search-verify",
+    "search-import",
+    "search-indexer-g0001",
+  ]) {
+    const client = services[name] ?? indexers[name];
+
+    assert.equal(client.environment.SEARCH_CA, "/tls/ca.pem");
+    assert.deepEqual(
+      client.volumes.filter((v) => v !== "search-import:/incoming:ro"),
+      ["search-ca:/tls:ro"],
+    );
+  }
 });
 
 test("Каталог: отказ при догоне сохраняет работающий обработчик без переноса alias", () => {

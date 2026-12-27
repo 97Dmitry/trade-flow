@@ -1,5 +1,3 @@
-import { mounts } from "./search-node.mjs";
-
 export function searchGeneration(id) {
   if (typeof id !== "string" || !/^g(?:\d{4}|[1-9]\d{4,5})$/.test(id))
     throw Error("Укажите поколение g0001…g999999 без лишних нулей");
@@ -7,7 +5,7 @@ export function searchGeneration(id) {
   return id;
 }
 
-export function searchServices({ known, active, engine }, dir) {
+export function searchServices({ known, active, engine }) {
   if (
     new Set(known).size !== known.length ||
     (active !== null && !known.includes(active)) ||
@@ -16,7 +14,7 @@ export function searchServices({ known, active, engine }, dir) {
   )
     throw Error("Некорректный режим каталога или поколение поиска");
 
-  const services = { opensearch: { volumes: mounts(dir) } };
+  const services = {};
 
   for (const id of known) {
     searchGeneration(id);
@@ -31,7 +29,7 @@ export function searchServices({ known, active, engine }, dir) {
         opensearch: { condition: "service_healthy" },
         relay: { condition: "service_started" },
       },
-      volumes: ["${TF_SEARCH_PKI:?}/ca.pem:/tls/ca.pem:ro"],
+      volumes: ["search-ca:/tls:ro"],
       environment: {
         SEARCH_GENERATION: id,
         SEARCH_USER: "tf_writer_" + id,
