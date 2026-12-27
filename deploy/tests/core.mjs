@@ -4,7 +4,8 @@ import { up } from "../scripts/release.mjs";
 import { report } from "../scripts/report.mjs";
 import { isolated, history, preserved } from "./support.mjs";
 import { originCheck, edgeRound } from "./edge.mjs";
-import { network, telemetry } from "./network.mjs";
+import { network, telemetry, roleFailure } from "./network.mjs";
+import { promtool } from "./promtool.mjs";
 import { statistics, rolling } from "./rolling.mjs";
 import { resumeWithData } from "./resume.mjs";
 import { scale } from "./scale.mjs";
@@ -26,6 +27,7 @@ async function coldStart(c) {
   assert.equal(c.get("pvc").items.length, 0);
   await up(c);
   assert.equal(c.s.release.revision, 1);
+  promtool();
   report(c, "startup");
   const empty = await history(c);
 
@@ -37,6 +39,7 @@ async function coldStart(c) {
 
   await telemetry(c);
   await scale(c, sale.session);
+  await roleFailure(c);
   const before = await history(c);
 
   assert.equal(before.bids, 2);

@@ -507,6 +507,7 @@ export const registry = [
     "deploy/scripts/render.mjs",
     "render",
     ["deploy/charts/tradeflow/tests/charts.test.mjs", "renderProfiles", "pnpm k8s:check"],
+    ["deploy/charts/tradeflow/tests/charts.test.mjs", "roleAlerts", "pnpm k8s:check"],
   ],
   [
     "KUBE-02",
@@ -536,6 +537,8 @@ export const registry = [
     "line:kind: HorizontalPodAutoscaler",
     ["deploy/tests/scale.mjs", "scale", "pnpm k8s:test:core"],
     ["deploy/tests/network.mjs", "independentSeries", "pnpm k8s:test:core"],
+    ["deploy/tests/network.mjs", "roleFailure", "pnpm k8s:test:core"],
+    ["deploy/tests/promtool.mjs", "promtool", "pnpm k8s:test:core"],
   ],
   [
     "KUBE-06",

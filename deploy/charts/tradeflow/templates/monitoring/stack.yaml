@@ -36,6 +36,15 @@ data:
             for: 30s
             labels: {severity: warning}
             annotations: {summary: "Не удаётся прочитать метрики процесса"}
+          {{- if not .Values.paused }}
+          {{- range $role,$port := $metrics }}
+          - alert: TradeFlowRoleMissing
+            expr: absent(up{job="{{ $role }}"})
+            for: 90s
+            labels: {severity: warning, job: "{{ $role }}"}
+            annotations: {summary: "Нет целей обязательной роли"}
+          {{- end }}
+          {{- end }}
   datasources.yaml: |
     apiVersion: 1
     datasources:
