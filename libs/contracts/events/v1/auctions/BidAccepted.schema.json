@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "bidId",
+    "bidderOrgId",
+    "ordinal",
+    "amountMinor",
+    "acceptedAt",
+    "previousEndsAt",
+    "snapshot"
+  ],
+  "properties": {
+    "bidId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "bidderOrgId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "ordinal": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "amountMinor": { "$ref": "../envelope.schema.json#/definitions/minor" },
+    "acceptedAt": { "$ref": "../envelope.schema.json#/definitions/instant" },
+    "previousEndsAt": { "$ref": "../envelope.schema.json#/definitions/instant" },
+    "snapshot": { "$ref": "../envelope.schema.json#/definitions/snapshot" }
+  }
+}

@@ -117,7 +117,7 @@ export function goObserver(keys) {
 export function observer(command) {
   const tests = bindings(command);
   const go = goObserver(tests.filter((test) => test.go).map((test) => test.key));
-  const nodeTest = command === "pnpm test" || command === "pnpm arch:check";
+  const nodeTest = ["pnpm test", "pnpm arch:check", "pnpm events:check"].includes(command);
   const pending = new Map(
     tests
       .filter((test) => !test.go)

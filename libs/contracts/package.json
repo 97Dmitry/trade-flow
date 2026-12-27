@@ -11,12 +11,20 @@
     "./client": {
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
+    },
+    "./events": {
+      "types": "./dist/src/events.d.ts",
+      "default": "./dist/src/events.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && cp api.d.ts dist/api.d.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "ajv": "8.21.0",
+    "ajv-formats": "3.0.1"
   },
   "devDependencies": {
     "typescript": "7.1.2"

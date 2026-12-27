@@ -249,7 +249,7 @@ export function publicEntries(files, pkg, fail) {
   const exports = pkg.json.exports ?? {};
   const allowed =
     pkg.id === "contracts"
-      ? [".", "./client", "./api", "./realtime"]
+      ? [".", "./client", "./api", "./realtime", "./events"]
       : [".", "./nest", "./persistence"];
   if (["auction", "identity", "organization", "ledger", "platform"].includes(pkg.id))
     allowed.push("./cli");

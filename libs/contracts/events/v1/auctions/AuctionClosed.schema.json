@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["snapshot", "closedAt", "winningBidId"],
+  "properties": {
+    "snapshot": { "$ref": "../envelope.schema.json#/definitions/snapshot" },
+    "closedAt": { "$ref": "../envelope.schema.json#/definitions/instant" },
+    "winningBidId": {
+      "anyOf": [{ "$ref": "../envelope.schema.json#/definitions/id" }, { "type": "null" }]
+    }
+  }
+}

@@ -241,6 +241,22 @@ export const registry = [
     finance,
     ["scripts/restore.mjs", "verifyRestore", "pnpm test:smoke"],
   ],
+  [
+    "EV-07",
+    "apps/analytics/internal/contracts/event.go",
+    "Decode",
+    [
+      "tests/contracts/events/events.test.mjs",
+      "EV-07: канонические суммы, версии, закрытый документ и совместимый читатель",
+      "pnpm events:check",
+    ],
+    ...["contracts", "race"].map((suite) => [
+      "apps/analytics/internal/contracts/compatibility_test.go",
+      "TestCompatibility",
+      `pnpm test:go:${suite}`,
+      "tradeflow.local/analytics/internal/contracts",
+    ]),
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

@@ -73,3 +73,16 @@ test("Проверки и автоисправления охватывают у
     assert.match(scripts[command], /\bbenchmarks\b/);
   }
 });
+
+test("Renovate обрабатывает go.mod аналитики вместе с косвенными зависимостями", () => {
+  const config = JSON.parse(readFileSync("renovate.json", "utf8"));
+  const rules = config.packageRules.filter(
+    (rule) =>
+      rule.matchManagers?.includes("gomod") &&
+      rule.matchFileNames?.includes("apps/analytics/go.mod"),
+  );
+
+  assert(rules.some((rule) => rule.postUpdateOptions?.includes("gomodTidy")));
+  assert(rules.some((rule) => rule.matchDepTypes?.includes("indirect") && rule.enabled === true));
+  assert.equal(config.automerge, false);
+});

@@ -1,0 +1,27 @@
+{
+  "eventId": "6c663665-ae3a-4f68-a96b-921c82224211",
+  "eventType": "BidAccepted",
+  "schemaVersion": 1,
+  "auctionId": "96d0bb82-b07d-49d4-ae45-ec94eef1475c",
+  "aggregateVersion": "4",
+  "occurredAt": "2026-12-26T12:00:40.000Z",
+  "data": {
+    "bidId": "10e9132d-f31d-4324-811c-6a86ddd2d4a0",
+    "bidderOrgId": "c57ad196-5c49-432c-8b7f-67031053e9be",
+    "ordinal": 2,
+    "amountMinor": "10500000",
+    "acceptedAt": "2026-12-26T12:00:40.000Z",
+    "previousEndsAt": "2026-12-26T12:02:00.000Z",
+    "snapshot": {
+      "sellerOrgId": "72ac93e2-8231-40be-937f-0fb38b583085",
+      "categoryCode": "equipment",
+      "city": "Омск",
+      "startsAt": "2026-12-26T12:00:00.000Z",
+      "endsAt": "2026-12-26T12:02:00.000Z",
+      "status": "PUBLISHED",
+      "startMinor": "10000000",
+      "currentMinor": "10500000",
+      "bidCount": 2
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "eventId": "de2e7669-e6a0-437b-a71f-63d2f7c6bcc9",
+  "eventType": "AuctionSearchDocumentChanged",
+  "schemaVersion": 1,
+  "auctionId": "96d0bb82-b07d-49d4-ae45-ec94eef1475c",
+  "aggregateVersion": "6",
+  "occurredAt": "2026-12-26T12:02:22.000Z",
+  "data": {
+    "visible": false,
+    "document": { "bidderOrgId": "c57ad196-5c49-432c-8b7f-67031053e9be" }
+  }
+}

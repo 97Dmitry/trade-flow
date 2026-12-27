@@ -1,0 +1,189 @@
+{
+  "asyncapi": "3.0.0",
+  "info": {
+    "title": "TradeFlow",
+    "version": "1.0.0"
+  },
+  "defaultContentType": "application/json",
+  "channels": {
+    "auctions": {
+      "address": "tradeflow.auctions.v1",
+      "messages": {
+        "AuctionCancelled": {
+          "name": "AuctionCancelled",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/0"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "auctionId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        },
+        "AuctionClosed": {
+          "name": "AuctionClosed",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/1"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "auctionId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        },
+        "AuctionPublished": {
+          "name": "AuctionPublished",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/2"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "auctionId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        },
+        "BidAccepted": {
+          "name": "BidAccepted",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/3"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "auctionId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        }
+      }
+    },
+    "settlements": {
+      "address": "tradeflow.settlements.v1",
+      "messages": {
+        "DealSettled": {
+          "name": "DealSettled",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/4"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "auctionId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        }
+      }
+    },
+    "search-documents": {
+      "address": "tradeflow.search-documents.v1",
+      "messages": {
+        "AuctionSearchDocumentChanged": {
+          "name": "AuctionSearchDocumentChanged",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/5"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "auctionId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        }
+      }
+    },
+    "notifications": {
+      "address": "tradeflow.notifications.v1",
+      "messages": {
+        "NotificationRecorded": {
+          "name": "NotificationRecorded",
+          "payload": {
+            "schemaFormat": "application/schema+json;version=draft-07",
+            "schema": {
+              "$ref": "./events/v1/contract.generated.json#/oneOf/6"
+            }
+          },
+          "bindings": {
+            "kafka": {
+              "key": {
+                "type": "string",
+                "format": "uuid",
+                "description": "recipientUserId"
+              },
+              "bindingVersion": "0.5.0"
+            }
+          }
+        }
+      }
+    }
+  },
+  "operations": {
+    "publish-auctions": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/auctions"
+      }
+    },
+    "publish-settlements": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/settlements"
+      }
+    },
+    "publish-search-documents": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/search-documents"
+      }
+    },
+    "publish-notifications": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/notifications"
+      }
+    }
+  }
+}

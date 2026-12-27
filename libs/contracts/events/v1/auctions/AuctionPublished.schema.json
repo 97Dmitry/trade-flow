@@ -1,0 +1,6 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["snapshot"],
+  "properties": { "snapshot": { "$ref": "../envelope.schema.json#/definitions/snapshot" } }
+}

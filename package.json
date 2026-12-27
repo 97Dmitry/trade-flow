@@ -12,6 +12,11 @@
     "dev": "node scripts/dev.mjs",
     "test:dev": "node scripts/dev.mjs --check",
     "build": "nx run-many --target=build",
+    "build:node": "nx run-many --target=build --exclude=analytics",
+    "test:node": "node --test k6/test/*.test.mjs && nx run-many --target=test --exclude=analytics --output-style=static",
+    "test:go:contracts": "go -C apps/analytics test -mod=readonly -json -count=1 ./internal/contracts",
+    "test:go:race": "go -C apps/analytics test -mod=readonly -json -count=1 -race ./...",
+    "check:go": "node scripts/check-go.mjs",
     "lint": "oxlint --deny-warnings apps libs scripts k6 tests tools benchmarks",
     "format": "oxfmt --write .oxfmtrc.json .oxlintrc.json renovate.json apps libs scripts k6 tests tools benchmarks && pnpm lint:fix",
     "format:check": "oxfmt --check .oxfmtrc.json .oxlintrc.json renovate.json apps libs scripts k6 tests tools benchmarks",
@@ -30,6 +35,8 @@
     "docs:check": "node scripts/docs.mjs",
     "db:migrate": "nx run cli:db:migrate",
     "api:generate": "node scripts/contract.mjs --write",
+    "events:generate": "node scripts/event-contract.mjs --write",
+    "events:check": "node scripts/event-contract.mjs && pnpm --filter @tradeflow/contracts build && node --test tests/contracts/events/*.test.mjs",
     "api:check": "node scripts/contract.mjs && tsc -p libs/contracts",
     "ledger:check": "nx run cli:ledger:check",
     "demo:seed": "nx run cli:demo:seed",
@@ -41,6 +48,7 @@
     "lint:fix": "oxlint --fix --deny-warnings apps libs scripts k6 tests tools benchmarks"
   },
   "devDependencies": {
+    "json-schema-to-typescript": "17.0.2",
     "nx": "24.2.1",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",

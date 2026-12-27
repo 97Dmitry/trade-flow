@@ -1,0 +1,27 @@
+{
+  "name": "analytics",
+  "projectType": "application",
+  "tags": ["scope:analytics", "type:app"],
+  "implicitDependencies": ["@tradeflow/contracts"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["{projectRoot}/**/*", "{workspaceRoot}/libs/contracts/events/**/*"],
+      "outputs": ["{workspaceRoot}/dist/analytics"],
+      "options": {
+        "cwd": "apps/analytics",
+        "command": "go build -mod=readonly -o ../../dist/analytics/ ./cmd/..."
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["{projectRoot}/**/*", "{workspaceRoot}/libs/contracts/events/**/*"],
+      "options": {
+        "cwd": "apps/analytics",
+        "command": "go test -mod=readonly -count=1 ./..."
+      }
+    }
+  }
+}

@@ -8,6 +8,14 @@ function ts(id, type, root, nxName = `@tradeflow/${id}`) {
 
 export const projects = [
   ...["api", "web", "cli", "worker"].map((id) => ts(id, "app", `apps/${id}`, id)),
+  {
+    id: "analytics",
+    root: "apps/analytics",
+    nxName: "analytics",
+    type: "app",
+    language: "go",
+    checks: ["packages", "schemas"],
+  },
   ts("contracts", "contract", "libs/contracts"),
   ts("platform", "platform", "libs/backend/platform"),
   ...["auction", "ledger", "organization", "identity", "notifications", "audit", "reporting"].map(

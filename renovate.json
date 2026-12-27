@@ -1,11 +1,35 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:best-practices", "helpers:pinGitHubActionDigests"],
+  "extends": ["config:best-practices"],
   "automerge": false,
   "prConcurrentLimit": 4,
   "packageRules": [
     { "matchPackageNames": ["@nestjs/**"], "groupName": "NestJS" },
     { "matchPackageNames": ["@opentelemetry/**"], "groupName": "OpenTelemetry" },
-    { "matchPackageNames": ["typescript"], "groupName": "TypeScript" }
+    { "matchPackageNames": ["typescript"], "groupName": "TypeScript" },
+    {
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["apps/analytics/go.mod"],
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["apps/analytics/go.mod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true,
+      "groupName": "Go analytics: indirect dependencies"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["apps/analytics/go.mod"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump",
+      "groupName": "Go toolchain"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["golang"],
+      "groupName": "Go toolchain"
+    }
   ]
 }

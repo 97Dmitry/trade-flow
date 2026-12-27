@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dealId", "winningBidId", "sellerOrgId", "buyerOrgId", "amountMinor", "settledAt"],
+  "properties": {
+    "dealId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "winningBidId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "sellerOrgId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "buyerOrgId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "amountMinor": { "$ref": "../envelope.schema.json#/definitions/minor" },
+    "settledAt": { "$ref": "../envelope.schema.json#/definitions/instant" }
+  }
+}

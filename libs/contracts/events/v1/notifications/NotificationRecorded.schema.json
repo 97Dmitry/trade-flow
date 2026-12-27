@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["notificationId", "recipientUserId", "orgId", "kind", "recordedAt"],
+  "properties": {
+    "notificationId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "recipientUserId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "orgId": { "$ref": "../envelope.schema.json#/definitions/id" },
+    "kind": { "enum": ["OUTBID", "SOLD", "WON", "LOST", "UNSOLD"] },
+    "recordedAt": { "$ref": "../envelope.schema.json#/definitions/instant" }
+  }
+}

@@ -22,14 +22,14 @@ const allowed = {
   notifications: ["platform"],
   audit: ["platform"],
   reporting: ["platform"],
-  platform: [],
+  platform: ["contracts"],
   contracts: [],
   web: ["contracts"],
   search: ["contracts", "platform"],
   "notifications-delivery": ["contracts", "platform"],
 };
 const database =
-  /^(?:typeorm|pg|postgres|ioredis|redis|@nestjs|@prisma|kafkajs|@confluentinc|@opensearch-project|@clickhouse|node-rdkafka)(?:\/|$)/;
+  /^(?:typeorm|pg|postgres|ioredis|redis|@nestjs|@prisma|kafkajs|@platformatic\/kafka|@confluentinc|@opensearch-project|@clickhouse|node-rdkafka)(?:\/|$)/;
 const layers = ["app", "views", "widgets", "features", "entities", "shared"];
 const transport = /(?:\.controller|\.gateway)\.ts$|\/controllers\//;
 const pure = /\/(?:money|auction-clock|auction-version|wallet-version|merge-snapshot)\.ts$/;
@@ -153,7 +153,15 @@ export function boundary(from, to, name, entries, legacy) {
 }
 
 const owners = {
-  platform: ["outbox", "idempotency_keys"],
+  platform: [
+    "outbox",
+    "idempotency_keys",
+    "integration_events",
+    "event_sequences",
+    "event_deliveries",
+    "projection_runs",
+    "quarantine_cases",
+  ],
   ledger: [
     "wallets",
     "holds",
