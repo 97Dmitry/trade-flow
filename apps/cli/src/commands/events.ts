@@ -18,6 +18,14 @@ import {
 
 const name = /^[a-z0-9-]{1,48}$/;
 
+function replacement(action?: string, id?: string, hash?: string) {
+  if (!action && hash === undefined) return;
+  if (!id || (action !== "preview" && action !== "apply" && action !== "abandon"))
+    throw Error("INVALID_REPLACEMENT");
+
+  return { action, id, hash } as const;
+}
+
 export async function runEvents(command: string, args: string[]) {
   if (command === "events:bootstrap" && !args.length)
     return bootstrapTopics(brokerAccess("ddl"), Number(process.env.TF_RF ?? "1"));
@@ -27,7 +35,7 @@ export async function runEvents(command: string, args: string[]) {
 
   if (command === "events:check-search") {
     const {
-      values: { generation, activate, operation, from, live },
+      values: { generation, activate, operation, from, live, replace, plan, withdraw },
     } = parseArgs({
       args,
       options: {
@@ -36,6 +44,9 @@ export async function runEvents(command: string, args: string[]) {
         operation: { type: "string" },
         from: { type: "string" },
         live: { type: "boolean" },
+        replace: { type: "string" },
+        plan: { type: "string" },
+        withdraw: { type: "boolean" },
       },
     });
     if (!generation || !/^g\d{4,6}$/.test(generation) || !process.env.SEARCH_PASSWORD)
@@ -47,6 +58,7 @@ export async function runEvents(command: string, args: string[]) {
         !/^(none|g\d{4,6})$/.test(from ?? ""))
     )
       throw Error("INVALID_SWITCH");
+    if (withdraw && (!operation || !activate || replace || plan)) throw Error("INVALID_SWITCH");
 
     // Передаём только разрешённые поисковые документы. У дочернего процесса
     // нет параметров подключения к основной БД, Kafka и исходному архиву.
@@ -88,6 +100,7 @@ export async function runEvents(command: string, args: string[]) {
       activate
         ? {
             id: operation,
+            withdraw,
             from: from === "none" ? null : from,
             read: async () => search("alias"),
             move: async (previous) => {
@@ -96,6 +109,7 @@ export async function runEvents(command: string, args: string[]) {
           }
         : undefined,
       live ? async (pairs) => search("compare", null, pairs) : undefined,
+      replacement(replace, operation, plan),
     );
   }
 
@@ -106,10 +120,14 @@ export async function runEvents(command: string, args: string[]) {
         generation: { type: "string" },
         activate: { type: "boolean" },
         live: { type: "boolean" },
+        operation: { type: "string" },
+        replace: { type: "string" },
+        plan: { type: "string" },
       },
     });
     const g = values.generation;
     if (!g || !process.env.CH_PASSWORD) throw Error("INVALID_CONFIGURATION");
+    if (values.operation && !values.replace) throw Error("INVALID_REPLACEMENT");
 
     return verifyAnalytics(
       url,
@@ -144,6 +162,7 @@ export async function runEvents(command: string, args: string[]) {
       },
       values.activate,
       values.live,
+      replacement(values.replace, values.operation, values.plan),
     );
   }
 

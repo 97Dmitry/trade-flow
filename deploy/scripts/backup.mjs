@@ -18,6 +18,8 @@ const tables = {
   projection_runs: "consumer, generation",
   projection_progress: "group_name, topic, partition_no",
   projection_checks: "id",
+  projection_replacements: "operation_id",
+  search_withdrawals: "operation_id",
   ledger_reconciliations: "job_name, slot_start",
 };
 const hashes = Object.entries(tables)

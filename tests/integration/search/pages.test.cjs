@@ -4,6 +4,7 @@ const { rig } = require("./rig.cjs");
 const { Worker } = require("node:worker_threads");
 const { once } = require("node:events");
 const { randomUUID } = require("node:crypto");
+const { replacement: replaceProjection, missingSource } = require("../../support/replacement.cjs");
 const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
 const { whenPending } = require("../../support/pending-delivery.cjs");
@@ -610,6 +611,73 @@ async function lostSwitchRange({ f, first, build, publish, expireRange, status, 
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#lostSwitchRange");
 }
 
+async function replaceDamaged(env) {
+  const { f, first, build, admin, status, publish, expireRange } = env;
+  const intent = { id: randomUUID(), from: first.gen };
+  const current = await replaceProjection({
+    f,
+    consumer: "search",
+    source: first,
+    build: async (gen) => {
+      const run = await build(gen);
+
+      await run.fence();
+
+      if (gen === "g0006") {
+        const execute = (withdraw) =>
+          run.verify(true, undefined, false, undefined, false, { ...intent, withdraw });
+
+        await assert.rejects(execute(false), /OPEN_QUARANTINE/);
+        assert.equal((await execute(true)).phase, "abandoned");
+        assert.equal((await execute(true)).phase, "abandoned");
+        await assert.rejects(execute(false), /STALE_SWITCH/);
+        assert.equal(await currentAlias(admin), first.index);
+      }
+
+      return run;
+    },
+    apply: (run, plan) => run.verify(true, undefined, true, plan),
+    inspect: async (run) => assert.equal(await currentAlias(admin), run.index),
+    afterEffect: async (run, operation) => {
+      await assert.rejects(run.verify(true, undefined, true, operation, true), /REPLY_LOST/);
+      assert.equal(await currentAlias(admin), run.index);
+      await assert.rejects(status.post("status", {}));
+    },
+  });
+
+  // Позиция уже активной группы недоступна. Потребитель A не перезапускается.
+  const id = await draftLot(f, "Принтер T-953");
+
+  await publishLot(f, id);
+  await publish();
+  const missed = (await current.lag()).filter((p) => p.committed !== p.offset);
+
+  assert.equal(missed.length, 1);
+  await expireRange(missed[0]);
+  const next = await build("g0008");
+
+  await next.fence();
+  await assert.rejects(next.verify(true, undefined, true), /RANGE_LOST/);
+  const preview = await next.verify(true, undefined, true, { action: "preview", id: randomUUID() });
+
+  assert.equal(preview.lost.length, 1);
+  await next.verify(true, undefined, true, { action: "apply", id: preview.id, hash: preview.hash });
+  assert.equal(await currentAlias(admin), next.index);
+  assert.equal((await status.post("status", {})).generation, next.gen);
+  assert.equal(
+    (await current.lag()).find((p) => p.partition === missed[0].partition).committed,
+    missed[0].committed,
+  );
+  await assert.rejects(current.verify(true, undefined, true), /PROJECTION_NOT_READY/);
+  const reserve = await build("g0009");
+
+  await missingSource(f, next, "search-documents", () =>
+    reserve.verify(true, undefined, true, { action: "preview", id: randomUUID() }),
+  );
+  assert.equal(await currentAlias(admin), next.index);
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#replaceDamaged");
+}
+
 rig(async function pagination(env) {
   process.env.CATALOG_ENGINE = "opensearch";
   env.first.proc = env.first.start();
@@ -618,6 +686,7 @@ rig(async function pagination(env) {
   await generations(env);
   await outage(env);
   await lostSwitchRange(env);
+  await replaceDamaged(env);
 }).catch((e) => {
   console.error(e);
   process.exitCode = 1;

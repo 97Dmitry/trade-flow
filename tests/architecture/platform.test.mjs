@@ -11,6 +11,8 @@ import { analyticsServices } from "../../scripts/lib/analytics-services.mjs";
 import { prepareConfig } from "../../scripts/lib/search-node.mjs";
 import { searchGeneration, searchServices } from "../../scripts/lib/search-services.mjs";
 import { search } from "../../scripts/search.mjs";
+import { analytics } from "../../scripts/analytics.mjs";
+import { replacementArgs } from "../../scripts/lib/replace.mjs";
 import { definition } from "../../scripts/lib/stack.mjs";
 
 test("Совместимый запуск: автономные режимы проверяются вместе с параметрами Compose", () => {
@@ -183,6 +185,79 @@ test("SE-08: после обрыва до сохранения активног�
   assert.equal(operations[0], operations[1]);
   assert.equal(saved.active, "g0002");
   assert.equal(saved.previous, "g0001");
+  assert.equal(saved.pending, undefined);
+});
+
+test("SE-08: отзыв намерения требует своего UUID и доказанного отсутствия эффекта", () => {
+  const id = "ec4ab55b-d5bc-4cef-aa77-e91f3c1b6d33";
+  const pending = { id, from: "g0001", to: "g0002" };
+  const state = { known: ["g0001", "g0002", "g0003"], active: "g0001", pending };
+  let uncertain = true;
+  const stack = {
+    search: state,
+    save() {},
+    compose(args) {
+      assert(args.includes("--withdraw") && args.includes(id));
+      if (uncertain) throw Error("EFFECT_POSSIBLE");
+
+      return JSON.stringify({ id, phase: "abandoned" });
+    },
+  };
+  const options = replacementArgs(["--generation", "g0002", "--operation", id, "--abandon"]);
+
+  assert.throws(() => search(stack, "replace", { ...options, to: "g0003" }), /UUID/);
+  assert.throws(() => search(stack, "replace", { ...options, id: id.replace("e", "f") }), /UUID/);
+  assert.throws(() => search(stack, "replace", options), /EFFECT_POSSIBLE/);
+  assert.deepEqual(state.pending, pending);
+  uncertain = false;
+  search(stack, "replace", options);
+  assert.equal(state.pending, undefined);
+  assert.equal(state.active, "g0001");
+});
+
+test("AN-06: повтор замены после обрыва перезапуска читателя", () => {
+  const preview = replacementArgs(["--generation", "g0002", "--preview"]);
+  const apply = { ...preview, hash: "a".repeat(64), action: "apply" };
+  let saved = { known: ["g0001", "g0002"], active: "g0001" };
+  const routes = [];
+  const attempt = (crash) =>
+    analytics(
+      {
+        analytics: structuredClone(saved),
+        save() {
+          saved = structuredClone(this.analytics);
+        },
+        compose(args) {
+          if (args[0] === "up") {
+            if (args.includes("api")) routes.push(saved.active);
+            if (crash && saved.active === "g0002") throw Error("RESTART_FAILED");
+
+            return;
+          }
+
+          assert(args.includes("--live") && args.includes(apply.id));
+          if (args.includes("preview"))
+            return JSON.stringify({
+              id: apply.id,
+              hash: apply.hash,
+              from: "tf.local.analytics.g0001",
+              to: "tf.local.analytics.g0002",
+            });
+          assert.equal(saved.pending.id, apply.id);
+          assert(args.includes(apply.hash));
+
+          return JSON.stringify({ id: apply.id, phase: "committed" });
+        },
+      },
+      "replace",
+      apply,
+    );
+
+  assert.throws(() => attempt(true), /RESTART_FAILED/);
+  assert.equal(saved.pending.id, apply.id);
+  attempt(false);
+  assert.deepEqual(routes, [null, "g0002", "g0002"]);
+  assert.equal(saved.active, "g0002");
   assert.equal(saved.pending, undefined);
 });
 

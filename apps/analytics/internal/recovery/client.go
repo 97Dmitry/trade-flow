@@ -25,6 +25,7 @@ type Client struct {
 // Status is embedded in the strict report contract. Consumer diagnostics stay
 // in the private control response and cannot extend that contract.
 type Status struct {
+	Blocked      bool       `json:"-"`
 	Freshness    string     `json:"freshness"`
 	LastVerified *time.Time `json:"lastVerifiedAt"`
 	Measured     *time.Time `json:"measuredAt"`
@@ -32,6 +33,7 @@ type Status struct {
 }
 type measurement struct {
 	Status
+	Blocked    bool     `json:"blocked"`
 	Generation string   `json:"generation"`
 	LagRecords *float64 `json:"lagRecords,string"`
 }
@@ -115,6 +117,10 @@ func (c *Client) measure(ctx context.Context) measurement {
 	unknown := measurement{Status: Status{Freshness: "unknown", Gaps: []string{"TELEMETRY_UNAVAILABLE"}}}
 	if c.Post(ctx, "status", struct{}{}, &s) != nil || s.Measured == nil ||
 		"tf.local.analytics."+s.Generation != c.group || s.Gaps == nil {
+		return unknown
+	}
+	if s.Blocked {
+		unknown.Status.Blocked = true
 		return unknown
 	}
 	if age := time.Since(*s.Measured); age >= 15*time.Second || age < 0 ||

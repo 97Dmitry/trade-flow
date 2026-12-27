@@ -165,6 +165,10 @@ func New(reader clickhouse.Reader, generation string, key []byte, control *recov
 			sctx, done := context.WithTimeout(ctx, 600*time.Millisecond)
 			status := control.Status(sctx)
 			done()
+			if status.Blocked {
+				reject(w, 503, "ANALYTICS_UNAVAILABLE")
+				return
+			}
 			if status.LastVerified != nil {
 				verified.Set(float64(status.LastVerified.Unix()))
 			} else {

@@ -170,7 +170,14 @@ async function rig(action, existing, documents) {
           },
           crash,
         );
-      const verify = (activate = false, transform = (v) => v, live = false) =>
+      const verify = (
+        activate = false,
+        transform = (v) => v,
+        live = false,
+        replacement,
+        loseReply = false,
+        intent,
+      ) =>
         verifySearch(
           db,
           auth,
@@ -178,14 +185,21 @@ async function rig(action, existing, documents) {
           async (events) => reconcile(admin, gen, await transform(events), live),
           activate
             ? {
+                ...intent,
                 read: () => currentAlias(admin),
-                move: (previous) => switchAlias(admin, gen, previous ? physical(previous) : null),
+                move: async (previous) => {
+                  await switchAlias(admin, gen, previous ? physical(previous) : null);
+                  if (loseReply) throw Error("REPLY_LOST");
+                },
               }
             : undefined,
           live ? async (pairs) => confirmDocuments(pairs) : undefined,
+          replacement,
         );
       const result = {
         index,
+        gen,
+        control: new ProjectionClient(control.address, secret, "search", group),
         group,
         start,
         verify,

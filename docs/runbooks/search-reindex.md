@@ -42,6 +42,31 @@ pnpm platform:smoke --profile search
 
 `pnpm search:rollback` возвращает предыдущее поколение с теми же проверками. Если проверка не проходит, оставьте `postgres`. После восстановления дождитесь совпадения версий, пустой очереди, отсутствия новых ошибок и успешной финансовой сверки. В [проверке трёх страниц](../../tests/integration/search/pages.test.cjs) ставка и отмена во время перестройки не дали дублей, после переноса alias и возврата сверка прошла. Приостановка OpenSearch сохранила приём ставки и расчёт сделки.
 
+<a id="replacement"></a>
+### Замена неисправного поколения
+
+При открытом конфликте или потере непрочитанной позиции оставьте каталог на PostgreSQL. Проверьте `pnpm stack:status` и `pnpm events:status`. Если обычный `search:switch` записал `pending` до отказа проверки, задайте `OPERATION` по его `id` и укажите ту же цель. Только для обычного намерения без отпечатка:
+
+```sh
+pnpm search:engine postgres
+pnpm search:replace --generation g0002 --abandon --operation "$OPERATION"
+```
+
+Команда проверяет владельца намерения, исходную группу и фактический alias. При возможном эффекте возобновите исходный `pnpm search:switch --generation g0002`. Запоздалый запуск отозванной операции получит `STALE_SWITCH`. Если отказ подтверждён, постройте чистый индекс с новым номером:
+
+```sh
+pnpm search:rebuild --generation g0003
+pnpm search:replace --generation g0003 --preview
+```
+
+Сверьте [состав плана](quarantine-and-redrive.md), сохраните `id` в `OPERATION`, `hash` в `PLAN`. Повторный просмотр: `pnpm search:replace --generation g0003 --preview --operation "$OPERATION"`. Для подтверждения и возобновления выполните одну и ту же команду:
+
+```sh
+pnpm search:replace --generation g0003 --apply --operation "$OPERATION" --plan "$PLAN"
+```
+
+При обрыве после смены alias оставьте FTS, повторите подтверждение, проверьте физический индекс, `committed`, `pnpm stack:status` и `pnpm search:verify`. До возможной смены alias можно отказаться: `pnpm search:replace --generation g0003 --abandon --operation "$OPERATION" --plan "$PLAN"`. При `EFFECT_POSSIBLE` возобновите переход. Сохраняйте файл стенда и индексы. После восстановления подготовьте новое резервное поколение.
+
 ### Сертификаты локального стенда
 
 При `pnpm stack:up search` и `pnpm stack:up full` нужен `tar` на хосте. Одноразовый контейнер без сети записывает конфигурацию от имени пользователя OpenSearch. Узел монтирует `search-config` только для чтения. Клиенты получают отдельный том `search-ca` с одним `ca.pem`. UID пользователя хоста и UID контейнера могут различаться.

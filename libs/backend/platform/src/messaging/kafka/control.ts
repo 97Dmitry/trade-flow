@@ -302,10 +302,14 @@ class Controls {
             WHERE group_name = $1
           ) AS verified,
           EXISTS (
+            SELECT 1 FROM projection_runs WHERE group_name = $1 AND state = 'failed'
+          ) AS blocked,
+          EXISTS (
             SELECT 1
             FROM quarantine_cases
             WHERE group_name = $1
               AND reconciled_at IS NULL
+              AND replaced_by IS NULL
           ) AS incomplete
       `,
       [group],
@@ -324,6 +328,7 @@ class Controls {
 
     return {
       generation: group.split(".").at(-1),
+      ...(this.access.auth.username === "analytics" ? { blocked: run.blocked } : {}),
       lagRecords,
       lastVerifiedAt: run.verified,
       oldestPendingSeconds: Math.max(0, backlog.age),

@@ -30,6 +30,7 @@ export async function healthy(db: Client, groups: Group[]) {
     FROM quarantine_cases
     WHERE group_name = ANY ($1)
       AND reconciled_at IS NULL
+      AND replaced_by IS NULL
     LIMIT 1
   `,
     [groups.map((g) => g.group_name)],

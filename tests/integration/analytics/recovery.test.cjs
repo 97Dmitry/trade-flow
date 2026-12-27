@@ -12,9 +12,11 @@ const { whenPending } = require("../../support/pending-delivery.cjs");
 
 const { bootstrapTopics, capture, bootstrapData, waitForFence, verifyAnalytics, projectionTopics } =
   cli("@tradeflow/platform/cli");
-const { kafkaAdmin, partitionVector, groupLag, projectionControl } = api("@tradeflow/platform");
+const { kafkaAdmin, partitionVector, groupLag, projectionControl, ProjectionClient } =
+  api("@tradeflow/platform");
+const { replacement, missingSource } = require("../../support/replacement.cjs");
 
-async function dimensions(ch, f, db, auth, active) {
+async function auctionEvents(f) {
   const rows = await f.rows(
     `
     SELECT payload
@@ -25,7 +27,12 @@ async function dimensions(ch, f, db, auth, active) {
   `,
     [f.auctionId],
   );
-  const events = rows.map((r) => r.payload);
+
+  return rows.map((r) => r.payload);
+}
+
+async function dimensions(ch, f, db, auth, active) {
+  const events = await auctionEvents(f);
   const original = events.find((e) => e.eventType === "DealSettled");
 
   assert.equal(original.data.settledAt, "2025-01-31T23:59:59.999Z");
@@ -99,15 +106,20 @@ function turnover(ch, gen, f) {
   ]).sales.sumMinor;
 }
 
-async function bidirectional(ch, f, db, auth, active, events) {
+function duplicateSale(events) {
   const ids = new Map();
-  const duplicate = JSON.parse(JSON.stringify(events), (key, value) => {
+
+  return JSON.parse(JSON.stringify(events), (key, value) => {
     if (!value || !["eventId", "auctionId", "bidId", "dealId", "winningBidId"].includes(key))
       return value;
     if (!ids.has(value)) ids.set(value, randomUUID());
 
     return ids.get(value);
   });
+}
+
+async function bidirectional(ch, f, db, auth, active, events) {
+  const duplicate = duplicateSale(events);
   const extra = duplicate.find((e) => e.eventType === "BidAccepted");
   const changes = [
     (copy) => copy.push(...duplicate),
@@ -527,6 +539,70 @@ async function recover(ch, k, dir) {
       "AN-06: 2 live groups, overlapping bid, 3 bids, 1 deal, verified switch and rollback",
     );
     await liveAnalytics({ ch, k, f, db, auth, active, fence, verify });
+    const info = (gen) => ({
+      gen,
+      group: infos.get(gen).group,
+      control: new ProjectionClient(gateway.address, secret, "analytics", infos.get(gen).group),
+    });
+
+    const current = await replacement({
+      f,
+      consumer: "analytics",
+      source: info("g0001"),
+      build: async (gen) => {
+        await build(gen);
+        await fence(gen);
+
+        return info(gen);
+      },
+      corrupt: async ({ gen }) => {
+        const sum = BigInt(turnover(ch, gen, f));
+
+        ch.control(gen, "import", [], { events: duplicateSale(await auctionEvents(f)) });
+        assert.equal(turnover(ch, gen, f), String(sum + 11000000n));
+      },
+      apply: ({ gen }, request) =>
+        verifyAnalytics(
+          db,
+          auth,
+          gen,
+          async (expected) => ch.control(gen, "reconcile", [], expected),
+          true,
+          true,
+          request,
+        ),
+      inspect: async ({ gen }) => {
+        assert.deepEqual(await active(), [gen]);
+        const deals = await f.rows(
+          "SELECT id, amount_minor::text AS amount FROM deals ORDER BY id",
+        );
+
+        assert.equal(
+          turnover(ch, gen, f),
+          String(deals.reduce((s, d) => s + BigInt(d.amount), 0n)),
+        );
+        console.log(
+          "Читатель:",
+          gen,
+          "сделки и копейки:",
+          deals.map((d) => `${d.id}:${d.amount}`).join(","),
+        );
+      },
+    });
+
+    await missingSource(f, current, "auctions", () =>
+      verifyAnalytics(
+        db,
+        auth,
+        "g0002",
+        async (expected) => ch.control("g0002", "reconcile", [], expected),
+        true,
+        true,
+        { action: "preview", id: randomUUID() },
+      ),
+    );
+    assert.deepEqual(await active(), [current.gen]);
+    console.log("TF-CHECK tests/support/replacement.cjs#replacement");
   } finally {
     await admin.close();
     for (const stop of resources.reverse()) await stop();

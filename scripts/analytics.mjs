@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { stack } from "./lib/stack.mjs";
 import { generation } from "./lib/analytics-services.mjs";
+import { replace, replacementArgs } from "./lib/replace.mjs";
 
 const run = ["run", "--rm", "-T", "--no-deps"];
 
@@ -18,6 +19,15 @@ function restartGateway(s) {
 
 export function analytics(s, command, requested) {
   if (!s.analytics) throw Error("Требуется профиль analytics или full");
+
+  if (command === "replace") {
+    generation(requested.to);
+
+    return replace(s, "analytics", requested, restartGateway);
+  }
+
+  if (s.analytics.pending && command !== "disable")
+    throw Error("Сначала завершите analytics:replace");
 
   const { known, active } = s.analytics;
   const id = generation(
@@ -102,7 +112,9 @@ export function analytics(s, command, requested) {
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "replace")
+  analytics(stack(), "replace", replacementArgs(process.argv.slice(3)));
+else if (import.meta.main) {
   const { values } = parseArgs({
     args: process.argv.slice(3),
     options: { generation: { type: "string" } },

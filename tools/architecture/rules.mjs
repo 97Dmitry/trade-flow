@@ -161,6 +161,8 @@ const owners = {
     "projection_runs",
     "projection_progress",
     "projection_checks",
+    "projection_replacements",
+    "search_withdrawals",
     "quarantine_cases",
     "quarantine_audit",
   ],

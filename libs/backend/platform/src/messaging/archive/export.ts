@@ -401,6 +401,7 @@ export async function waitForFence(
         FROM quarantine_cases
         WHERE group_name = $1
           AND reconciled_at IS NULL
+          AND replaced_by IS NULL
         LIMIT 1
       `,
       [group],

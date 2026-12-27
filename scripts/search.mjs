@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
 import { stack } from "./lib/stack.mjs";
 import { searchGeneration } from "./lib/search-services.mjs";
+import { replace, replacementArgs } from "./lib/replace.mjs";
 
 const run = ["run", "--rm", "-T", "--no-deps"];
 const indexer = (id) => `search-indexer-${id}`;
@@ -33,6 +34,15 @@ export function search(s, command, requested) {
   if (command === "engine") return engine(s, requested);
 
   const state = s.search;
+
+  if (command === "replace") {
+    searchGeneration(requested.to);
+
+    return replace(s, "search", requested);
+  }
+
+  if (state.pending?.hash) throw Error("Сначала завершите search:replace");
+
   const { known, active, previous, sources } = state;
   const create = command === "bootstrap" || command === "rebuild";
   const id = searchGeneration(
@@ -130,6 +140,7 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
 
   if (command === "engine" && args.length === 1) search(stack(), command, args[0]);
+  else if (command === "replace") search(stack(), command, replacementArgs(args));
   else {
     const { values } = parseArgs({ args, options: { generation: { type: "string" } } });
 

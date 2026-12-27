@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { IntegrationEvent } from "@tradeflow/contracts/events";
 import type { Client } from "pg";
 import { verifyGeneration } from "./generation";
+import type { Replacement } from "./replacement";
 import { readPage } from "./legacy";
 import type { BrokerAccess } from "../kafka";
 
@@ -271,6 +272,7 @@ export async function verifyAnalytics(
   ) => Promise<Reconciliation>,
   activate = false,
   live = false,
+  request?: Replacement,
 ) {
   if (!/^g[0-9]{1,16}$/.test(generation)) throw Error("BAD_GENERATION");
 
@@ -309,5 +311,6 @@ export async function verifyAnalytics(
     activate,
     undefined,
     live,
+    request,
   );
 }

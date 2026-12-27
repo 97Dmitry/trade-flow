@@ -2,6 +2,7 @@ import type { AuctionSearchDocumentChanged } from "@tradeflow/contracts/events";
 import type { Client } from "pg";
 import type { BrokerAccess } from "../kafka";
 import { verifyGeneration } from "./generation";
+import type { Replacement } from "./replacement";
 import type { SearchSwitch } from "./search-switch";
 import { readPage } from "./legacy";
 
@@ -67,6 +68,7 @@ export function verifySearch(
   check: (expected: AuctionSearchDocumentChanged[]) => Promise<Verification>,
   move?: SearchSwitch,
   compare?: (pairs: unknown[]) => Promise<number>,
+  request?: Replacement,
 ) {
   return verifyGeneration(
     url,
@@ -92,5 +94,6 @@ export function verifySearch(
     !!move,
     move,
     !!compare,
+    request,
   );
 }

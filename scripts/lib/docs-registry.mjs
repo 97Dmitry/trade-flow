@@ -399,6 +399,8 @@ export const registry = [
     ["tests/integration/analytics/recovery.test.cjs", "bidirectional", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "closingAtBoundary", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "liveAnalytics", "pnpm test:analytics"],
+    ["tests/support/replacement.cjs", "replacement", "pnpm test:analytics"],
+    architecture("platform", "AN-06: повтор замены после обрыва перезапуска читателя"),
   ],
   [
     "AN-07",
@@ -488,6 +490,11 @@ export const registry = [
     ["tests/integration/search/pages.test.cjs", "recoverSwitch", "pnpm test:search"],
     ["tests/integration/search/pages.test.cjs", "liveSwitch", "pnpm test:search"],
     ["tests/integration/search/pages.test.cjs", "lostSwitchRange", "pnpm test:search"],
+    ["tests/integration/search/pages.test.cjs", "replaceDamaged", "pnpm test:search"],
+    architecture(
+      "platform",
+      "SE-08: отзыв намерения требует своего UUID и доказанного отсутствия эффекта",
+    ),
   ],
   [
     "SE-09",

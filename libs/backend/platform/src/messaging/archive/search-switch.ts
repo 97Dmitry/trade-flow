@@ -4,6 +4,7 @@ import { validateHistory, type Position } from "../kafka";
 
 export interface SearchSwitch {
   id?: string;
+  withdraw?: boolean;
   from?: string | null;
   read(): Promise<string | null>;
   move(previous: string | null): Promise<void>;
@@ -18,11 +19,43 @@ type Intent = {
   boundary: Position[];
 };
 
-function physical(generation: string | null) {
+export function physical(generation: string | null) {
   if (generation === null) return null;
   if (!/^g(?:\d{4}|[1-9]\d{4,5})$/.test(generation)) throw Error("INVALID_GENERATION");
 
   return "tradeflow-auctions-v001-" + generation.slice(1).padStart(6, "0");
+}
+
+// До записи намерения в PostgreSQL UUID существует только в файле стенда.
+// Проверяем владельца файла в обёртке, состояние и alias — под общей блокировкой.
+export async function withdrawSearch(
+  db: Client,
+  port: SearchSwitch,
+  active: string | null,
+  target: string,
+) {
+  if (!port.id || port.from !== active || target === active) throw Error("FOREIGN_SWITCH");
+
+  const result = await db.query(
+    `SELECT 1 FROM search_switches WHERE operation_id = $1 OR phase <> 'committed'
+     UNION ALL SELECT 1 FROM projection_replacements WHERE operation_id = $1`,
+    [port.id],
+  );
+  if (result.rowCount || (await port.read()) !== physical(active)) throw Error("EFFECT_POSSIBLE");
+  await db.query(
+    `INSERT INTO search_withdrawals (operation_id, source_generation, target_generation)
+     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+    [port.id, active, target],
+  );
+  const owned = await db.query(
+    `SELECT 1 FROM search_withdrawals
+     WHERE operation_id = $1 AND source_generation IS NOT DISTINCT FROM $2
+       AND target_generation = $3 AND operator_name = current_user`,
+    [port.id, active, target],
+  );
+  if (!owned.rowCount) throw Error("FOREIGN_SWITCH");
+
+  return { id: port.id, phase: "abandoned" };
 }
 
 // Вызывается под сессионной блокировкой после повторной сверки кандидата.
