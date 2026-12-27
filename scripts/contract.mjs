@@ -290,6 +290,14 @@ route("get", "/auctions", "catalog", ref("Catalog"), {
     ...paging,
     limit: { ...pageSize, default: 25 },
     cursor: { ...str, maxLength: 4096 },
+    visibleIds: {
+      ...str,
+      maxLength: 924,
+      pattern:
+        "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,24}$",
+      description:
+        "Повторная проверка не более 25 разных карточек в исходном порядке. Без cursor и без нового снимка.",
+    },
     ...catalogFilters,
   },
 });

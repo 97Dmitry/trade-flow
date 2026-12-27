@@ -35,7 +35,7 @@
     "analytics:switch": "node scripts/analytics.mjs switch",
     "analytics:rollback": "node scripts/analytics.mjs rollback",
     "analytics:disable": "node scripts/analytics.mjs disable",
-    "test:search": "pnpm build:server && node --test apps/search/test/*.test.cjs apps/web/test/catalog.test.mjs && node tests/support/isolated-runner.cjs --search && node tests/support/isolated-runner.cjs --search-pages",
+    "test:search": "pnpm build:server && node --test apps/search/test/*.test.cjs apps/web/test/catalog.test.mjs && node tests/support/isolated-runner.cjs --search && node tests/support/isolated-runner.cjs --search-pages && node tests/support/isolated-runner.cjs --search-pit",
     "search:evaluate": "pnpm build:server && node tests/support/isolated-runner.cjs --search-evaluate",
     "search:bootstrap": "node scripts/search.mjs bootstrap",
     "search:rebuild": "node scripts/search.mjs rebuild",

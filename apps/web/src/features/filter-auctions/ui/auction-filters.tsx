@@ -10,9 +10,7 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
   const p = new URLSearchParams(query);
   const field = (key: string) => p.get(key)?.trim() ?? "";
   const [text, setText] = useState(field("q"));
-  const [sort, setSort] = useState(
-    field("sort") === "relevance" && !text ? "ending_soon" : field("sort") || "ending_soon",
-  );
+  const [sort, setSort] = useState(field("sort") || "ending_soon");
 
   return (
     <form key={query} action="/market" method="get" className="panel stack">

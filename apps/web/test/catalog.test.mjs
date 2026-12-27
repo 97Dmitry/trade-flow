@@ -3,6 +3,22 @@ import test from "node:test";
 import { minor } from "../src/shared/lib/money.ts";
 import { catalogParams } from "../src/views/marketplace/model/catalog-params.ts";
 
+test("SE-06: пустая релевантность сбрасывает только исходный курсор", async () => {
+  const { catalogLocation } = await import("../src/views/marketplace/model/catalog-params.ts");
+
+  for (const empty of ["", "q=+%20&"]) {
+    const url = catalogLocation(`${empty}org=c&city=Омск&sort=relevance&cursor=old`);
+
+    assert.deepEqual(Object.fromEntries(url), { org: "c", city: "Омск", sort: "ending_soon" });
+
+    for (const cursor of ["next", "third"]) {
+      url.set("cursor", cursor);
+      assert.equal(catalogLocation(url.toString()).toString(), url.toString());
+      assert.equal(catalogParams(url.toString(), minor).cursor, cursor);
+    }
+  }
+});
+
 test("SE-01: прямая ссылка сохраняет релевантность, очистка снимает курсор", () => {
   const p = catalogParams("q=+серверы+++R+740+&sort=relevance&cursor=abc", minor);
 

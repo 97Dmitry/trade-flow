@@ -4,7 +4,85 @@ import { execFileSync } from "node:child_process";
 import { startWeb, bytes } from "./analytics.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
+export async function emptyNavigation({ page, ctx, org }, degraded) {
+  const listings = page.locator("a.listing");
+  const next = page.getByRole("link", { name: /Следующая страница/ });
+
+  const list = async () => {
+    await listings.first().waitFor();
+
+    return listings.evaluateAll((nodes) =>
+      nodes.map((a) => new URL(a.href).pathname.split("/").at(-1)),
+    );
+  };
+
+  const expected = [];
+
+  await page.goto(
+    "/market?" +
+      new URLSearchParams({ org, q: "  ", sort: "relevance", city: "Пермь", cursor: "obsolete" }),
+  );
+  await page.waitForURL(
+    (u) =>
+      u.searchParams.get("sort") === "ending_soon" &&
+      !u.searchParams.has("cursor") &&
+      !u.searchParams.has("q"),
+  );
+
+  for (let n = 0; n < 3; n++) {
+    if (n) {
+      const link = new URL(await next.getAttribute("href"), page.url());
+
+      assert(link.searchParams.get("cursor"));
+      assert.equal(link.searchParams.get("sort"), "ending_soon");
+      await next.click();
+      await page.waitForURL(link.href);
+    }
+
+    const url = new URL(page.url());
+
+    assert.equal(url.searchParams.get("org"), org);
+    assert.equal(url.searchParams.get("city"), "Пермь");
+    const ids = await list();
+
+    assert.equal(ids.length, 25);
+    assert.equal(await page.getByText(/Упрощённый поиск/).count(), Number(degraded));
+    const html = (await bytes(ctx, url.pathname + url.search, false)).replace(
+      /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+      "",
+    );
+    const rendered = [...html.matchAll(/href="\/auctions\/([0-9a-f-]{36})/g)].map((m) => m[1]);
+
+    assert.deepEqual(rendered, ids);
+    expected.push(ids);
+  }
+
+  assert.equal(new Set(expected.flat()).size, 75);
+  await page.goBack();
+  assert.deepEqual(await list(), expected[1]);
+  await page.goForward();
+  assert.deepEqual(await list(), expected[2]);
+  await page.locator("select[name=sort]").selectOption("price_desc");
+  await page.getByRole("button", { name: "Применить" }).click();
+  await page.waitForURL(
+    (u) => u.searchParams.get("sort") === "price_desc" && !u.searchParams.has("cursor"),
+  );
+  assert.equal((await list()).length, 25);
+}
+
 export async function continuationBrowser({ page, ctx, guest, org, link }, expire, os) {
+  const initial = page.url();
+
+  try {
+    for (const mode of ["postgres", "opensearch"]) {
+      process.env.CATALOG_ENGINE = mode;
+      await emptyNavigation({ page, ctx, org }, false);
+    }
+  } finally {
+    process.env.CATALOG_ENGINE = "opensearch";
+  }
+
+  await page.goto(initial);
   const held = Promise.withResolvers(),
     release = Promise.withResolvers(),
     settled = Promise.withResolvers();
@@ -65,6 +143,7 @@ export async function continuationBrowser({ page, ctx, guest, org, link }, expir
   os.manage("pause");
 
   try {
+    await emptyNavigation({ page, ctx, org }, true);
     await page.goto(link("серверы"));
     await page.getByText(/Упрощённый поиск/).waitFor();
     await page.locator(".listing h2").first().waitFor();
@@ -81,6 +160,7 @@ export async function continuationBrowser({ page, ctx, guest, org, link }, expir
     os.manage("unpause");
   }
 
+  console.log("TF-CHECK tests/e2e/search.mjs#emptyNavigation");
   console.log("TF-CHECK tests/e2e/search.mjs#continuationBrowser");
 }
 

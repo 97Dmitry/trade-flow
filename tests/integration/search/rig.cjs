@@ -87,7 +87,11 @@ async function rig(action, existing) {
           PROJECTION_URL: control.address,
           ...env,
         },
-        execArgv: crash ? ["--require", require.resolve("./crash.cjs")] : [],
+        execArgv: crash
+          ? ["--require", require.resolve("./crash.cjs")]
+          : entry === "main"
+            ? ["--require", require.resolve("./count-pits.cjs")]
+            : [],
         silent: true,
       });
 

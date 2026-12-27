@@ -7,7 +7,8 @@ const { randomUUID } = require("node:crypto");
 const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
 const { whenPending } = require("../../support/pending-delivery.cjs");
-const { search } = require("../../support/apps.cjs");
+const { setTimeout: delay } = require("node:timers/promises");
+const { search, web } = require("../../support/apps.cjs");
 
 const { bootstrap, currentAlias, switchAlias } = search("./dist/infrastructure/opensearch/cli");
 const { alias } = search("./dist/domain");
@@ -56,6 +57,122 @@ async function expire(admin) {
   await admin.request("DELETE", "/_search/point_in_time", { pit_id: list });
 }
 
+async function snapshotBudget({ f, admin, logs }) {
+  const { QueryClient } = web("@tanstack/react-query");
+  const { webImports } = await import("../../../apps/web/test/web-imports.mjs");
+  const hooks = webImports({
+    "./catalog-params": "../src/views/marketplace/model/catalog-params.ts",
+  });
+  const { catalogQueries } =
+    await import("../../../apps/web/src/views/marketplace/model/catalog-queries.ts");
+
+  hooks.deregister();
+  const count = async () => (await admin.request("GET", "/_search/point_in_time/_all")).pits.length;
+  const attempts = () => logs.join("").match(/TF-PIT-OPEN/g)?.length ?? 0;
+  const query = { phase: "LIVE", sort: "price_asc" };
+  const counts = [];
+  let batches = 0;
+  const tabs = Array.from({ length: 32 }, () => {
+    const api = async (_method, path, { query }) => {
+      assert.equal(path, "/auctions");
+      if (query.visibleIds) batches++;
+
+      return page(f, Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined)));
+    };
+
+    const client = new QueryClient();
+    const request = catalogQueries(
+      api,
+      new URLSearchParams(query).toString(),
+      "buyer",
+      f.accounts[1].orgId,
+    ).lots;
+
+    return () => client.fetchQuery(request);
+  });
+
+  const wave = async () => {
+    const result = [];
+    for (let i = 0; i < tabs.length; i += 4)
+      result.push(...(await Promise.all(tabs.slice(i, i + 4).map((read) => read()))));
+
+    return result;
+  };
+
+  assert.equal(await count(), 0);
+  const start = Date.now();
+  const original = await wave();
+
+  for (const p of original) {
+    assert.equal(p.source, "opensearch");
+    assert.equal(p.items.length, 25);
+    assert(p.nextCursor);
+  }
+
+  counts.push(attempts());
+
+  for (const second of [15, 30, 45]) {
+    await delay(Math.max(0, start + second * 1000 - Date.now()));
+    if (second === 45) f.clock(f.start + 3600000);
+
+    const update = await wave();
+
+    update.forEach((p, i) => {
+      assert.equal(p.nextCursor, original[i].nextCursor);
+      assert.equal(p.source, "opensearch");
+      assert.deepEqual(ids(p), second === 45 ? [] : ids(original[i]));
+    });
+    assert.equal(await count(), 32);
+    counts.push(attempts());
+  }
+
+  assert.equal(batches, 96);
+  assert.deepEqual(counts, [32, 32, 32, 32]);
+  f.clock(f.start);
+  const more = { ...query, cursor: original[0].nextCursor };
+  const second = await page(f, more);
+
+  assert.equal(second.source, "opensearch");
+  assert.equal(new Set([...ids(original[0]), ...ids(second)]).size, 50);
+  assert.deepEqual(ids(await page(f, more)), ids(second));
+  assert.equal((await page(f, more, 409, 2)).code, "SEARCH_RESTART_REQUIRED");
+  const [id] = ids(original[0]);
+  for (const bad of [
+    { visibleIds: id, cursor: more.cursor },
+    { visibleIds: `${id},${id}` },
+    { visibleIds: "bad" },
+    {
+      visibleIds: corpus
+        .slice(0, 26)
+        .map((d) => d.id)
+        .join(","),
+    },
+  ])
+    await page(f, bad, 400);
+
+  await until(async () => (await count()) === 0, "PIT TTL", 30000);
+  assert.equal((await page(f, more, 409)).code, "SEARCH_CURSOR_EXPIRED");
+
+  for (let i = 0; i < 32; i++) {
+    const group = await Promise.all(Array.from({ length: 4 }, () => page(f, { limit: 1 })));
+    for (const result of group) assert(result.source === "opensearch" && result.nextCursor);
+  }
+
+  assert.equal(await count(), 128);
+  const degraded = await page(f, { limit: 1 });
+
+  assert.equal(degraded.source, "postgres");
+  assert.equal(degraded.degradation, "SEARCH_UNAVAILABLE");
+  assert.equal(attempts(), 160);
+  assert(logs.join("").includes("PIT_LIMIT"));
+  await until(async () => (await count()) === 0, "128 PIT TTL", 75000);
+  console.log(
+    "SE-06 PIT",
+    JSON.stringify({ counts, batches, capacity: 128, after: await count() }),
+  );
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#snapshotBudget");
+}
+
 async function pages({ f, first, admin, publish, draft }) {
   const filters = { sort: "price_asc", phase: "LIVE", limit: 10 };
   const a = await page(f, filters);
@@ -83,6 +200,14 @@ async function pages({ f, first, admin, publish, draft }) {
   await publish();
   await first.fence();
   await first.verify();
+  const checked = await page(f, {
+    visibleIds: [corpus[11].id, corpus[10].id, corpus[12].id].join(","),
+  });
+
+  assert.deepEqual(ids(checked), [corpus[11].id, corpus[12].id]);
+  assert.equal(checked.items[0].amountMinor, "10500");
+  assert.equal(checked.nextCursor, null);
+  assert.deepEqual(ids(await page(f, { visibleIds: corpus[11].id, maxPriceMinor: "10000" })), []);
   f.clock(f.start + 3600000);
   const b = await page(f, more);
 
@@ -476,6 +601,7 @@ async function lostSwitchRange({ f, first, build, publish, expireRange, status, 
 rig(async function pagination(env) {
   process.env.CATALOG_ENGINE = "opensearch";
   env.first.proc = env.first.start();
+  if (process.argv[2] === "--pit") return snapshotBudget(env);
   await pages(env);
   await generations(env);
   await outage(env);
