@@ -155,7 +155,43 @@ async function clickhouse(run) {
       };
     }
 
-    return { control, consumer, credentials, manage, close };
+    async function serve(generation, secret, extra = {}) {
+      const child = spawn(binary("api"), [], {
+        env: {
+          ...credentials(generation, "reader"),
+          ANALYTICS_KEY: secret,
+          HTTP_ADDR: "127.0.0.1:0",
+          ...extra,
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      const end = once(child, "exit");
+
+      try {
+        const line = await Promise.race([
+          once(child.stdout, "data", { signal: AbortSignal.timeout(12000) }).then(([msg]) =>
+            msg.toString().trim(),
+          ),
+          end.then(() => {
+            throw Error("analytics API failed to start");
+          }),
+        ]);
+        if (!/^127\.0\.0\.1:\d+$/.test(line)) throw Error("Unexpected analytics address");
+
+        return {
+          address: `http://${line}`,
+          async close() {
+            child.kill("SIGTERM");
+            await end;
+          },
+        };
+      } catch (err) {
+        child.kill("SIGKILL");
+        throw err;
+      }
+    }
+
+    return { control, consumer, serve, credentials, manage, close };
   } catch (e) {
     close();
     throw e;

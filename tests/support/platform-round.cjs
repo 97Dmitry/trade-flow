@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { api, cli } = require("./apps.cjs");
 
-const { TimeService, AppDataSource, KafkaRelay } = api("@tradeflow/platform");
+const { TimeService, AppDataSource, DatabaseService, KafkaRelay } = api("@tradeflow/platform");
 
 function url(user) {
   const u = new URL(connectionString);
@@ -99,7 +99,38 @@ async function round({ start = Date.now() - 240000 } = {}) {
       request(who, `/auctions/${auctionId}/bids`, "POST", { amountMinor }, 201);
     const rows = (q, args) => AppDataSource.query(q, args);
 
-    return { app, auctionId, accounts, start, clock, request, rows, bid, close: () => app.close() };
+    async function closeNext() {
+      const { Test } = api("@nestjs/testing");
+      const { AuctionSettlementModule } = api("@tradeflow/auction/nest");
+      const { CloseAuctionHandler } = api("@tradeflow/auction");
+      // The running API owns the lifetime of this process's connection pool.
+      const worker = await Test.createTestingModule({ imports: [AuctionSettlementModule] })
+        .overrideProvider(DatabaseService)
+        .useValue({})
+        .overrideProvider(TimeService)
+        .useValue(app.get(TimeService))
+        .compile();
+
+      try {
+        return await worker.get(CloseAuctionHandler).closeNext();
+      } finally {
+        await worker.close();
+      }
+    }
+
+    return {
+      app,
+      auctionId,
+      accounts,
+      sessionCookie: (who) => sessions[who].cookie,
+      start,
+      clock,
+      request,
+      rows,
+      bid,
+      closeNext,
+      close: () => app.close(),
+    };
   } catch (e) {
     await app.close();
     throw e;

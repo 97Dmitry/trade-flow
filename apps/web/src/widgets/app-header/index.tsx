@@ -19,7 +19,7 @@ function UnreadIndicator() {
 }
 
 export function AppHeader() {
-  const { user, org, href } = useAccount();
+  const { user, org, href, analytics } = useAccount();
   const path = usePathname();
   const links = [
     ["market", "Торги"],
@@ -27,7 +27,13 @@ export function AppHeader() {
     ["notifications", "Уведомления"],
   ];
   if (org?.role === "OWNER" || org?.role === "TRADER") links.push(["wallet", "Кошелёк"]);
-  if (org?.role === "OWNER") links.push(["reports", "Отчёты"], ["audit", "Аудит"]);
+
+  if (org?.role === "OWNER") {
+    links.push(["reports", "Отчёты"]);
+    if (analytics) links.push(["reports/analytics", "Аналитика"]);
+    links.push(["audit", "Аудит"]);
+  }
+
   links.push(["organization", "Организация"]);
 
   return (

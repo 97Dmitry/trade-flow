@@ -129,10 +129,20 @@ async function main() {
   const node = (...args) =>
     execFileSync(process.execPath, args, { cwd: root, env, stdio: "inherit" });
   const extension = process.argv.find((v) =>
-    ["--events", "--notifications", "--search", "--analytics", "--archive"].includes(v),
+    [
+      "--events",
+      "--notifications",
+      "--search",
+      "--analytics",
+      "--analytics-http",
+      "--analytics-recovery",
+      "--archive",
+    ].includes(v),
   );
 
   if (extension) {
+    if (extension === "--analytics-http" && process.env.CHROMIUM_PATH)
+      env.CHROMIUM_PATH = process.env.CHROMIUM_PATH;
     for (const name of ["RELAY", "OPERATOR", "ANALYTICS", "SEARCH", "NOTIFICATIONS"])
       env[`${name}_DB_PASSWORD`] = randomBytes(24).toString("hex");
     env.NOTIFICATION_TRANSPORT = "kafka";
@@ -156,6 +166,9 @@ async function main() {
   if (extension === "--notifications")
     return node("tests/integration/notifications/notifications.test.cjs");
   if (extension === "--analytics") return node("tests/integration/analytics/analytics.test.cjs");
+  if (extension === "--analytics-http") return node("tests/integration/analytics/http.test.cjs");
+  if (extension === "--analytics-recovery")
+    return node("tests/integration/analytics/recovery.test.cjs");
   if (extension) return node(`tests/integration/events/${extension.slice(2)}.test.cjs`);
 
   if (process.env.TF_RACE_SEED) {

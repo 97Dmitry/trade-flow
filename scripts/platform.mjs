@@ -10,6 +10,7 @@ pnpm platform:smoke [--profile ${[...profiles.keys()].join("|")}]
 Нужны Node 26, pnpm, Docker, Chromium и Go с поддержкой race для проверок графа.
 Этап 0 включает четыре профиля k6 (отдельно: pnpm test:load). Без параллельных сборок.
 3.0 добавляет Kafka в одноразовом Docker и проверки схем в Go, включая -race.
+3.1 проверяет отчёты, браузер и перестройку новой базы ClickHouse при работающей старой.
 С версии 4.0 для развёртывания нужны kind и Helm; большие наборы v5 требуют проверки диска.`;
 const args = process.argv.slice(2);
 

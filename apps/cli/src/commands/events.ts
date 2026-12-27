@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import { brokerAccess } from "@tradeflow/platform";
 import {
@@ -10,6 +11,8 @@ import {
   eventsStatus,
   redrive,
   verifyEvents,
+  verifyAnalytics,
+  waitForFence,
 } from "@tradeflow/platform/cli";
 
 const name = /^[a-z0-9-]{1,48}$/;
@@ -20,6 +23,49 @@ export async function runEvents(command: string, args: string[]) {
 
   const url = process.env.OPERATOR_DATABASE_URL;
   if (!url) throw Error("OPERATOR_REQUIRED");
+
+  if (command === "events:check-analytics") {
+    const { values } = parseArgs({
+      args,
+      options: { generation: { type: "string" }, activate: { type: "boolean" } },
+    });
+    const g = values.generation;
+    if (!g || !process.env.CH_PASSWORD) throw Error("INVALID_CONFIGURATION");
+
+    return verifyAnalytics(
+      url,
+      brokerAccess("analytics"),
+      g,
+      async (expected) => {
+        const r = spawnSync("/usr/local/bin/control", ["reconcile"], {
+          input: JSON.stringify(expected),
+          encoding: "utf8",
+          timeout: 300000,
+          env: {
+            CH_GENERATION: g,
+            CH_USER: "reader",
+            CH_PASSWORD: process.env.CH_PASSWORD,
+            CH_ADDR: "clickhouse:9000",
+          },
+        });
+
+        if (r.status !== 0) {
+          const msg = r.stderr?.trim() ?? "";
+          if (
+            /^control: MISMATCH conflicts=\d+ gaps=\d+(?: (?:bid|lot|deal|report):[0-9a-f-]{36}(?:,(?:bid|lot|deal|report):[0-9a-f-]{36}){0,7})?$/.test(
+              msg,
+            )
+          )
+            console.error(msg);
+          throw Error("ANALYTICS_MISMATCH");
+        }
+
+        return JSON.parse(r.stdout);
+      },
+      values.activate,
+    );
+  }
+
   if (command === "events:verify" && !args.length) return verifyEvents(url);
 
   if (command === "events:status" && !args.length) {
@@ -75,6 +121,26 @@ export async function runEvents(command: string, args: string[]) {
   }
 
   if (
+    command === "events:fence" &&
+    v.archive &&
+    v.hash &&
+    /^[a-f0-9]{64}$/.test(v.hash) &&
+    v.generation &&
+    name.test(v.generation)
+  ) {
+    const target = await waitForFence(
+      url,
+      auth,
+      consumer,
+      `tf.local.${consumer}.${v.generation}`,
+      dir,
+      v.hash,
+    );
+
+    return { generation: v.generation, partitions: target.length, status: "caught_up" };
+  }
+
+  if (
     command !== "events:bootstrap-data" ||
     !v.archive ||
     !v.hash ||
@@ -91,6 +157,7 @@ export async function runEvents(command: string, args: string[]) {
 
   await mkdir(temp, { mode: 0o700, recursive: true });
   let parts = 0;
+  const checksums: string[] = [];
   const group = await bootstrapData(
     url,
     auth,
@@ -102,15 +169,20 @@ export async function runEvents(command: string, args: string[]) {
       const events = part.events.filter(
         (e) => (e.eventType === "AuctionSearchDocumentChanged") === (consumer === "search"),
       );
-      const bytes = events.map((e) => JSON.stringify(e) + "\n").join("");
+      const bytes =
+        consumer === "analytics"
+          ? JSON.stringify({ events, baseline: part.baseline }) + "\n"
+          : events.map((e) => JSON.stringify(e) + "\n").join("");
 
+      checksums.push(createHash("sha256").update(bytes).digest("hex"));
       await writeFile(join(temp, `${parts++}.ndjson`), bytes, { mode: 0o600, flag: "wx" });
     },
   );
   const report = { consumer, group, parts, archive, hash: v.hash, status: "staged" };
+  const manifest = JSON.stringify({ ...report, checksums });
 
-  await writeFile(join(temp, "manifest.json"), JSON.stringify(report), { mode: 0o600, flag: "wx" });
+  await writeFile(join(temp, "manifest.json"), manifest, { mode: 0o600, flag: "wx" });
   await rename(temp, target);
 
-  return report;
+  return { ...report, digest: createHash("sha256").update(manifest).digest("hex") };
 }

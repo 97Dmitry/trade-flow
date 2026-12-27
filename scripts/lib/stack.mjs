@@ -1,9 +1,27 @@
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { brokerSecrets } from "./stack-config.mjs";
+import { analyticsServices } from "./analytics-services.mjs";
 
-const profiles = { events: { memory: 4, disk: 8, files: [] } };
+const profiles = {
+  events: { memory: 4, disk: 8, files: [] },
+  analytics: { memory: 8, disk: 16, files: ["analytics"] },
+};
+const additional = {
+  analytics: [
+    "CH_DDL_PASSWORD",
+    "CH_READER_PASSWORD",
+    "CH_WRITER_PASSWORD",
+    "ANALYTICS_KEY",
+    "ANALYTICS_CONTROL_KEY",
+  ],
+};
+
+function secrets(profile) {
+  return [...secretNames, ...profiles[profile].files.flatMap((key) => additional[key] ?? [])];
+}
+
 const random = () => randomBytes(24).toString("hex");
 
 export function definition(profile, observe = false) {
@@ -97,7 +115,7 @@ export function stack(profile, observe = false) {
       project: "tf_" + label + "_" + randomBytes(8).toString("hex"),
       env: {
         ...brokerSecrets(),
-        ...Object.fromEntries(secretNames.map((key) => [key, random()])),
+        ...Object.fromEntries(secrets(profile).map((key) => [key, random()])),
         PROXY_PORT: String(port),
       },
     };
@@ -110,6 +128,20 @@ export function stack(profile, observe = false) {
     throw Error("Файл стенда должен принадлежать пользователю и иметь режим 0600");
 
   const cfg = JSON.parse(readFileSync(file, "utf8"));
+  let original = JSON.stringify(cfg);
+  const projections = (cfg.projections ??= {});
+
+  function save() {
+    if (readFileSync(file, "utf8") !== original) throw Error("Конфигурация уже изменилась");
+
+    const temp = file + "." + random();
+    const next = JSON.stringify(cfg);
+
+    writeFileSync(temp, next, { flag: "wx", mode: 0o600 });
+    renameSync(temp, file);
+    original = next;
+  }
+
   if (!new RegExp(`^tf_${label}_[a-f0-9]{16}$`).test(cfg.project))
     throw Error("Отказ: чужой Compose-проект");
   if (profile && (profile !== cfg.profile || observe !== cfg.observe))
@@ -131,7 +163,7 @@ export function stack(profile, observe = false) {
       .map((k) => [k, process.env[k]]),
   );
   // Никакие переменные программы и адреса БД из внешней сессии в Compose не наследуются.
-  const allowed = [...secretNames, ...Object.keys(brokerSecrets()), "PROXY_PORT"];
+  const allowed = [...secrets(cfg.profile), ...Object.keys(brokerSecrets()), "PROXY_PORT"];
 
   for (const name of allowed) {
     if (!/^[a-zA-Z0-9_-]{4,128}$/.test(cfg.env[name] ?? ""))
@@ -144,16 +176,31 @@ export function stack(profile, observe = false) {
   const transport = process.env.NOTIFICATION_TRANSPORT ?? "kafka";
   if (!["redis", "kafka"].includes(transport)) throw Error("Неизвестный NOTIFICATION_TRANSPORT");
   env.NOTIFICATION_TRANSPORT = transport;
+  const includes = (key) => profiles[cfg.profile].files.includes(key);
+  const analytics = includes("analytics")
+    ? (projections.analytics ??= { known: [], active: null })
+    : null;
 
   function compose(argv, read = false) {
-    const output = execFileSync("docker", [...args, ...argv], {
+    const services = analytics ? analyticsServices(analytics) : {};
+    const extra = Object.keys(services).length ? ["-f", "-"] : [];
+    const output = execFileSync("docker", [...args, ...extra, ...argv], {
       env,
       encoding: "utf8",
-      stdio: ["ignore", read ? "pipe" : "inherit", "inherit"],
+      input: extra.length ? JSON.stringify({ services }) : undefined,
+      stdio: ["pipe", read ? "pipe" : "inherit", "inherit"],
     });
 
     return output?.trim();
   }
 
-  return { compose, project: cfg.project, profile: cfg.profile, port: env.PROXY_PORT };
+  return {
+    compose,
+    project: cfg.project,
+    profile: cfg.profile,
+    port: env.PROXY_PORT,
+    analytics,
+    save,
+    includes,
+  };
 }

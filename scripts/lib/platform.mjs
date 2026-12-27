@@ -34,10 +34,12 @@ const stages = new Map([
       "test:notifications",
     ],
   ],
+  ["3.1", ["test:analytics"]],
 ]);
 export const profiles = new Map([
   ["core", "demo:proof"],
   ["events", "test:notifications"],
+  ["analytics", "test:analytics"],
 ]);
 export const versions = [...stages.keys()];
 

@@ -296,6 +296,12 @@ importers:
       '@tradeflow/reporting':
         specifier: workspace:*
         version: link:../../libs/backend/reporting
+      ajv:
+        specifier: 8.21.0
+        version: 8.21.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1(ajv@8.21.0)
       class-transformer:
         specifier: 0.5.1
         version: 0.5.1
@@ -308,6 +314,9 @@ importers:
       ioredis:
         specifier: ^6.2.0
         version: 6.2.0
+      jose:
+        specifier: 6.3.1
+        version: 6.3.1
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2

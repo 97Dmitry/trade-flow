@@ -311,6 +311,42 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
     gap: 16px;
   }
+  .report-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+    gap: 28px;
+  }
+  .report-scroll {
+    overflow: auto;
+    max-height: 26rem;
+    overscroll-behavior-inline: contain;
+  }
+  .report-scroll caption {
+    text-align: left;
+    color: var(--color-muted-foreground);
+    padding-block: 6px;
+  }
+  .report-scroll td {
+    white-space: nowrap;
+    vertical-align: top;
+  }
+  .report-scroll th {
+    position: sticky;
+    top: 0;
+    background: var(--color-muted);
+  }
+  .report-bar {
+    min-width: 9rem;
+    width: 45%;
+    font-weight: 600;
+  }
+  .report-bar > span {
+    display: block;
+    height: 7px;
+    margin-top: 6px;
+    border-radius: 4px;
+    background: var(--color-primary);
+  }
   @media (max-width: 850px) {
     .wrap {
       padding-inline: 14px;

@@ -93,6 +93,7 @@ export class RequestGuard implements CanActivate {
     req.organization = { id: m.orgId, name: m.name, role: m.role };
     if (access !== "member" && !access.includes(m.role)) throw new ForbiddenException();
     if (route === "POST /auctions/:id/bids") await this.limits.check("bid", req.user.id);
+    if (path.startsWith("/analytics/")) await this.limits.check("analytics", m.orgId);
 
     for (const param of Object.values(req.params ?? {})) {
       if (typeof param !== "string" || !isUUID(param)) throw new BadRequestException("Нужен UUID");

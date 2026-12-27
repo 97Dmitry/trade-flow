@@ -1,11 +1,12 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useSession } from "@/entities/session";
 import { clock, phases } from "@/entities/auction";
 import { Loading, Badge } from "@/shared/ui";
 import { useDateFormatter } from "@/shared/lib/date";
 import { money } from "@/shared/lib/money";
 import { AuctionHistory } from "@/widgets/auction-history";
+import { PriceHistory } from "@/widgets/price-history";
 import { DealSummary } from "@/widgets/deal-summary";
 import { TradingPanel } from "@/widgets/trading-panel";
 import { useTradingSession, type AuctionProps } from "../model/use-trading-session";
@@ -21,7 +22,8 @@ export function AuctionDetailsView({ id, initial }: AuctionProps) {
 }
 
 function LiveAuction(props: AuctionProps) {
-  const { href } = useSession();
+  const { href, analytics, org } = useSession();
+  const [showPrices, setShowPrices] = useState(false);
   const date = useDateFormatter();
   const { snapshot, error, refresh, connection, seconds, readStarted } = useTradingSession(props);
   if (!snapshot) return <Loading error={error} />;
@@ -139,6 +141,15 @@ function LiveAuction(props: AuctionProps) {
           </dl>
         </section>
         <AuctionHistory card={card} />
+        {analytics &&
+          org.role === "OWNER" &&
+          (card.isSeller || card.participation) &&
+          card.bidCount > 0 && (
+            <details className="panel" onToggle={(e) => setShowPrices(e.currentTarget.open)}>
+              <summary className="font-semibold cursor-pointer">История цены</summary>
+              {showPrices && <PriceHistory id={card.id} />}
+            </details>
+          )}
       </div>
     </div>
   );

@@ -14,6 +14,8 @@
 
 `pnpm platform:check --through 3.0` добавляет к проверкам этапа 0 обе реализации контракта событий, Kafka, тесты Go с детектором гонок и доставку уведомлений. Для короткого сценария `pnpm platform:smoke --profile events` поднимает отдельные PostgreSQL, Redis и Kafka. Для ручной проверки на сохраняемом стенде см. [восстановление сигналов](runbooks/notification-delay.md).
 
+`pnpm platform:check --through 3.1` добавляет проверку аналитики. Для профиля `analytics` нужны минимум 8 ГиБ памяти и 16 ГиБ диска Docker, Go с CGO и Chromium. В CI путь к браузеру передаётся через `CHROMIUM_PATH`. Проверка использует локальные контейнеры и отдельный сервер Next.js. Для ручной диагностики доступен [порядок смены поколения](runbooks/analytics-rebuild.md).
+
 ## Отдельные команды
 
 Для работы только над Node используйте `pnpm test:node` и `pnpm build:node`. Полный граф включает Go: версия из [go.mod](../apps/analytics/go.mod), модули загружаются командой `go -C apps/analytics mod download`. Версии и границы проверок — [в протоколе совместимости](evidence/compatibility.md).
@@ -25,6 +27,7 @@
 | `pnpm events:check`, `pnpm check:go`, `pnpm test:go:contracts`, `pnpm test:go:race` | Семь схем, четыре потока, совместимость TypeScript и Go, статическая проверка и поиск гонок | Без работающих брокеров |
 | `pnpm test:events` | Обновление непустой схемы, потеря брокера, выдача аренды, повторы после ACK, карантин и восстановление диапазона | Одноразовые PostgreSQL, Redis и Kafka. Отдельно `node tests/support/broker.cjs 3` для проверки конфигурации трёх брокеров |
 | `pnpm test:notifications` | Остановка потребителя после фиксации и до ACK, отказ Redis, сохранение прочтения, возврат на прежний транспорт | Приостанавливает только Redis с меткой текущего теста. Права после отзыва проверяет `pnpm test:integration`, повторное чтение ленты в браузере — `pnpm test:e2e` |
+| `pnpm test:analytics` | [Дубли и карантин](../tests/integration/analytics/analytics.test.cjs), [ответ владельцу и отказ ClickHouse](../tests/integration/analytics/http.test.cjs), [две вкладки](../tests/e2e/analytics.mjs) и [два поколения](../tests/integration/analytics/recovery.test.cjs) | Отдельные базы и группы. Тест сравнивает конкретные сделки и сводки, масштабные сравнения проводятся отдельно |
 | `pnpm arch:check` | Границы контекстов и FSD, публичные экспорты, отрицательные примеры, независимая сборка графов NestJS | Без сетевых подключений со стороны графов |
 | `pnpm demo:proof` | Две равные ставки, повтор, смена лидера, две попытки закрытия, проверка сделки и остатков | Изолированные PostgreSQL и Redis, управляемое время |
 | `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm build` | Статические проверки, граф модулей, unit-тесты и производственная сборка | Без подключения к БД |

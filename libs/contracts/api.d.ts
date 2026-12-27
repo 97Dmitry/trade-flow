@@ -18,6 +18,10 @@ export interface components { schemas: {
   Notification: { "id": string; "kind": string; "resourceId": string | null; "createdAt": string; "readAt": string | null };
   Audit: { "id": string; "actorId": string | null; "action": string; "entityType": string; "entityId": string; "createdAt": string; "changes": Record<string, unknown> };
   Report: { "orgId": string; "period": { "from": string | null; "to": string | null }; "sales": { "count": number; "sumMinor": string }; "purchases": { "count": number; "sumMinor": string }; "winRatePercent": number | null; "activeHoldsMinor": string };
+  AnalyticsSummary: { "data": { "sales": { "count": number; "sumMinor": string }; "purchases": { "count": number; "sumMinor": string }; "wonLots": number; "participatedSoldLots": number; "winRatePercent": number | null }; "meta": { "generation": string; "computedAt": string; "measuredAt": string | null; "lastVerifiedAt": string | null; "freshness": "caught_up" | "lagging" | "incomplete" | "unknown"; "gaps": Array<"RANGE_LOST" | "QUARANTINE" | "MISSING_DEADLINE" | "TELEMETRY_UNAVAILABLE" | "PROJECTION_MISMATCH" | "INCOMPLETE_HISTORY"> } };
+  Turnover: { "data": { "items": Array<{ "date": string; "category": string; "count": number; "sumMinor": string }> }; "meta": { "generation": string; "computedAt": string; "measuredAt": string | null; "lastVerifiedAt": string | null; "freshness": "caught_up" | "lagging" | "incomplete" | "unknown"; "gaps": Array<"RANGE_LOST" | "QUARANTINE" | "MISSING_DEADLINE" | "TELEMETRY_UNAVAILABLE" | "PROJECTION_MISMATCH" | "INCOMPLETE_HISTORY"> } };
+  Activity: { "data": { "buyer": { "lots": number; "hours": Array<{ "day": string; "hour": number; "bids": number; "lots": number }> }; "seller": { "bids": number; "lots": number; "participants": number; "extendedLots": number; "known": number; "missing": number; "nearDeadline": number; "nearDeadlinePercent": number | null; "distribution": Array<{ "bids": number; "lots": number }> } }; "meta": { "generation": string; "computedAt": string; "measuredAt": string | null; "lastVerifiedAt": string | null; "freshness": "caught_up" | "lagging" | "incomplete" | "unknown"; "gaps": Array<"RANGE_LOST" | "QUARANTINE" | "MISSING_DEADLINE" | "TELEMETRY_UNAVAILABLE" | "PROJECTION_MISMATCH" | "INCOMPLETE_HISTORY"> } };
+  PriceHistory: { "data": { "items": Array<{ "ordinal": number; "amountMinor": string; "acceptedAt": string; "endsAt": string }>; "nextCursor": string | null }; "meta": { "generation": string; "computedAt": string; "measuredAt": string | null; "lastVerifiedAt": string | null; "freshness": "caught_up" | "lagging" | "incomplete" | "unknown"; "gaps": Array<"RANGE_LOST" | "QUARANTINE" | "MISSING_DEADLINE" | "TELEMETRY_UNAVAILABLE" | "PROJECTION_MISMATCH" | "INCOMPLETE_HISTORY"> } };
 } }
 export interface paths {
   "/health/live": {
@@ -117,5 +121,17 @@ export interface paths {
   };
   "/reports/summary.csv": {
     get: { parameters: { query?: { "from"?: string; "to"?: string }; header: { "X-Organization-Id": string } }; responses: { 200: { content: { "text/csv": string } }; default: { content: { "application/json": components["schemas"]["Error"] } } } };
+  };
+  "/analytics/summary": {
+    get: { parameters: { query: { "from": string; "to": string }; header: { "X-Organization-Id": string } }; responses: { 200: { content: { "application/json": components["schemas"]["AnalyticsSummary"] } }; default: { content: { "application/json": components["schemas"]["Error"] } } } };
+  };
+  "/analytics/turnover": {
+    get: { parameters: { query: { "from": string; "to": string; "side": "buy" | "sell"; "bucket": "day" | "month"; "groupBy"?: "none" | "category" }; header: { "X-Organization-Id": string } }; responses: { 200: { content: { "application/json": components["schemas"]["Turnover"] } }; default: { content: { "application/json": components["schemas"]["Error"] } } } };
+  };
+  "/analytics/activity": {
+    get: { parameters: { query: { "from": string; "to": string }; header: { "X-Organization-Id": string } }; responses: { 200: { content: { "application/json": components["schemas"]["Activity"] } }; default: { content: { "application/json": components["schemas"]["Error"] } } } };
+  };
+  "/analytics/auctions/{id}/price-history": {
+    get: { parameters: { path: { "id": string }; query?: { "cursor"?: string; "limit"?: number }; header: { "X-Organization-Id": string } }; responses: { 200: { content: { "application/json": components["schemas"]["PriceHistory"] } }; default: { content: { "application/json": components["schemas"]["Error"] } } } };
   };
 }

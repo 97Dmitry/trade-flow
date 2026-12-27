@@ -4,20 +4,7 @@ import { useAction } from "./request";
 import { Button } from "./button";
 import { Input } from "./input";
 
-export function readPeriod(p: URLSearchParams) {
-  function read(name: string) {
-    const text = p.get(name);
-    if (!text) return undefined;
-
-    const d = new Date(text + "T00:00");
-    if (!Number.isFinite(+d)) return undefined;
-    if (name === "to") d.setDate(d.getDate() + 1);
-
-    return d.toISOString();
-  }
-
-  return { from: read("from"), to: read("to") };
-}
+export { readPeriod } from "../lib/period";
 
 export function Period({
   query,

@@ -364,6 +364,40 @@ export const registry = [
     "line:CREATE VIEW IF NOT EXISTS latest_lot_groups AS",
     ["tests/integration/analytics/analytics.test.cjs", "reorder", "pnpm test:analytics"],
   ],
+  [
+    "AN-05",
+    "apps/api/src/http/analytics/analytics.controller.ts",
+    "AnalyticsController.checked",
+    ["tests/integration/analytics/http.test.cjs", "reports", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "revoke", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "outage", "pnpm test:analytics"],
+    [
+      "apps/analytics/internal/httpapi/auth_test.go",
+      "TestContext",
+      "pnpm test:go:race",
+      "tradeflow.local/analytics/internal/httpapi",
+    ],
+  ],
+  [
+    "AN-06",
+    `${backend}/platform/src/messaging/archive/analytics.ts`,
+    "verifyAnalytics",
+    ["tests/integration/analytics/recovery.test.cjs", "recover", "pnpm test:analytics"],
+  ],
+  [
+    "AN-07",
+    `${web}/views/company-analytics/ui/company-analytics-view.tsx`,
+    "CompanyAnalyticsView",
+    ["tests/e2e/analytics.mjs", "browser", "pnpm test:analytics"],
+  ],
+  [
+    "AN-08",
+    "apps/analytics/internal/clickhouse/charts.go",
+    "Reader.Activity",
+    ["tests/integration/analytics/http.test.cjs", "partial", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "activity", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "outage", "pnpm test:analytics"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

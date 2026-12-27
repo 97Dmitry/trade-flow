@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const str = { type: "string" },
@@ -166,7 +166,7 @@ function route(
   path,
   operationId,
   response,
-  { body, status = 200, query = {}, scope = "org", key, csv = false } = {},
+  { body, status = 200, query = {}, requiredQuery = [], scope = "org", key, csv = false } = {},
 ) {
   const parameters = [];
   const param = (name, schema, where = "header", required = true) =>
@@ -180,7 +180,8 @@ function route(
     if (key) param("Idempotency-Key", uuid, "header", key === "required");
   }
 
-  for (const [name, schema] of Object.entries(query)) param(name, schema, "query", false);
+  for (const [name, schema] of Object.entries(query))
+    param(name, schema, "query", requiredQuery.includes(name));
   (paths[path] ??= {})[method] = {
     operationId,
     parameters,
@@ -320,6 +321,102 @@ route("get", "/audit", "audit", page(ref("Audit")), {
 });
 route("get", "/reports/summary", "summary", ref("Report"), { query: timeRange });
 route("get", "/reports/summary.csv", "exportReport", str, { query: timeRange, csv: true });
+const count = { ...int, minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+const total = obj({ count, sumMinor: money });
+const ratio = nullable({ type: "number", minimum: 0, maximum: 100 });
+const list = (items, maxItems = 10000) => ({ type: "array", items, maxItems });
+const meta = obj({
+  generation: { ...str, pattern: "^g[0-9]{1,16}$" },
+  computedAt: date,
+  measuredAt: nullable(date),
+  lastVerifiedAt: nullable(date),
+  freshness: enumeration("caught_up", "lagging", "incomplete", "unknown"),
+  gaps: list(
+    enumeration(
+      "RANGE_LOST",
+      "QUARANTINE",
+      "MISSING_DEADLINE",
+      "TELEMETRY_UNAVAILABLE",
+      "PROJECTION_MISMATCH",
+      "INCOMPLETE_HISTORY",
+    ),
+    12,
+  ),
+});
+const analytics = (data) => obj({ data, meta });
+const analyticSchemas = {
+  AnalyticsSummary: analytics(
+    obj({
+      sales: total,
+      purchases: total,
+      wonLots: count,
+      participatedSoldLots: count,
+      winRatePercent: ratio,
+    }),
+  ),
+  Turnover: analytics(
+    obj({
+      items: list(
+        obj({
+          date: { ...str, format: "date" },
+          category: { ...str, maxLength: 128 },
+          count,
+          sumMinor: money,
+        }),
+      ),
+    }),
+  ),
+  Activity: analytics(
+    obj({
+      buyer: obj({
+        lots: count,
+        hours: list(
+          obj({
+            day: { ...str, format: "date" },
+            hour: { ...count, maximum: 23 },
+            bids: count,
+            lots: count,
+          }),
+        ),
+      }),
+      seller: obj({
+        bids: count,
+        lots: count,
+        participants: count,
+        extendedLots: count,
+        known: count,
+        missing: count,
+        nearDeadline: count,
+        nearDeadlinePercent: ratio,
+        distribution: list(obj({ bids: count, lots: count })),
+      }),
+    }),
+  ),
+  PriceHistory: analytics(
+    obj({
+      items: list(obj({ ordinal: count, amountMinor: money, acceptedAt: date, endsAt: date }), 100),
+      nextCursor: nullable({ ...str, pattern: "^[1-9][0-9]{0,15}$" }),
+    }),
+  ),
+};
+
+Object.assign(schemas, analyticSchemas);
+const reportPeriod = { query: timeRange, requiredQuery: ["from", "to"] };
+
+route("get", "/analytics/summary", "analyticsSummary", ref("AnalyticsSummary"), reportPeriod);
+route("get", "/analytics/turnover", "turnover", ref("Turnover"), {
+  query: {
+    ...timeRange,
+    side: enumeration("buy", "sell"),
+    bucket: enumeration("day", "month"),
+    groupBy: enumeration("none", "category"),
+  },
+  requiredQuery: ["from", "to", "side", "bucket"],
+});
+route("get", "/analytics/activity", "activity", ref("Activity"), reportPeriod);
+route("get", "/analytics/auctions/{id}/price-history", "priceHistory", ref("PriceHistory"), {
+  query: { ...paging, cursor: { ...str, pattern: "^[1-9][0-9]{0,15}$" } },
+});
 const api = {
   openapi: "3.1.0",
   info: { title: "TradeFlow", version: "1.0.0" },
@@ -409,10 +506,44 @@ const declarations = [
   "}",
   "",
 ].join("\n");
+const internal = {
+  openapi: api.openapi,
+  info: {
+    title: "Analytics",
+    version: "1.0.0",
+    description:
+      "JWT issuer tradeflow-api, audience analytics, subject user UUID, org, operation, generation; lifetime ≤30s. [from,to) ≤366 days. 120 requests/min per organization at the gateway.",
+  },
+  paths: Object.fromEntries(
+    Object.entries(paths)
+      .filter(([path]) => path.startsWith("/analytics/"))
+      .map(([path, { get }]) => [
+        path,
+        {
+          get: {
+            ...get,
+            parameters: get.parameters.filter((p) => p.in !== "header"),
+            security: [{ service: [] }],
+          },
+        },
+      ]),
+  ),
+  components: {
+    schemas: { ...analyticSchemas, Error: obj({ code: str, message: str }) },
+    responses: api.components.responses,
+    securitySchemes: { service: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
+  },
+};
+if (process.argv.includes("--write")) mkdirSync("libs/contracts/internal", { recursive: true });
 
 for (const [name, source] of [
   ["openapi.json", JSON.stringify(api, null, 2) + "\n"],
   ["api.d.ts", declarations],
+  ["internal/analytics.openapi.yaml", JSON.stringify(internal, null, 2) + "\n"],
+  [
+    "../../apps/api/src/http/analytics/contract.generated.ts",
+    `// pnpm api:generate\nexport const schemas = ${JSON.stringify(analyticSchemas, null, 2)};\n`,
+  ],
 ]) {
   const path = `libs/contracts/${name}`;
   if (process.argv.includes("--write")) writeFileSync(path, source);

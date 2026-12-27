@@ -16,6 +16,8 @@ import { AuditController } from "./http/audit/audit.controller";
 import { NotificationController } from "./http/notifications/notification.controller";
 import { WorkspaceController } from "./http/workspace/workspace.controller";
 import { ReportsController } from "./http/reports/reports.controller";
+import { AnalyticsController } from "./http/analytics/analytics.controller";
+import { AnalyticsClient } from "./http/analytics/analytics.client";
 import { RealtimeModule } from "./realtime";
 
 @Module({
@@ -34,7 +36,8 @@ import { RealtimeModule } from "./realtime";
     NotificationController,
     WorkspaceController,
     ReportsController,
+    AnalyticsController,
   ],
-  providers: [HealthService, RateLimiter, RequestGuard],
+  providers: [HealthService, RateLimiter, RequestGuard, AnalyticsClient],
 })
 export class AppModule {}

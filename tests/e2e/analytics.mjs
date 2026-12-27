@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright-core";
+
+async function startWeb(baseURL, api) {
+  const port = new URL(baseURL).port;
+  const web = spawn(
+    "pnpm",
+    ["--dir", "apps/web", "dev", "--hostname", "127.0.0.1", "--port", port],
+    {
+      stdio: ["ignore", "ignore", "inherit"],
+      detached: true,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        NEXT_TELEMETRY_DISABLED: "1",
+        TRADEFLOW_MODE: "demo",
+        API_BASE_URL: api,
+        API_PORT: new URL(api).port,
+        ANALYTICS_ENABLED: "true",
+      },
+    },
+  );
+
+  const stop = async () => {
+    if (web.exitCode !== null || web.signalCode !== null) return;
+
+    const end = once(web, "exit");
+
+    process.kill(-web.pid, "SIGTERM");
+    const timeout = setTimeout(() => {
+      try {
+        process.kill(-web.pid, "SIGKILL");
+      } catch {}
+    }, 10000);
+
+    try {
+      await end;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (web.exitCode !== null) throw Error("dev server exited");
+
+      const r = await fetch(baseURL + "/api/v1/health/ready", {
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => null);
+      if (r?.ok && (await r.json()).redis === "connected") return stop;
+      await delay(250);
+    }
+
+    throw Error("Web not ready");
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function bytes(context, path, rsc) {
+  const response = await context.request.get(path, {
+    headers: rsc ? { RSC: "1" } : {},
+    timeout: 60000,
+  });
+
+  assert.equal(response.status(), 200);
+  assert.match(response.headers()["content-type"], rsc ? /^text\/x-component/ : /^text\/html/);
+  assert.match(response.headers()["cache-control"], /private|no-store/);
+
+  return response.text();
+}
+
+export async function browser(f, revoke) {
+  const baseURL = process.env.ALLOWED_ORIGINS;
+  const { id: other } = await f.request(
+    1,
+    "/organizations",
+    "POST",
+    { name: "Второй филиал " + f.auctionId.slice(0, 8) },
+    201,
+  );
+  const org = f.accounts[1].orgId;
+  const day = new Date(f.start + 143000 + 5 * 3600000).toISOString().slice(0, 10);
+  const start = Date.parse(day + "T00:00:00+05:00");
+  const link = (id) =>
+    "/reports/analytics?" +
+    new URLSearchParams({
+      org: id,
+      from: day,
+      to: day,
+      start: new Date(start).toISOString(),
+      end: new Date(start + 86400000).toISOString(),
+    });
+  const stop = await startWeb(baseURL, await f.app.getUrl());
+  let browser;
+
+  try {
+    browser = await chromium.launch({
+      executablePath:
+        process.env.CHROMIUM_PATH ||
+        execFileSync("which", ["chromium"], { encoding: "utf8" }).trim(),
+    });
+    const settings = { baseURL, timezoneId: "Asia/Yekaterinburg", locale: "ru-RU" };
+    const ctx = await browser.newContext(settings),
+      guest = await browser.newContext(settings);
+    const [name, value] = f.sessionCookie(1).split("=");
+
+    await ctx.addCookies([{ name, value, url: baseURL, httpOnly: true }]);
+
+    for (const rsc of [false, true]) {
+      const raw = await bytes(ctx, link(org), rsc);
+
+      assert.ok(
+        rsc
+          ? raw.includes("11000000")
+          : /110(?:&nbsp;|\s)000,00/.test(raw.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")),
+        "Missing server report",
+      );
+
+      for (const [c, id] of [
+        [ctx, other],
+        [ctx, f.accounts[0].orgId],
+        [guest, org],
+      ]) {
+        const body = await bytes(c, link(id), rsc);
+
+        assert.ok(
+          !body.includes("11000000") && !/110(?:&nbsp;|\s)000,00/.test(body),
+          "Scope leak in first response",
+        );
+      }
+    }
+
+    const a = await ctx.newPage(),
+      b = await ctx.newPage();
+    const summary = (page) => page.getByTestId("analytics-summary");
+    const hasSale = (page) =>
+      summary(page)
+        .getByText(/110\s000,00/)
+        .waitFor();
+    const empty = (page) =>
+      summary(page)
+        .getByText(/нет завершённых сделок/)
+        .waitFor();
+
+    await Promise.all([a.goto(link(org)), b.goto(link(other))]);
+    await Promise.all([hasSale(a), empty(b)]);
+    await a.getByText("Активность", { exact: true }).waitFor();
+    await a.getByText("Средняя цена", { exact: false }).waitFor();
+    await a.getByLabel("Номер лота").fill(f.auctionId);
+    await a.getByLabel("Номер лота").press("Enter");
+    await a.getByRole("region", { name: "Цены лота" }).waitFor();
+
+    for (const width of [390, 768, 1440]) {
+      await a.setViewportSize({ width, height: 900 });
+      assert.ok(
+        await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        "Report overflows viewport " + width,
+      );
+    }
+
+    mkdirSync("artifacts/screens", { recursive: true });
+    await a.screenshot({
+      path: "artifacts/screens/analytics.png",
+      fullPage: true,
+      animations: "disabled",
+    });
+    await a.getByRole("link", { name: "Оперативная сводка" }).click();
+    await a.getByText(/В резерве сейчас/).waitFor();
+    await a.goBack();
+    await hasSale(a);
+    await a.goForward();
+    await a.getByText(/В резерве сейчас/).waitFor();
+    await a.goBack();
+    await hasSale(a);
+    // Итоги приходят с SSR; запрос истории завершится только после гидрации и подписки.
+    await a.getByRole("region", { name: "Цены лота" }).waitFor();
+    await a.bringToFront();
+    // Hold the old company's HTTP response until the new selection has taken effect.
+    const delayed = Promise.withResolvers(),
+      release = Promise.withResolvers();
+
+    await a.route(
+      "**/api/v1/analytics/summary?*",
+      async (route) => {
+        const response = await route.fetch();
+
+        delayed.resolve(response.status());
+        await release.promise;
+        await route.fulfill({ response }).catch(() => {});
+      },
+      { times: 1 },
+    );
+    await a.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    );
+    assert.equal(await Promise.race([delayed.promise, delay(10000, 0, { ref: false })]), 200);
+    await a.getByRole("combobox", { name: "Организация", exact: true }).selectOption(other);
+    await a.waitForURL((url) => url.searchParams.get("org") === other);
+    release.resolve();
+    await a.goto(link(other));
+    await empty(a);
+    await empty(b);
+    assert.ok(!/110\s000,00/.test(await a.locator("main").innerText()));
+    await a.goto(link(org));
+    await hasSale(a);
+    await revoke();
+    await a.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await a.getByText("Недостаточно прав", { exact: true }).waitFor();
+    assert.equal(await summary(a).count(), 0);
+    await empty(b);
+    for (const rsc of [false, true])
+      assert.ok(!(await bytes(ctx, link(org), rsc)).includes("11000000"));
+    console.log(
+      "AN-07: isolated tabs, HTML, RSC, delayed response, calendar, Back/Forward, revoked OWNER",
+    );
+    console.log("TF-CHECK tests/e2e/analytics.mjs#browser");
+  } finally {
+    await browser?.close();
+    await stop();
+  }
+}

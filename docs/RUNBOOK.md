@@ -4,6 +4,8 @@
 
 Для событий: [растёт очередь](runbooks/kafka-backlog.md) · [сигнал ленты запаздывает](runbooks/notification-delay.md) · [карантин и адресное восстановление](runbooks/quarantine-and-redrive.md) · [проверенные версии](evidence/compatibility.md).
 
+Для отчётов: [сверка, переключение и откат аналитики](runbooks/analytics-rebuild.md). `TF_STACK=gatean PROXY_PORT=28102 pnpm stack:up analytics` создаёт отдельный локальный проект. Используйте то же имя при `stack:status` и `stack:down`. Сохраните приватный `.env.tf-stack-gatean` с идентификатором проекта и учётными данными. Остановка сохраняет тома.
+
 Для демонстрации на Linux или WSL2 достаточно локального Docker с Compose v2. Приложения, PostgreSQL и Redis запускаются в контейнерах. Перед стартом проверьте [конфигурацию](../compose.yaml) командой `docker compose config --quiet`. Стенд использует учебные пароли и предназначен для одного разработчика. Не открывайте его для внешнего доступа.
 
 ```sh

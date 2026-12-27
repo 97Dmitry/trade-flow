@@ -4,3 +4,4 @@ export { redrive } from "./messaging/kafka/quarantine";
 export { startGeneration } from "./messaging/kafka/positions";
 export * from "./messaging/archive/export";
 export * from "./messaging/archive/verify";
+export { verifyAnalytics } from "./messaging/archive/analytics";

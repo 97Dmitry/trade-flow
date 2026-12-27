@@ -12,6 +12,7 @@ import { AppHeader } from "@/widgets/app-header";
 type Props = Pick<Account, "user" | "org" | "orgs"> & {
   children?: ReactNode;
   notice?: ReactNode;
+  analytics?: boolean;
   mode: "account" | "company" | "restore" | "invalid";
 };
 
@@ -23,7 +24,7 @@ function rememberOrganization(userId: string, orgId: string) {
   }
 }
 
-export function SessionProvider({ user, org, orgs, mode, children, notice }: Props) {
+export function SessionProvider({ user, org, orgs, mode, children, notice, analytics }: Props) {
   const client = useQueryClient();
   const [leaving, setLeaving] = useState<SessionChange | "select">();
   const session = useMemo(
@@ -143,6 +144,7 @@ export function SessionProvider({ user, org, orgs, mode, children, notice }: Pro
         org,
         orgs,
         select,
+        analytics,
         api: session.api,
         href: (path) => withOrganization(path, org?.id),
       }}

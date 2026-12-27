@@ -23,9 +23,13 @@ export class RateLimiter {
     this.redis?.disconnect();
   }
 
-  async check(action: "login" | "register" | "bid", identity: string) {
+  async check(action: "login" | "register" | "bid" | "analytics", identity: string) {
     const limit = Number(
-      action === "bid" ? (process.env.BID_LIMIT ?? 30) : (process.env.LOGIN_LIMIT ?? 10),
+      action === "analytics"
+        ? (process.env.ANALYTICS_LIMIT ?? 120)
+        : action === "bid"
+          ? (process.env.BID_LIMIT ?? 30)
+          : (process.env.LOGIN_LIMIT ?? 10),
     );
     if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid rate limit");
 

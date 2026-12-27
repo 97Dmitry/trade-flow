@@ -44,4 +44,8 @@ export const routeAccess: Readonly<Record<string, Access | undefined>> = {
   "GET /audit": owner,
   "GET /reports/summary": owner,
   "GET /reports/summary.csv": owner,
+  "GET /analytics/summary": owner,
+  "GET /analytics/turnover": owner,
+  "GET /analytics/activity": owner,
+  "GET /analytics/auctions/:id/price-history": owner,
 };

@@ -53,6 +53,23 @@ export function validateRuntime(kind: "api" | "worker", env: Env = process.env) 
       throw new Error("Invalid ALLOWED_ORIGINS");
     integer(env, "LOGIN_LIMIT", 10, 10000);
     integer(env, "BID_LIMIT", 30, 10000);
+    integer(env, "ANALYTICS_LIMIT", 120, 10000);
+    if (!["true", "false"].includes(env.ANALYTICS_ENABLED ?? "false"))
+      throw Error("Invalid ANALYTICS_ENABLED");
+
+    if (env.ANALYTICS_ENABLED === "true") {
+      const target = url(env, "ANALYTICS_URL", ["https:", "http:"]);
+      if (
+        target.username ||
+        target.password ||
+        target.search ||
+        target.pathname !== "/" ||
+        !/^g[0-9]{1,16}$/.test(env.ANALYTICS_GENERATION ?? "") ||
+        (env.ANALYTICS_KEY?.length ?? 0) < 32
+      )
+        throw Error("Invalid analytics configuration");
+    }
+
     if (env.TRUST_PROXY_IP !== undefined && !["0", "1"].includes(env.TRUST_PROXY_IP))
       throw new Error("Invalid TRUST_PROXY_IP");
   }

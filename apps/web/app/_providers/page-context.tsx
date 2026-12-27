@@ -67,6 +67,7 @@ export async function companyPage(
         {...account}
         org={org}
         mode="company"
+        analytics={process.env.ANALYTICS_ENABLED === "true"}
         notice={<TrainingNotice />}
       >
         <h1>Недостаточно прав</h1>
@@ -104,6 +105,7 @@ export async function companyPage(
       {...account}
       org={org}
       mode="company"
+      analytics={process.env.ANALYTICS_ENABLED === "true"}
       notice={<TrainingNotice />}
     >
       {content}

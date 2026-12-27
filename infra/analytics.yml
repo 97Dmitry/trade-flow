@@ -1,0 +1,60 @@
+x-job: &job
+  image: ${COMPOSE_PROJECT_NAME}-analytics:latest
+  profiles: [tools]
+  pull_policy: never
+  init: true
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8-alpine@sha256:19c4a766c2e309ef15cae17883e4525bf63f2e682c313610b0bbd193bfad25f9
+    mem_limit: 3g
+    volumes: [analytics-data:/var/lib/clickhouse]
+    environment:
+      CLICKHOUSE_USER: ddl
+      CLICKHOUSE_PASSWORD: ${CH_DDL_PASSWORD:?}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://127.0.0.1:8123/ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  relay:
+    environment:
+      ANALYTICS_CONTROL_DB: postgresql://tf_analytics:${ANALYTICS_DB_PASSWORD:?}@postgres:5432/tradeflow
+      ANALYTICS_CONTROL_KEY: ${ANALYTICS_CONTROL_KEY:?}
+      ANALYTICS_KAFKA_PASSWORD: ${TF_ANALYTICS_PASSWORD:?}
+  analytics-migrate:
+    <<: *job
+    build:
+      context: ../apps/analytics
+      dockerfile: ../../infra/analytics.Dockerfile
+    environment:
+      CH_USER: ddl
+      CH_PASSWORD: ${CH_DDL_PASSWORD:?}
+      CH_WRITER_PASSWORD: ${CH_WRITER_PASSWORD:?}
+      CH_READER_PASSWORD: ${CH_READER_PASSWORD:?}
+      CH_ADDR: clickhouse:9000
+    command: ["control","migrate"]
+  analytics-import:
+    <<: *job
+    volumes: [analytics-import:/incoming:ro]
+    environment:
+      CH_USER: writer
+      CH_PASSWORD: ${CH_WRITER_PASSWORD:?}
+      CH_ADDR: clickhouse:9000
+  analytics-verify:
+    profiles: [tools]
+    init: true
+    build:
+      context: .
+      dockerfile: verifier.Dockerfile
+      additional_contexts:
+        tfcli: service:migrate
+        tfanalytics: service:analytics-migrate
+    environment:
+      OPERATOR_DATABASE_URL: postgresql://tf_operator:${OPERATOR_DB_PASSWORD:?}@postgres:5432/tradeflow
+      CH_PASSWORD: ${CH_READER_PASSWORD:?}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_USERNAME: analytics
+      KAFKA_PASSWORD: ${TF_ANALYTICS_PASSWORD:?}
+volumes:
+  analytics-data:

@@ -3,6 +3,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { version } from "./lib/docs-version.mjs";
 
 const profiles = {
+  analytics: [
+    "pnpm install --frozen-lockfile",
+    "go -C apps/analytics mod download",
+    "docker pull clickhouse/clickhouse-server:26.8-alpine@sha256:19c4a766c2e309ef15cae17883e4525bf63f2e682c313610b0bbd193bfad25f9",
+    "pnpm test:analytics",
+  ],
   events: [
     "pnpm install --frozen-lockfile",
     "go -C apps/analytics mod download",

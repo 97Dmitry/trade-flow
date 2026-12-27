@@ -27,7 +27,7 @@ func run(ctx context.Context, args []string) (any, error) {
 	if command == "migrate" {
 		role = "ddl"
 	}
-	if command == "import" {
+	if command == "import" || command == "staged" {
 		role = "writer"
 	}
 	db, err := store.Open(gen, role)
@@ -37,6 +37,11 @@ func run(ctx context.Context, args []string) (any, error) {
 	defer db.Close()
 	r := store.Reader{DB: db}
 	switch command {
+	case "staged":
+		if len(args) != 2 {
+			return nil, errors.New("STAGED_DIGEST_REQUIRED")
+		}
+		return staged(ctx, "/incoming/"+gen, gen, args[1], store.Writer{DB: db})
 	case "migrate":
 		admin, err := store.Open("", "ddl")
 		if err != nil {
@@ -65,6 +70,20 @@ func run(ctx context.Context, args []string) (any, error) {
 			return nil, err
 		}
 		return r.Summary(ctx, args[1], p)
+	case "reconcile":
+		if err := migrations.Compatible(ctx, db); err != nil {
+			return nil, err
+		}
+		var expected store.Reference
+		decoder := json.NewDecoder(os.Stdin)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&expected); err != nil {
+			return nil, err
+		}
+		if decoder.Decode(&struct{}{}) != io.EOF {
+			return nil, errors.New("BAD_REFERENCE")
+		}
+		return r.Reconcile(ctx, expected)
 	case "import":
 		d := json.NewDecoder(os.Stdin)
 		var count int

@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-[Факты аналитики](#r26) · [Уведомления](#r25) · [Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
+[Отчёты и восстановление](#r27) · [Факты аналитики](#r26) · [Уведомления](#r25) · [Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -290,4 +290,19 @@ AN-01…04. После `SIGKILL` между вставкой и подтверж
 ```text
 TF-RUN | sha256:6d47d1e5802506d2117305499a53b833b8422d43f5ef67e4a09374da231da325 | pnpm test:analytics | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-01 AN-02 AN-03 AN-04 | ["tests/integration/analytics/analytics.test.cjs#golden","tests/integration/analytics/analytics.test.cjs#restart","tests/integration/analytics/analytics.test.cjs#incident","tests/integration/analytics/analytics.test.cjs#conflicts","tests/integration/analytics/analytics.test.cjs#reorder"]
 TF-RUN | sha256:6d47d1e5802506d2117305499a53b833b8422d43f5ef67e4a09374da231da325 | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-02 | ["tradeflow.local/analytics/internal/ingestion#TestPrefix"]
+```
+
+<a id="r27"></a>
+
+## R27 · 26.12.2026 · 3.1-B, выдача владельцу и смена поколения
+
+AN-01…08. В интеграционном прогоне обе группы получили три ставки и одну сделку на 11 000 000 копеек. Контрольные отчёты совпали с PostgreSQL при перестройке, переключении и откате. Из трёх ставок одна попала в последние 30 секунд; при отсутствии всех трёх прежних сроков доля `null`. После отзыва роли ответ 403, повторного чтения в Go нет. При приостановке ClickHouse получены 503 для аналитики и 201 для ставки. [В браузере](screens/analytics.png) проверены две компании в одной сессии, HTML и RSC, смена прав, запоздалый ответ, навигация и местный календарь.
+
+Префикс команд ниже и `pnpm arch:check` (179/179): `env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 NX_SKIP_NX_CACHE=true TF_RACE_SEED=458 TMPDIR=/tmp/opencode GOTOOLCHAIN=local GOTELEMETRY=off node scripts/evidence.mjs 'Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8'`. Также прошли `pnpm api:check` (40 операций), `pnpm lint`.
+
+На отдельном чистом стенде `TF_STACK=gatean PROXY_PORT=28102 pnpm stack:up analytics` и повторный запуск. С `TF_STACK=gatean`: `pnpm analytics:verify`, `pnpm analytics:rebuild --generation g0002`, `pnpm analytics:switch --generation g0002`, `pnpm analytics:rollback --generation g0001`, `pnpm stack:status`. Итог: `g0001` активно, `g0002` сохранено, отставание на всех 12 партициях обеих групп равно нулю. На этом стенде не было торгов; пересечение импорта со ставкой проверял [отдельный тест](../tests/integration/analytics/recovery.test.cjs). [Восстановление](runbooks/analytics-rebuild.md). Следующий шаг — сравнить поиск с исходной выдачей PostgreSQL.
+
+```text
+TF-RUN | sha256:599186d46d3f076d8700ef26d0c3f1b83a2075fe67233fa22bc35c7aaf120cfa | pnpm test:analytics | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 | ["tests/integration/analytics/analytics.test.cjs#golden","tests/integration/analytics/analytics.test.cjs#restart","tests/integration/analytics/analytics.test.cjs#incident","tests/integration/analytics/analytics.test.cjs#conflicts","tests/integration/analytics/analytics.test.cjs#reorder","tests/integration/analytics/http.test.cjs#reports","tests/integration/analytics/http.test.cjs#revoke","tests/integration/analytics/http.test.cjs#outage","tests/integration/analytics/recovery.test.cjs#recover","tests/e2e/analytics.mjs#browser","tests/integration/analytics/http.test.cjs#partial","tests/integration/analytics/http.test.cjs#activity"]
+TF-RUN | sha256:599186d46d3f076d8700ef26d0c3f1b83a2075fe67233fa22bc35c7aaf120cfa | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8 | pass | AN-02 AN-05 | ["tradeflow.local/analytics/internal/ingestion#TestPrefix","tradeflow.local/analytics/internal/httpapi#TestContext"]
 ```
