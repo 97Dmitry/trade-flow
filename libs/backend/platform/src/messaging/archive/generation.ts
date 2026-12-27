@@ -1,13 +1,12 @@
 import type { Client } from "pg";
 import { commitSearch, moveSearch, type SearchSwitch } from "./search-switch";
-import { healthy, liveBoundary, requiredFacts } from "./live";
+import { healthy, liveBoundary, requiredFacts, sampleProgress } from "./live";
 import { openOperator, projectionTopics, type Projection } from "./export";
 import {
   kafkaAdmin,
   type BrokerAccess,
-  groupLag,
   partitionVector,
-  validateVector,
+  validateHistory,
   type Position,
 } from "../kafka";
 
@@ -79,8 +78,8 @@ export async function verifyGeneration<T, U>(
 
     const runs = await db.query(
       `
-        SELECT group_name, state, coalesce(end_vector, start_vector)
-        checkpoint
+        SELECT group_name, generation, manifest_hash, start_vector, state,
+          coalesce(end_vector, start_vector) AS checkpoint
         FROM projection_runs
         WHERE consumer = $1
           AND (
@@ -96,7 +95,16 @@ export async function verifyGeneration<T, U>(
 
     const initial = await partitionVector(admin, topics);
 
-    for (const row of runs.rows) validateVector(row.checkpoint, initial);
+    for (const row of runs.rows) {
+      if (
+        row.group_name !== `tf.local.${consumer}.${row.generation}` ||
+        !/^[0-9a-f]{64}$/.test(row.manifest_hash)
+      )
+        throw Error("ARCHIVE_MISMATCH");
+      validateHistory(row.start_vector, row.checkpoint);
+      row.checkpoint = await sampleProgress(db, admin, row.group_name, initial, row.checkpoint);
+    }
+
     await healthy(db, runs.rows);
     await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await db.query("SET LOCAL transaction_timeout = '5min'");
@@ -113,24 +121,17 @@ export async function verifyGeneration<T, U>(
     async function compareOffsets() {
       if (cut) return cut.confirm(true);
 
+      for (const row of runs.rows) {
+        const next = await sampleProgress(db, admin, row.group_name, target, row.checkpoint);
+        if (row.group_name === group && next.some((p, i) => p.offset !== target[i].offset))
+          throw Error("PROJECTION_BEHIND");
+        row.checkpoint = next;
+      }
+
       const current = await partitionVector(admin, topics);
 
-      validateVector(target, current);
-      const lag = await groupLag(admin, group, current);
-      if (lag.some((p, i) => p.committed !== p.offset || p.offset !== target[i].offset))
-        throw Error("PROJECTION_BEHIND");
-
-      const active = runs.rows.find((r) => r.state === "active" && r.group_name !== group);
-
-      if (activate && active) {
-        const previous = await groupLag(admin, active.group_name, current);
-        if (
-          previous.some(
-            (p, i) => p.committed === null || BigInt(p.committed) > BigInt(lag[i].committed!),
-          )
-        )
-          throw Error("GENERATION_REGRESSION");
-      }
+      validateHistory(target, current);
+      if (current.some((p, i) => p.offset !== target[i].offset)) throw Error("BOUNDARY_MOVED");
     }
 
     await compareOffsets();
@@ -151,6 +152,7 @@ export async function verifyGeneration<T, U>(
       activate && move ? await moveSearch(db, move, previous, generation, target) : undefined;
 
     if (cut) await cut.confirm(false);
+    else await compareOffsets();
     await db.query("BEGIN");
     await healthy(db, runs.rows);
     if (!live && (await boundary(db, group)) !== total) throw Error("BOUNDARY_MOVED");
@@ -185,6 +187,10 @@ export async function verifyGeneration<T, U>(
       [group, JSON.stringify(end), activate, run.state],
     );
     if (r.rowCount !== 1) throw Error("GENERATION_MOVED");
+    await db.query("INSERT INTO projection_checks (group_name, boundary) VALUES ($1, $2)", [
+      group,
+      JSON.stringify(end),
+    ]);
     if (operation) await commitSearch(db, operation);
     await db.query("COMMIT");
 

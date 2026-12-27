@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
-import { validateVector, type Position } from "../kafka";
+import { validateHistory, type Position } from "../kafka";
 
 export interface SearchSwitch {
   id?: string;
@@ -62,7 +62,7 @@ export async function moveSearch(
       active !== (last.phase === "moving" ? source : generation)
     )
       throw Error("SWITCH_MOVED");
-    validateVector(last.boundary, boundary);
+    validateHistory(last.boundary, boundary);
     if (found !== expected && found !== target) throw Error("FOREIGN_ALIAS");
     if (last.phase === "committed" && found === target) return;
     await db.query(

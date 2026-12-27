@@ -159,6 +159,8 @@ const owners = {
     "event_sequences",
     "event_deliveries",
     "projection_runs",
+    "projection_progress",
+    "projection_checks",
     "quarantine_cases",
     "quarantine_audit",
   ],

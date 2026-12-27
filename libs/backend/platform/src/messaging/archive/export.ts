@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "pg";
 import { validateEvent } from "@tradeflow/contracts/events";
 import { readPage, type ArchivePart } from "./legacy";
@@ -11,11 +12,11 @@ import {
   channels,
   partitionVector,
   validateVector,
-  groupLag,
+  validateHistory,
   type Position,
 } from "../kafka";
 import { startGeneration } from "../kafka/cli";
-import { streams } from "./live";
+import { sampleProgress, streams } from "./live";
 
 const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
 interface Manifest {
@@ -191,6 +192,38 @@ export async function capture(url: string, auth: BrokerAccess, consumer: Project
   }
 }
 
+async function imported(
+  db: Client,
+  consumer: Projection,
+  group: string,
+  manifest: Manifest,
+  digest: string,
+) {
+  const {
+    rows: [run],
+  } = await db.query(
+    `
+      SELECT generation, start_vector, coalesce(end_vector, start_vector) AS checkpoint,
+        manifest_hash, pending_events, staged_digest
+      FROM projection_runs
+      WHERE group_name = $1 AND consumer = $2
+        AND state IN ('catching_up', 'verified', 'active', 'retained')
+    `,
+    [group, consumer],
+  );
+  if (!run) return;
+  if (
+    group !== `tf.local.${consumer}.${run.generation}` ||
+    manifest.incomplete ||
+    digest !== run.manifest_hash ||
+    !isDeepStrictEqual(manifest.start, run.start_vector)
+  )
+    throw Error("ARCHIVE_MISMATCH");
+  validateHistory(run.start_vector, run.checkpoint);
+
+  return run;
+}
+
 export async function bootstrapData(
   url: string,
   auth: BrokerAccess,
@@ -199,6 +232,7 @@ export async function bootstrapData(
   path: string,
   digest: string,
   apply: (part: ArchivePart) => Promise<void>,
+  stage?: (group: string, previous?: string) => Promise<string>,
 ) {
   if (!/^[a-z0-9-]{1,48}$/.test(generation) || auth.username !== consumer)
     throw Error("INVALID_GENERATION");
@@ -211,7 +245,21 @@ export async function bootstrapData(
   try {
     const topics = projectionTopics(consumer);
 
-    validateVector(manifest.start, await partitionVector(admin, topics));
+    const live = await partitionVector(admin, topics);
+    const run = await imported(db, consumer, group, manifest, digest);
+
+    if (run) {
+      await sampleProgress(db, admin, group, live, run.checkpoint);
+      if (
+        stage &&
+        (!run.staged_digest || (await stage(group, run.staged_digest)) !== run.staged_digest)
+      )
+        throw Error("STAGED_MISMATCH");
+
+      return group;
+    }
+
+    validateVector(manifest.start, live);
     await db.query(
       `
         INSERT INTO projection_runs (
@@ -228,23 +276,44 @@ export async function bootstrapData(
     );
 
     try {
-      for await (const part of readArchive(path, digest)) await apply(part);
+      const pending: string[] = [];
+
+      for await (const part of readArchive(path, digest)) {
+        await apply(part);
+        for (const id of part.pending) pending.push(id);
+      }
+
       if (manifest.incomplete) throw Error("INCOMPLETE_HISTORY");
+
+      const staged = await stage?.(group);
+
       await startGeneration(admin, group, manifest.start);
+      await db.query("BEGIN");
+      await db.query(
+        `
+          INSERT INTO projection_progress (group_name, topic, topic_id, partition_no, applied_until)
+          SELECT $1, p->>'topic', p->>'id', (p->>'partition')::integer, (p->>'offset')::bigint
+          FROM jsonb_array_elements($2::jsonb) AS p
+        `,
+        [group, JSON.stringify(manifest.start)],
+      );
       await db.query(
         `
           UPDATE projection_runs
-          SET state = 'catching_up', updated_at = clock_timestamp()
+          SET state = 'catching_up', updated_at = clock_timestamp(),
+            pending_events = $2, staged_digest = $3
           WHERE group_name = $1
         `,
-        [group],
+        [group, pending, staged],
       );
+      await db.query("COMMIT");
     } catch (error) {
+      await db.query("ROLLBACK");
       await db.query(
         `
           UPDATE projection_runs
           SET state = 'failed', updated_at = clock_timestamp()
-          WHERE group_name = $1
+          WHERE group_name = $1 AND state = 'building'
         `,
         [group],
       );
@@ -277,22 +346,19 @@ export async function waitForFence(
 
   try {
     const manifest = await readManifest(path, digest);
-    const {
-      rows: [run],
-    } = await db.query(
-      `
-        SELECT start_vector
-        FROM projection_runs
-        WHERE group_name = $1
-          AND consumer = $2
-          AND state IN ('catching_up', 'verified', 'active', 'retained')
-      `,
-      [group, consumer],
-    );
-    if (!run || manifest.incomplete) throw Error("PROJECTION_NOT_READY");
+    if (auth.username !== consumer) throw Error("INVALID_CONSUMER");
 
-    for await (const part of readArchive(path, digest)) {
-      if (!part.pending.length) continue;
+    const run = await imported(db, consumer, group, manifest, digest);
+    if (!run) throw Error("PROJECTION_NOT_READY");
+
+    const pending: string[] = run.pending_events ?? [];
+    // Только старые импорты до миграции 0018 не сохраняли очередь снимка.
+    if (run.pending_events === null)
+      for await (const part of readArchive(path, digest))
+        for (const id of part.pending) pending.push(id);
+
+    for (let offset = 0; offset < pending.length; offset += 1000) {
+      const batch = pending.slice(offset, offset + 1000);
 
       while (true) {
         const {
@@ -305,9 +371,9 @@ export async function waitForFence(
             JOIN event_deliveries d ON d.event_id = e.event_id AND d.destination = 'kafka'
             WHERE e.event_id = ANY ($1)
           `,
-          [part.pending, streams(consumer)],
+          [batch, streams(consumer)],
         );
-        if (row.found !== part.pending.length) throw Error("MISSING_DELIVERY");
+        if (row.found !== batch.length) throw Error("MISSING_DELIVERY");
         if (row.waiting === 0) break;
         await wait();
       }
@@ -316,10 +382,15 @@ export async function waitForFence(
     const topics = projectionTopics(consumer);
     const target = await partitionVector(admin, topics);
 
-    validateVector(run.start_vector, target);
-    validateVector(manifest.start, target);
-    while ((await groupLag(admin, group, target)).some((p) => p.lag !== "0")) await wait();
-    validateVector(target, await partitionVector(admin, topics));
+    let next = run.checkpoint;
+
+    for (;;) {
+      next = await sampleProgress(db, admin, group, target, next);
+      if (next.every((p: Position, i: number) => BigInt(p.offset) >= BigInt(target[i].offset)))
+        break;
+      await wait();
+    }
+
     const unresolved = await db.query(
       `
         SELECT case_id

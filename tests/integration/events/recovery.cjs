@@ -5,8 +5,14 @@ const { tmpdir } = require("node:os");
 const { setTimeout: delay } = require("node:timers/promises");
 const { api, cli } = require("../../support/apps.cjs");
 
-const { kafkaProducer, kafkaAdmin, ProjectionReader, partitionVector, validateVector } =
-  api("@tradeflow/platform");
+const {
+  kafkaProducer,
+  kafkaAdmin,
+  ProjectionReader,
+  partitionVector,
+  validateVector,
+  validateProgress,
+} = api("@tradeflow/platform");
 const { redrive, capture, bootstrapData, waitForFence, verifyEvents, eventsStatus } =
   cli("@tradeflow/platform/cli");
 
@@ -132,7 +138,44 @@ async function quarantine(b, f, rows, url) {
   }
 }
 
+function retentionBoundaries() {
+  const point = (offset, first = "0") => ({
+    topic: "test",
+    id: "one",
+    partition: 0,
+    first,
+    offset,
+  });
+  const history = [point("10")];
+  const at = (committed, first = "50", end = "100", proof = "100") =>
+    validateProgress(history, [{ ...point(end), committed }], [point(end, first)], [point(proof)]);
+
+  for (const offset of ["50", "100"]) assert.equal(at(offset)[0].offset, offset);
+  assert.equal(at("100", "100")[0].offset, "100");
+  assert.deepEqual(history, [point("10")]);
+  assert.throws(() => at("49"), /RANGE_LOST test:0 next=49/);
+  assert.throws(() => at("101"), /RANGE_LOST/);
+  assert.throws(() => at(null), /MISSING_OFFSET/);
+  assert.throws(() => at("100", "50", "100", "99"), /UNPROVEN_PROGRESS/);
+  assert.throws(() => at("9", "0"), /GENERATION_REGRESSION/);
+  assert.throws(() => validateVector(history, [point("100", "50")]), /RANGE_LOST/);
+  const high = "9007199254740993";
+
+  assert.equal(at(high, high, high, high)[0].offset, high);
+  assert.throws(() => at("9007199254740992", high, high, high), /RANGE_LOST/);
+  const empty = [point("0")];
+  const group = [{ ...empty[0], committed: null }];
+
+  assert.deepEqual(validateProgress(empty, group, empty, empty), empty);
+  assert.throws(() => validateProgress(empty, group, [], empty), /PARTITIONS_CHANGED/);
+  assert.throws(
+    () => validateProgress(empty, group, empty, [{ ...empty[0], id: "other" }]),
+    /TOPIC_RECREATED/,
+  );
+}
+
 async function lostRange(b, f, url) {
+  retentionBoundaries();
   const root = await mkdtemp(join(tmpdir(), "tf-retention-"));
   const ddl = kafkaAdmin(b.auth("ddl"));
   const name = "tradeflow.auctions.v1";
@@ -152,6 +195,7 @@ async function lostRange(b, f, url) {
     });
     const after = await partitionVector(ddl, [name]);
 
+    assert.equal(after.find((p) => p.partition === pos.partition).first, pos.offset);
     assert.throws(() => validateVector(obsolete, after), /RANGE_LOST/);
     assert.throws(() => validateVector(after.slice(1), after), /PARTITIONS_CHANGED/);
     assert.throws(
@@ -196,10 +240,19 @@ async function lostRange(b, f, url) {
 
     assert.equal(rows.length, 2);
     for (const { payload } of rows) assert.deepEqual(facts.get(payload.eventId), payload);
+    const noReplay = async () => assert.fail("existing group overwritten");
+
+    assert.equal(
+      await bootstrapData(db, auth, "analytics", "recovered", path, hash, noReplay),
+      group,
+    );
+    const other = join(root, "another");
+    const snapshot = await capture(db, auth, "analytics", other);
+
+    assert.notEqual(snapshot.hash, hash);
     await assert.rejects(
-      bootstrapData(db, auth, "analytics", "recovered", path, hash, async () =>
-        assert.fail("existing group overwritten"),
-      ),
+      waitForFence(db, auth, "analytics", group, other, snapshot.hash, 1000),
+      /ARCHIVE_MISMATCH/,
     );
     assert.deepEqual(await verifyEvents(db), { published: 9, pending: 0, blocked: 0 });
     const status = await eventsStatus(db, b.auth("inspector"), 1_000_000_000n);

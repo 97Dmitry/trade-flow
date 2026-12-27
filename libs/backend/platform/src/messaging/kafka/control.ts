@@ -15,6 +15,7 @@ export interface ControlAccess {
 }
 type Owner = "analytics" | "search";
 type Payload = {
+  positions: { topic: string; partition: number; offset: string; end: string }[];
   topic: string;
   partition: number;
   offset: string;
@@ -88,6 +89,77 @@ class Controls {
     this.streams =
       auth.username === "analytics" ? ["auctions", "settlements"] : ["search-documents"];
     this.names = this.streams.flatMap((s) => [channels(s).topic, channels(s).recovery]);
+  }
+
+  // Обработчик подтверждает только успешно применённый префикс текущего poll.
+  // Повтор после обрыва между записью и commit не уменьшает границу.
+  async progress(group: string, { positions }: Payload) {
+    if (!Array.isArray(positions) || !positions.length || positions.length > 256)
+      throw Error("INVALID_PROGRESS");
+
+    const { rows } = await this.db.query(
+      `
+        SELECT topic, topic_id, partition_no, applied_until::text
+        FROM projection_progress
+        WHERE group_name = $1
+      `,
+      [group],
+    );
+
+    // Самостоятельный потребитель без импорта не может стать активным поколением.
+    if (!rows.length) {
+      const run = await this.db.query("SELECT 1 FROM projection_runs WHERE group_name = $1", [
+        group,
+      ]);
+      if (run.rowCount) throw Error("PROJECTION_NOT_READY");
+
+      return;
+    }
+
+    const seen = new Set();
+
+    for (const p of positions) {
+      const key = `${p.topic}:${p.partition}`;
+      const prior = rows.find((r) => r.topic === p.topic && r.partition_no === p.partition);
+      if (
+        !prior ||
+        seen.has(key) ||
+        !this.names.includes(p.topic) ||
+        ![p.offset, p.end].every((v) => typeof v === "string" && /^(0|[1-9]\d{0,18})$/.test(v)) ||
+        BigInt(p.end) <= BigInt(p.offset)
+      )
+        throw Error("INVALID_PROGRESS");
+      seen.add(key);
+
+      if (BigInt(p.offset) > BigInt(prior.applied_until)) {
+        // Kafka может не выдавать служебные номера. Разрыв допустим только при
+        // чтении от доступной позиции, уже покрытой предыдущим эффектом.
+        const vector = await partitionVector(this.admin, [p.topic]);
+        const next = (await groupLag(this.admin, group, vector)).find(
+          (v) => v.partition === p.partition,
+        );
+        if (
+          !next ||
+          next.id !== prior.topic_id ||
+          next.committed === null ||
+          BigInt(next.committed) < BigInt(next.first) ||
+          BigInt(next.committed) > BigInt(prior.applied_until) ||
+          BigInt(p.end) > BigInt(next.offset)
+        )
+          throw Error("UNPROVEN_PROGRESS");
+      }
+    }
+
+    const result = await this.db.query(
+      `
+        UPDATE projection_progress AS proof
+        SET applied_until = greatest(proof.applied_until, p."end")
+        FROM jsonb_to_recordset($2) AS p(topic text, partition integer, "end" bigint)
+        WHERE proof.group_name = $1 AND proof.topic = p.topic AND proof.partition_no = p.partition
+      `,
+      [group, JSON.stringify(positions)],
+    );
+    if (result.rowCount !== positions.length) throw Error("PARTITIONS_CHANGED");
   }
 
   async apply(group: string, data: Payload) {
@@ -294,7 +366,7 @@ export async function projectionControl(
     async (req, res) => {
       res.setHeader("cache-control", "no-store");
       const [, owner, operation] =
-        /^\/(analytics|search)\/(status|store|applied)$/.exec(req.url ?? "") ?? [];
+        /^\/(analytics|search)\/(status|store|applied|progress)$/.exec(req.url ?? "") ?? [];
       const peer = peers.get(owner);
 
       if (!peer || req.method !== "POST") {
@@ -341,7 +413,9 @@ export async function projectionControl(
             ? await peer.store(group, data)
             : operation === "applied"
               ? await peer.apply(group, data)
-              : await peer.status(group, (data as { gate?: boolean })?.gate === true);
+              : operation === "progress"
+                ? await peer.progress(group, data)
+                : await peer.status(group, (data as { gate?: boolean })?.gate === true);
 
         res
           .writeHead(200, { "content-type": "application/json" })
@@ -379,7 +453,7 @@ export class ProjectionClient {
       throw Error("Invalid control credentials");
   }
 
-  async post(operation: "store" | "applied" | "status", data: unknown) {
+  async post(operation: "store" | "applied" | "status" | "progress", data: unknown) {
     const token = await new SignJWT({ operation })
       .setProtectedHeader({ alg: "HS256" })
       .setAudience(audience)

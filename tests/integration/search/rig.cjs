@@ -192,6 +192,10 @@ async function rig(action, existing, documents) {
         lag: async () =>
           groupLag(kafka, group, await partitionVector(kafka, projectionTopics("search"))),
         fence: () => waitForFence(db, auth, "search", group, path, hash, 45000),
+        repeat: () =>
+          bootstrapData(db, auth, "search", gen, path, hash, async () =>
+            assert.fail("replayed an imported archive"),
+          ),
         read: async (id) => (await admin.request("GET", `/${index}/_doc/${id}`))._source,
       };
 

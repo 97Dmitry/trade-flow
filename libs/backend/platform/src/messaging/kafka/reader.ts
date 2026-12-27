@@ -295,6 +295,21 @@ export class ProjectionReader {
                 metrics.observeTask(operation, action, true);
                 if (signal.aborted || epoch !== consumer.generationId) return revoke();
                 action = "commit";
+
+                if (this.control) {
+                  await this.control.post("progress", {
+                    positions: [
+                      {
+                        topic: message.topic,
+                        partition: message.partition,
+                        offset: String(message.offset),
+                        end: String(message.offset + 1n),
+                      },
+                    ],
+                  });
+                  if (signal.aborted || epoch !== consumer.generationId) return revoke();
+                }
+
                 await message.commit();
                 metrics.observeTask(operation, action, true);
 

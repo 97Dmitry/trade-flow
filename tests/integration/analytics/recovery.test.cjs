@@ -12,7 +12,7 @@ const { whenPending } = require("../../support/pending-delivery.cjs");
 
 const { bootstrapTopics, capture, bootstrapData, waitForFence, verifyAnalytics, projectionTopics } =
   cli("@tradeflow/platform/cli");
-const { kafkaAdmin, partitionVector, groupLag } = api("@tradeflow/platform");
+const { kafkaAdmin, partitionVector, groupLag, projectionControl } = api("@tradeflow/platform");
 
 async function dimensions(ch, f, db, auth, active) {
   const rows = await f.rows(
@@ -205,6 +205,25 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
             const current = ch.control(gen, "inspect");
 
             assert.equal(current.deals.length, expected.deals.length + 1);
+            const ddl = kafkaAdmin(k.auth("ddl"));
+
+            try {
+              const topic = "tradeflow.auctions.v1";
+              const positions = await partitionVector(ddl, [topic]);
+              const { partition, offset } = positions.find(
+                (p) => BigInt(p.offset) > BigInt(p.first),
+              );
+
+              await ddl.deleteRecords({
+                topics: [{ name: topic, partitions: [{ partition, offset: BigInt(offset) }] }],
+              });
+              const rotated = await partitionVector(ddl, [topic]);
+
+              assert.equal(rotated.find((p) => p.partition === partition).first, offset);
+              await Promise.all([fence("g0001"), fence("g0002")]);
+            } finally {
+              await ddl.close();
+            }
 
             return ch.control(gen, "reconcile", [], expected);
           },
@@ -237,6 +256,15 @@ async function recover(ch, k, dir) {
   const resources = [];
   const key = randomUUID() + randomUUID();
   const infos = new Map();
+  const secret = randomUUID() + randomUUID();
+  const gateway = await projectionControl(
+    url("relay"),
+    [{ url: url("analytics"), auth, secret }],
+    "127.0.0.1",
+    0,
+  );
+
+  resources.push(() => gateway.close());
 
   async function build(gen, overlap) {
     ch.control(gen, "migrate");
@@ -249,7 +277,10 @@ async function recover(ch, k, dir) {
         baseline: part.baseline,
       });
     });
-    const reader = ch.consumer(k, gen);
+    const reader = ch.consumer(k, gen, false, {
+      PROJECTION_URL: gateway.address,
+      PROJECTION_KEY: secret,
+    });
 
     resources.push(() => reader.stop());
     const server = await ch.serve(gen, key);

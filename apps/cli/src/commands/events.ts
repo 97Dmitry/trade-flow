@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdir, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { brokerAccess } from "@tradeflow/platform";
 import {
   bootstrapTopics,
@@ -235,8 +235,8 @@ export async function runEvents(command: string, args: string[]) {
   const target = join("/outgoing", consumer, v.generation);
   const temp = target + "." + randomUUID();
 
-  await mkdir(temp, { mode: 0o700, recursive: true });
   let parts = 0;
+  let digest = "";
   const checksums: string[] = [];
   const group = await bootstrapData(
     url,
@@ -246,6 +246,8 @@ export async function runEvents(command: string, args: string[]) {
     dir,
     v.hash,
     async (part) => {
+      if (!parts) await mkdir(temp, { mode: 0o700, recursive: true });
+
       const events = part.events.filter(
         (e) => (e.eventType === "AuctionSearchDocumentChanged") === (consumer === "search"),
       );
@@ -257,12 +259,33 @@ export async function runEvents(command: string, args: string[]) {
       checksums.push(createHash("sha256").update(bytes).digest("hex"));
       await writeFile(join(temp, `${parts++}.ndjson`), bytes, { mode: 0o600, flag: "wx" });
     },
+    async (group, previous) => {
+      if (previous) {
+        const bytes = await readFile(join(target, "manifest.json"));
+
+        digest = createHash("sha256").update(bytes).digest("hex");
+        if (digest !== previous) throw Error("STAGED_MISMATCH");
+
+        const report = JSON.parse(bytes.toString());
+        if (report.archive !== archive || report.group !== group || report.hash !== v.hash)
+          throw Error("ARCHIVE_MISMATCH");
+        parts = report.parts;
+
+        return digest;
+      }
+
+      if (!parts) await mkdir(temp, { mode: 0o700, recursive: true });
+
+      const report = { consumer, group, parts, archive, hash: v.hash, status: "staged" };
+      const manifest = JSON.stringify({ ...report, checksums });
+
+      await writeFile(join(temp, "manifest.json"), manifest, { mode: 0o600, flag: "wx" });
+      await rename(temp, target);
+      digest = createHash("sha256").update(manifest).digest("hex");
+
+      return digest;
+    },
   );
-  const report = { consumer, group, parts, archive, hash: v.hash, status: "staged" };
-  const manifest = JSON.stringify({ ...report, checksums });
 
-  await writeFile(join(temp, "manifest.json"), manifest, { mode: 0o600, flag: "wx" });
-  await rename(temp, target);
-
-  return { ...report, digest: createHash("sha256").update(manifest).digest("hex") };
+  return { consumer, group, parts, archive, hash: v.hash, status: "staged", digest };
 }

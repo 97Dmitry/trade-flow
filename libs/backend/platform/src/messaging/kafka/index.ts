@@ -12,6 +12,8 @@ export {
   groupLag,
   pendingRecords,
   partitionVector,
+  validateHistory,
+  validateProgress,
   validateVector,
   type Position,
 } from "./positions";

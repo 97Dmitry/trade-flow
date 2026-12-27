@@ -48,7 +48,12 @@ export async function partitionVector(admin: Admin, names: string[]): Promise<Po
   });
 }
 
-export function validateVector(start: Position[], live: Position[]) {
+function compare(
+  start: Position[],
+  live: Position[],
+  read: boolean,
+  regression = "GENERATION_REGRESSION",
+) {
   if (!start.length || start.length !== live.length) throw Error("PARTITIONS_CHANGED");
 
   const remaining = new Map(live.map((p) => [`${p.topic}:${p.partition}`, p]));
@@ -59,13 +64,44 @@ export function validateVector(start: Position[], live: Position[]) {
     if (!p) throw Error("PARTITIONS_CHANGED");
     remaining.delete(key);
     if (!p.id || p.id !== saved.id) throw Error("TOPIC_RECREATED");
-    if (
-      !/^(0|[1-9]\d*)$/.test(saved.offset) ||
-      BigInt(saved.offset) < BigInt(p.first) ||
-      BigInt(saved.offset) > BigInt(p.offset)
-    )
-      throw Error("RANGE_LOST");
+    for (const value of [saved.offset, p.first, p.offset])
+      if (typeof value !== "string" || !/^(0|[1-9]\d*)$/.test(value)) throw Error("INVALID_OFFSET");
+    if (read && (BigInt(saved.offset) < BigInt(p.first) || BigInt(saved.offset) > BigInt(p.offset)))
+      throw Error(`RANGE_LOST ${key} next=${saved.offset} range=[${p.first},${p.offset}]`);
+    if (BigInt(saved.offset) > BigInt(p.offset)) throw Error(`${regression} ${key}`);
   }
+}
+
+export function validateVector(start: Position[], live: Position[]) {
+  compare(start, live, true);
+}
+
+// Эта отметка не используется как seek: запись уже обработана.
+export function validateHistory(previous: Position[], current: Position[]) {
+  compare(previous, current, false);
+}
+
+export function validateProgress(
+  history: Position[],
+  positions: Awaited<ReturnType<typeof groupLag>>,
+  live: Position[],
+  proof: Position[],
+) {
+  validateHistory(history, live);
+  const next = positions.map(({ topic, id, partition, first, committed }) => {
+    const now = live.find((p) => p.topic === topic && p.partition === partition);
+    if (committed === null && (now?.first !== "0" || now.offset !== "0"))
+      throw Error(`MISSING_OFFSET ${topic}:${partition}`);
+
+    return { topic, id, partition, first, offset: committed ?? "0" };
+  });
+
+  validateVector(next, live);
+  validateHistory(history, next);
+  compare(next, proof, false, "UNPROVEN_PROGRESS");
+  validateHistory(proof, live);
+
+  return next;
 }
 
 export async function groupLag(admin: Admin, groupId: string, target: Position[]) {

@@ -62,6 +62,8 @@ TO tf_operator;
 GRANT SELECT (auction_id, org_id) ON auction_participants TO tf_operator;
 GRANT SELECT (stream, aggregate_id, version, occurred_at, payload) ON outbox TO tf_operator;
 GRANT SELECT, INSERT, UPDATE ON projection_runs TO tf_operator;
+GRANT SELECT, INSERT ON projection_checks, projection_progress TO tf_operator;
+GRANT SELECT, UPDATE (applied_until) ON projection_progress TO tf_analytics, tf_search;
 GRANT SELECT, INSERT, UPDATE (phase, boundary, updated_at) ON search_switches TO tf_operator;
 GRANT SELECT (phase) ON search_switches TO tf_search;
 GRANT SELECT, UPDATE (sent_at, reconciled_at) ON quarantine_cases TO tf_operator;

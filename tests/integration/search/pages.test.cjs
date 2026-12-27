@@ -595,6 +595,18 @@ async function lostSwitchRange({ f, first, build, publish, expireRange, status, 
 
   assert.equal(result.source, "opensearch");
   assert(ids(result).includes(id));
+  await first.fence();
+  assert.equal(await first.repeat(), first.group);
+  const fresh = await build("g0005");
+
+  await fresh.fence();
+  await fresh.verify(true, (v) => v, true);
+  assert.equal(await currentAlias(admin), fresh.index);
+  assert.equal((await status.post("status", {})).generation, "g0005");
+  await first.verify(true, (v) => v, true);
+  assert.equal(await currentAlias(admin), first.index);
+  assert.equal((await status.post("status", {})).generation, "g0002");
+  assert(ids(await page(f, { q: "T-952" })).includes(id));
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#lostSwitchRange");
 }
 

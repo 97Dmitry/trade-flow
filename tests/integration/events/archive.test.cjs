@@ -58,6 +58,27 @@ async function upgrade() {
   }
 
   try {
+    const proofs = await f.rows(
+      `
+        SELECT generation, start_vector->0->>'offset' AS start, applied_until::text AS applied,
+          boundary->0->>'offset' AS checked, topic_id
+        FROM projection_runs
+        LEFT JOIN projection_progress USING (group_name)
+        LEFT JOIN projection_checks USING (group_name)
+        ORDER BY generation
+      `,
+    );
+
+    assert.deepEqual(proofs, [
+      {
+        generation: "g0001",
+        start: "10",
+        applied: "9007199254740993",
+        checked: "9007199254740993",
+        topic_id: "original",
+      },
+      { generation: "g0002", start: "10", applied: null, checked: null, topic_id: null },
+    ]);
     const { id } = await f.one("SELECT id FROM auctions WHERE status = 'PUBLISHED'");
     const before = await f.inspect(id);
 
