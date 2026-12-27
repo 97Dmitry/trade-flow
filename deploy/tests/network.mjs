@@ -77,30 +77,121 @@ function get(c, url) {
   }
 }
 
-export async function telemetry(c) {
-  assert(c.s.observability);
-  const expected = c
-    .get("service")
-    .items.map((x) => x.metadata.name)
-    .filter((x) => x.startsWith("metrics-"))
-    .map((x) => x.slice(8))
-    .sort();
+const query = (c, expression) =>
+  get(c, "http://prometheus:9090/api/v1/query?query=" + encodeURIComponent(expression))?.data
+    ?.result;
 
-  assert(expected.includes("worker") && expected.includes("api"));
-  const scrape = await until(
-    "сбор всех метрик",
+export async function targetsForPods(c, replicas) {
+  assert(c.s.observability);
+  const ports = new Map(
+    c
+      .get("service")
+      .items.filter((s) => s.metadata.name.startsWith("metrics-pods-"))
+      .map((s) => {
+        assert.equal(s.spec.clusterIP, "None");
+
+        return [s.spec.selector.app, s.spec.ports[0].port];
+      }),
+  );
+
+  assert(ports.has("worker") && ports.has("api") && !ports.has("web"));
+
+  return until(
+    "Prometheus: отдельная живая цель на каждый готовый Pod",
     () => {
+      const expected = c
+        .get("pods", "-l", "tradeflow.local/tier=application")
+        .items.filter(
+          (p) =>
+            !p.metadata.deletionTimestamp &&
+            ports.has(p.metadata.labels.app) &&
+            p.status.conditions?.some((x) => x.type === "Ready" && x.status === "True"),
+        )
+        .map((p) => {
+          const job = p.metadata.labels.app;
+
+          return {
+            job,
+            instance: p.status.podIP + ":" + ports.get(job),
+            uid: p.metadata.uid,
+            name: p.metadata.name,
+          };
+        });
+      if (new Set(expected.map((x) => x.job)).size !== ports.size) return;
+
+      const api = expected.filter((x) => x.job === "api");
+      if (replicas && api.length !== replicas) return;
+
       const response = get(c, "http://prometheus:9090/api/v1/targets?state=active");
       const targets = response?.data?.activeTargets;
-      if (!targets || targets.some((x) => x.health !== "up")) return;
+      if (!targets || targets.length !== expected.length || targets.some((x) => x.health !== "up"))
+        return;
+      if (
+        !expected.every(
+          (e) =>
+            targets.filter((t) => t.labels.job === e.job && t.labels.instance === e.instance)
+              .length === 1,
+        )
+      )
+        return;
+      assert.equal(new Set(targets.map((x) => x.labels.instance)).size, targets.length);
 
-      const found = targets.map((t) => t.labels.job).sort();
-
-      return found.join(",") === expected.join(",") && found;
+      return { jobs: expected.map((x) => x.job).sort(), api };
     },
     65,
-    4000,
+    2500,
   );
+}
+
+export async function independentSeries(c, api) {
+  const addresses = api.map((x) => x.instance).sort();
+
+  assert.equal(addresses.length, 2);
+  const totals = await until(
+    "По два измерения гистограммы у обеих реплик",
+    () => {
+      const samples = query(c, 'sum by (instance)(rate(tf_http_seconds_count{job="api"}[1m]))');
+      if (
+        !samples ||
+        samples
+          .map((s) => s.metric.instance)
+          .sort()
+          .join() !== addresses.join()
+      )
+        return;
+      if (samples.some((s) => !(Number(s.value[1]) > 0))) return;
+
+      const distribution = query(
+        c,
+        'histogram_quantile(0.95,sum by (le)(rate(tf_http_seconds_bucket{job="api"}[1m])))',
+      );
+      const count = query(
+        c,
+        'sum(tf_http_seconds_count{job="api"}) == sum(tf_http_seconds_bucket{job="api",le="+Inf"})',
+      );
+      if (
+        count?.length !== 1 ||
+        distribution?.length !== 1 ||
+        !Number.isFinite(Number(distribution[0].value[1]))
+      )
+        return;
+
+      return {
+        instances: samples.length,
+        requests: Number(count[0].value[1]),
+        p95Seconds: Number(distribution[0].value[1]),
+      };
+    },
+    60,
+    2500,
+  );
+
+  console.log(JSON.stringify({ apiHistogram: totals }));
+  console.log("TF-CHECK deploy/tests/network.mjs#independentSeries");
+}
+
+export async function telemetry(c) {
+  const { jobs: scrape } = await targetsForPods(c);
   const clean = await until(
     "метрика последней сверки",
     () => {
@@ -114,14 +205,11 @@ export async function telemetry(c) {
     42,
     3000,
   );
-  const query = (expression) =>
-    get(c, "http://prometheus:9090/api/v1/query?query=" + encodeURIComponent(expression))?.data
-      ?.result;
 
   await until(
     "Чтение очереди основным worker",
     () =>
-      query('tf_task_success{job="worker",operation="outbox.stats",action="read"} == 1')?.length,
+      query(c, 'tf_task_success{job="worker",operation="outbox.stats",action="read"} == 1')?.length,
     35,
     3000,
   );
@@ -140,7 +228,7 @@ export async function telemetry(c) {
       await until(
         "Потребители: " + metric,
         () => {
-          const samples = query(metric);
+          const samples = query(c, metric);
 
           return samples && readers.every((job) => samples.some((s) => s.metric.job === job));
         },
@@ -152,7 +240,7 @@ export async function telemetry(c) {
     const batches = await until(
       "Время подтверждённых вставок ClickHouse",
       () => {
-        const samples = query('tf_analytics_insert_seconds_bucket{job="analytics-consumer"}');
+        const samples = query(c, 'tf_analytics_insert_seconds_bucket{job="analytics-consumer"}');
         if (!samples) return;
 
         const total = samples.find((s) => s.metric.le === "+Inf");
