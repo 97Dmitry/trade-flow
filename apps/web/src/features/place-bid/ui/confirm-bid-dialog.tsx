@@ -1,6 +1,6 @@
-import type { Schema } from '@/shared/api';
-import { money } from '@/shared/lib/money';
-import { Button, TrainingNotice } from '@/shared/ui';
+import type { Schema } from "@/shared/api";
+import { money } from "@/shared/lib/money";
+import { Button, TrainingNotice } from "@/shared/ui";
 
 export function ConfirmBidDialog({
   dialog,
@@ -13,7 +13,7 @@ export function ConfirmBidDialog({
 }: {
   dialog: { current: HTMLDialogElement | null };
   organization: string;
-  card: Schema['Card'];
+  card: Schema["Card"];
   amount: string | null;
   available?: string;
   disabled: boolean;
@@ -30,7 +30,7 @@ export function ConfirmBidDialog({
         <TrainingNotice inline />
         <p className="price">{money(amount)}</p>
         <p>
-          Останется доступно:{' '}
+          Останется доступно:{" "}
           <strong>
             {amount && available && money(String(BigInt(available) - BigInt(amount)))}
           </strong>

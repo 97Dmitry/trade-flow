@@ -1,0 +1,46 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["**/node_modules/**", "**/.next/**", "**/dist/**", "**/dist-dev/**"],
+  "plugins": ["unicorn", "typescript", "oxc", "import"],
+  "jsPlugins": ["@stylistic/eslint-plugin"],
+  "rules": {
+    "import/newline-after-import": "error",
+    "@stylistic/lines-between-class-members": [
+      "error",
+      {
+        "enforce": [
+          { "blankLine": "always", "prev": "*", "next": "method" },
+          { "blankLine": "always", "prev": "method", "next": "field" }
+        ]
+      },
+      { "exceptAfterOverload": true }
+    ],
+    "@stylistic/padding-line-between-statements": [
+      "error",
+      {
+        "blankLine": "always",
+        "prev": "*",
+        "next": ["function", "class", "multiline-block-like", "return"]
+      },
+      { "blankLine": "always", "prev": ["function", "class", "multiline-block-like"], "next": "*" },
+      { "blankLine": "always", "prev": ["const", "let", "var"], "next": "expression" },
+      { "blankLine": "always", "prev": "if", "next": ["const", "let", "var"] },
+      {
+        "blankLine": "always",
+        "prev": "*",
+        "next": {
+          "selector": ":matches(ExportNamedDeclaration, ExportDefaultDeclaration)[declaration.type=/^(Class|Function)Declaration$/]"
+        }
+      },
+      {
+        "blankLine": "always",
+        "prev": {
+          "selector": ":matches(ExportNamedDeclaration, ExportDefaultDeclaration)[declaration.type=/^(Class|Function)Declaration$/]"
+        },
+        "next": "*"
+      },
+      { "blankLine": "any", "prev": "function-overload", "next": "function" },
+      { "blankLine": "any", "prev": ["import", "cjs-import"], "next": "*" }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import type { Period } from '@tradeflow/platform';
+import type { Period } from "@tradeflow/platform";
 
 type Totals = { count: number; sumMinor: string };
 export type ReportSummary = {

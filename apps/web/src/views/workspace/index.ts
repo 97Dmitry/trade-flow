@@ -1,1 +1,1 @@
-export { WorkspaceView } from './ui/workspace-view';
+export { WorkspaceView } from "./ui/workspace-view";

@@ -1,1 +1,1 @@
-export { changeRole } from './api/change-role';
+export { changeRole } from "./api/change-role";

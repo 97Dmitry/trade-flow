@@ -1,20 +1,20 @@
-import { Entity, PrimaryGeneratedColumn, Column, Index } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 
-@Entity('journal_entries')
+@Entity("journal_entries")
 export class JournalEntryEntity {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   @Index()
   transaction_id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   account_id!: string;
 
-  @Column({ type: 'bigint' })
+  @Column({ type: "bigint" })
   signed_amount_minor!: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   line_no!: number;
 }

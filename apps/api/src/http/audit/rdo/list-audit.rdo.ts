@@ -1,6 +1,6 @@
-import type { components } from '@tradeflow/contracts';
+import type { components } from "@tradeflow/contracts";
 // В audit_log записи без связанной сущности сохраняют оба поля как null.
-type Audit = Omit<components['schemas']['Audit'], 'entityType' | 'entityId'> & {
+type Audit = Omit<components["schemas"]["Audit"], "entityType" | "entityId"> & {
   entityType: string | null;
   entityId: string | null;
 };

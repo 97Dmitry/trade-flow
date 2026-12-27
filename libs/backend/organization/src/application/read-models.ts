@@ -1,7 +1,7 @@
-import type { Member, MembershipRole } from '../domain/membership.policy';
-import type { InvitationRole } from '../domain/invitation.policy';
-import type { Organization } from './ports';
-import type { Page } from '@tradeflow/platform';
+import type { Member, MembershipRole } from "../domain/membership.policy";
+import type { InvitationRole } from "../domain/invitation.policy";
+import type { Organization } from "./ports";
+import type { Page } from "@tradeflow/platform";
 
 export type MyOrganization = Organization & { role: MembershipRole };
 export type ActiveMembership = { orgId: string; name: string; role: MembershipRole };

@@ -1,4 +1,4 @@
-import type { ActiveSession, Sessions } from './ports';
+import type { ActiveSession, Sessions } from "./ports";
 
 export class ResolveSession {
   constructor(private readonly sessions: Sessions) {}

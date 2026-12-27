@@ -6,6 +6,6 @@
 
 Сопоставить строки CSV с выпиской за тот же период: порядок, идентификаторы, счета, суммы со знаком и время совпадают. При переходе между страницами нет пропусков. Повторить курсор первой страницы с новым фильтром `HOLD`: ответ `400`.
 
-Трейдер видит остаток, но запрос [выписки владельца](../../tests/integration/contracts/http.test.cjs#L174) возвращает `403`. При [подстановке компании без членства](../../tests/integration/contracts/http.test.cjs#L87) ни выписка, ни CSV не раскрывают чужие данные.
+Трейдер видит остаток, но запрос [выписки владельца](../../tests/integration/contracts/http.test.cjs#L203) возвращает `403`. При [подстановке компании без членства](../../tests/integration/contracts/http.test.cjs#L103) ни выписка, ни CSV не раскрывают чужие данные.
 
-[Выборка проводок](../../libs/backend/ledger/src/infrastructure/queries/wallet-queries.ts#L25) · [Проверка CSV и курсора](../../tests/integration/reporting/reports.test.cjs#L58) · [Карта сценариев](../README.md)
+[Выборка проводок](../../libs/backend/ledger/src/infrastructure/queries/wallet-queries.ts#L45) · [Проверка CSV и курсора](../../tests/integration/reporting/reports.test.cjs#L73) · [Карта сценариев](../README.md)

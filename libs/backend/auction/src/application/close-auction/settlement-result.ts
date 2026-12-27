@@ -3,6 +3,6 @@ export type SettlementResult =
   | false
   | {
       auctionId: string;
-      outcome: 'SOLD' | 'UNSOLD';
+      outcome: "SOLD" | "UNSOLD";
       lagMs: number;
     };

@@ -1,11 +1,11 @@
-import type { Invitation, InvitationRole } from '../domain/invitation.policy';
-import type { Member, MembershipRole } from '../domain/membership.policy';
+import type { Invitation, InvitationRole } from "../domain/invitation.policy";
+import type { Member, MembershipRole } from "../domain/membership.policy";
 
 export type Organization = { id: string; name: string; status: string };
 export type Receipt<T> = { body: T; status: number; replayed: boolean };
 export type Creation = { actorId: string; key?: string } & (
-  | { operation: 'CREATE_ORGANIZATION'; orgId: null; body: { name: string } }
-  | { operation: 'CREATE_INVITATION'; orgId: string; body: { email: string; role: InvitationRole } }
+  | { operation: "CREATE_ORGANIZATION"; orgId: null; body: { name: string } }
+  | { operation: "CREATE_INVITATION"; orgId: string; body: { email: string; role: InvitationRole } }
 );
 
 export interface Provisioning {
@@ -36,14 +36,14 @@ export interface OrganizationTransaction extends Provisioning, MembershipAccess 
     actorId: string;
     orgId: string;
     entityId: string;
-    entityType: 'organization' | 'membership' | 'invitation';
+    entityType: "organization" | "membership" | "invitation";
     action:
-      | 'ORGANIZATION_CREATED'
-      | 'ROLE_CHANGED'
-      | 'MEMBERSHIP_REVOKED'
-      | 'INVITATION_CREATED'
-      | 'INVITATION_ACCEPTED'
-      | 'INVITATION_REVOKED';
+      | "ORGANIZATION_CREATED"
+      | "ROLE_CHANGED"
+      | "MEMBERSHIP_REVOKED"
+      | "INVITATION_CREATED"
+      | "INVITATION_ACCEPTED"
+      | "INVITATION_REVOKED";
     changes: Record<string, unknown> | null;
   }): Promise<void>;
 }

@@ -1,1 +1,1 @@
-export { NotificationFeed } from './ui/notification-feed';
+export { NotificationFeed } from "./ui/notification-feed";

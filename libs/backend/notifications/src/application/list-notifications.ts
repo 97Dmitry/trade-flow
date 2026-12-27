@@ -1,4 +1,4 @@
-import type { Page } from '@tradeflow/platform';
+import type { Page } from "@tradeflow/platform";
 
 export type NotificationsQuery = Page & { unread?: string };
 export interface NotificationItem {

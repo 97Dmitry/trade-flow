@@ -1,1 +1,1 @@
-export { IdentityModule } from './composition/identity.module';
+export { IdentityModule } from "./composition/identity.module";

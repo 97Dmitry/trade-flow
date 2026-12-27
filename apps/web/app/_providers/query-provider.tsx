@@ -1,9 +1,9 @@
-'use client';
+"use client";
 
-import { useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { createSessionClient } from './session-client';
+import { useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createSessionClient } from "./session-client";
 
 export function QueryProvider({ children }: { children: ReactNode }) {
   const [blocked, setBlocked] = useState(false);
@@ -15,5 +15,6 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         <a href="/login">Войти</a>
       </main>
     );
+
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

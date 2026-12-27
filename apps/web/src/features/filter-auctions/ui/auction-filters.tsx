@@ -1,13 +1,14 @@
-import { useSession } from '@/entities/session';
-import type { Schema } from '@/shared/api';
-import { Button, Input } from '@/shared/ui';
+import { useSession } from "@/entities/session";
+import type { Schema } from "@/shared/api";
+import { Button, Input } from "@/shared/ui";
 
-type Props = { query: string; categories: Schema['Category'][]; invalid: boolean };
+type Props = { query: string; categories: Schema["Category"][]; invalid: boolean };
 
 export function AuctionFilters({ query, categories, invalid }: Props) {
   const { org, href } = useSession();
   const p = new URLSearchParams(query);
-  const field = (key: string) => p.get(key)?.trim() ?? '';
+  const field = (key: string) => p.get(key)?.trim() ?? "";
+
   return (
     <form key={query} action="/market" method="get" className="panel stack">
       <input type="hidden" name="org" value={org.id} />
@@ -16,14 +17,14 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
           Поиск
           <Input
             type="search"
-            defaultValue={field('q')}
+            defaultValue={field("q")}
             name="q"
             placeholder="Название или описание"
           />
         </label>
         <label>
           Категория
-          <select name="category" key={categories.length} defaultValue={field('category')}>
+          <select name="category" key={categories.length} defaultValue={field("category")}>
             <option value="">Все категории</option>
             {categories.map((c) => (
               <option value={c.code} key={c.id}>
@@ -34,11 +35,11 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
         </label>
         <label>
           Город
-          <Input defaultValue={field('city')} name="city" placeholder="Любой" />
+          <Input defaultValue={field("city")} name="city" placeholder="Любой" />
         </label>
         <label>
           Статус
-          <select name="phase" defaultValue={field('phase')}>
+          <select name="phase" defaultValue={field("phase")}>
             <option value="">Все открытые</option>
             <option value="LIVE">Идут торги</option>
             <option value="SCHEDULED">Запланированы</option>
@@ -48,14 +49,14 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
       </div>
       <div className="grid-fields">
         <label>
-          Цена от, ₽<Input name="min" defaultValue={field('min')} inputMode="decimal" />
+          Цена от, ₽<Input name="min" defaultValue={field("min")} inputMode="decimal" />
         </label>
         <label>
-          Цена до, ₽<Input name="max" defaultValue={field('max')} inputMode="decimal" />
+          Цена до, ₽<Input name="max" defaultValue={field("max")} inputMode="decimal" />
         </label>
         <label>
           Сортировка
-          <select name="sort" defaultValue={field('sort')}>
+          <select name="sort" defaultValue={field("sort")}>
             <option value="ending_soon">Скоро закончатся</option>
             <option value="newest">Сначала новые</option>
             <option value="price_asc">Сначала дешевле</option>
@@ -64,7 +65,7 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
         </label>
         <div className="row self-end">
           <Button type="submit">Применить</Button>
-          <a href={href('/market')}>Сбросить</a>
+          <a href={href("/market")}>Сбросить</a>
         </div>
       </div>
       {invalid && (

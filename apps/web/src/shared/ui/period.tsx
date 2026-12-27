@@ -1,20 +1,24 @@
-'use client';
-import type { ReactNode } from 'react';
-import { useAction } from './request';
-import { Button } from './button';
-import { Input } from './input';
+"use client";
+import type { ReactNode } from "react";
+import { useAction } from "./request";
+import { Button } from "./button";
+import { Input } from "./input";
 
 export function readPeriod(p: URLSearchParams) {
   function read(name: string) {
     const text = p.get(name);
     if (!text) return undefined;
-    const d = new Date(text + 'T00:00');
+
+    const d = new Date(text + "T00:00");
     if (!Number.isFinite(+d)) return undefined;
-    if (name === 'to') d.setDate(d.getDate() + 1);
+    if (name === "to") d.setDate(d.getDate() + 1);
+
     return d.toISOString();
   }
-  return { from: read('from'), to: read('to') };
+
+  return { from: read("from"), to: read("to") };
 }
+
 export function Period({
   query,
   orgId,
@@ -30,17 +34,18 @@ export function Period({
 }) {
   const p = new URLSearchParams(query),
     a = useAction();
+
   return (
     <form key={query} className="panel stack" action={path}>
       <input type="hidden" name="org" value={orgId} />
       <div className="grid-fields">
         <label>
           С даты
-          <Input name="from" type="date" defaultValue={p.get('from') ?? ''} />
+          <Input name="from" type="date" defaultValue={p.get("from") ?? ""} />
         </label>
         <label>
           По дату включительно
-          <Input name="to" type="date" defaultValue={p.get('to') ?? ''} />
+          <Input name="to" type="date" defaultValue={p.get("to") ?? ""} />
         </label>
         {children}
       </div>
@@ -56,9 +61,11 @@ export function Period({
               a.run(async () => {
                 const csv = await download();
                 if (!currentTarget.isConnected) return;
-                const link = document.createElement('a');
+
+                const link = document.createElement("a");
+
                 link.href = URL.createObjectURL(
-                  new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+                  new Blob([csv], { type: "text/csv;charset=utf-8" }),
                 );
                 link.download = `tradeflow-${path.slice(1)}.csv`;
                 link.click();
@@ -74,6 +81,7 @@ export function Period({
     </form>
   );
 }
+
 export function Metrics({ items }: { items: [string, string | number][] }) {
   return (
     <dl className="metrics">

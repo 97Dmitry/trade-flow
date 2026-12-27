@@ -1,34 +1,34 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from "typeorm";
 
-@Entity('bids')
+@Entity("bids")
 export class BidEntity {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   auction_id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   bidder_org_id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   actor_id!: string;
 
-  @Column({ type: 'bigint' })
+  @Column({ type: "bigint" })
   amount_minor!: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   ordinal!: number;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   accepted_at!: Date;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   previous_ends_at!: Date;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   new_ends_at!: Date;
 
-  @CreateDateColumn({ type: 'timestamptz' })
+  @CreateDateColumn({ type: "timestamptz" })
   created_at!: Date;
 }

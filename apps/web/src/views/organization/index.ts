@@ -1,1 +1,1 @@
-export { OrganizationView } from './ui/organization-view';
+export { OrganizationView } from "./ui/organization-view";

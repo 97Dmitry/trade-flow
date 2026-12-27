@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { useSession } from '@/entities/session';
-import { decimal, minor, money } from '@/shared/lib/money';
-import { Button, Field, FieldLabel, Input } from '@/shared/ui';
-import type { Schema } from '@/shared/api';
-import { usePlaceBid } from '../model/use-place-bid';
-import { ConfirmBidDialog } from './confirm-bid-dialog';
+import { useEffect, useRef, useState } from "react";
+import { useSession } from "@/entities/session";
+import { decimal, minor, money } from "@/shared/lib/money";
+import { Button, Field, FieldLabel, Input } from "@/shared/ui";
+import type { Schema } from "@/shared/api";
+import { usePlaceBid } from "../model/use-place-bid";
+import { ConfirmBidDialog } from "./confirm-bid-dialog";
 
 export type BidFormProps = {
-  card: Schema['Card'];
-  wallet?: Schema['Wallet'];
+  card: Schema["Card"];
+  wallet?: Schema["Wallet"];
   disabled: boolean;
   refresh: () => void;
 };
@@ -16,7 +16,7 @@ export type BidFormProps = {
 export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
   const { org } = useSession(),
     bid = usePlaceBid(card.id, refresh);
-  const [value, setValue] = useState(''),
+  const [value, setValue] = useState(""),
     [changed, notify] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const amount = minor(value),
@@ -26,12 +26,14 @@ export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
   const high = !!(amount && available && BigInt(amount) > BigInt(available));
   const invalid =
     !bid.ready || !amount || low || high || !card.canBid || disabled || !wallet || !!bid.intent;
+
   useEffect(() => {
     if (dialog.current?.open) {
       dialog.current.close();
       notify(true);
     }
   }, [card.version, wallet?.version, disabled]);
+
   return (
     <>
       {wallet && (
@@ -44,8 +46,8 @@ export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
       )}
       <div aria-live="polite">
         {bid.outcome && (
-          <p className={bid.outcome.ok ? 'success' : 'warning'}>
-            {bid.outcome.ok ? '✓ ' : '⚠ '}
+          <p className={bid.outcome.ok ? "success" : "warning"}>
+            {bid.outcome.ok ? "✓ " : "⚠ "}
             {bid.outcome.message}
           </p>
         )}
@@ -60,7 +62,7 @@ export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
         {card.isLeading && (
           <p className="success">✓ Вы лидируете · В резерве {money(card.amountMinor)}</p>
         )}
-        {card.participation === 'OUTBID' && <p className="warning">↗ Вашу ставку перебили</p>}
+        {card.participation === "OUTBID" && <p className="warning">↗ Вашу ставку перебили</p>}
         {changed && (
           <p className="warning">Условия изменились. Проверьте сумму и подтвердите заново.</p>
         )}
@@ -70,6 +72,7 @@ export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
+
             if (!invalid) {
               notify(false);
               dialog.current?.showModal();
@@ -97,8 +100,8 @@ export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
                 {low
                   ? `Новый минимум: ${money(minimum)}`
                   : high
-                    ? 'Недостаточно доступных средств'
-                    : 'Укажите сумму с точностью до копейки'}
+                    ? "Недостаточно доступных средств"
+                    : "Укажите сумму с точностью до копейки"}
               </p>
             )}
           </Field>
@@ -113,10 +116,10 @@ export function BidForm({ card, wallet, disabled, refresh }: BidFormProps) {
           <Button disabled={invalid}>Сделать ставку</Button>
         </form>
       )}
-      {!card.canBid && !card.isLeading && card.phase === 'LIVE' && (
+      {!card.canBid && !card.isLeading && card.phase === "LIVE" && (
         <p>
-          Только просмотр ·{' '}
-          {minimum ? 'Ставки для этой учётной записи недоступны' : 'Достигнут предел цены'}
+          Только просмотр ·{" "}
+          {minimum ? "Ставки для этой учётной записи недоступны" : "Достигнут предел цены"}
         </p>
       )}
       <ConfirmBidDialog

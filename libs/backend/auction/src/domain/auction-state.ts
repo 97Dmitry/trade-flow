@@ -1,6 +1,6 @@
-import type { Price } from './value-objects/price';
+import type { Price } from "./value-objects/price";
 
-export type AuctionStatus = 'DRAFT' | 'PUBLISHED' | 'SOLD' | 'UNSOLD' | 'CANCELLED';
+export type AuctionStatus = "DRAFT" | "PUBLISHED" | "SOLD" | "UNSOLD" | "CANCELLED";
 
 export type Terms = {
   title: string;

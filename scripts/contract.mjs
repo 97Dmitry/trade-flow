@@ -1,27 +1,27 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
 
-const str = { type: 'string' },
-  int = { type: 'integer' },
-  bool = { type: 'boolean' };
-const uuid = { ...str, format: 'uuid' },
-  date = { ...str, format: 'date-time' };
-const money = { ...str, pattern: '^(0|[1-9][0-9]*)$', examples: ['10500000'] };
+const str = { type: "string" },
+  int = { type: "integer" },
+  bool = { type: "boolean" };
+const uuid = { ...str, format: "uuid" },
+  date = { ...str, format: "date-time" };
+const money = { ...str, pattern: "^(0|[1-9][0-9]*)$", examples: ["10500000"] };
 const enumeration = (...values) => ({ ...str, enum: values });
-const nullable = (s) => ({ anyOf: [s, { type: 'null' }] });
+const nullable = (s) => ({ anyOf: [s, { type: "null" }] });
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
 const obj = (properties, required = Object.keys(properties)) => ({
-  type: 'object',
+  type: "object",
   additionalProperties: false,
   properties,
   ...(required.length && { required }),
 });
-const page = (s) => obj({ items: { type: 'array', items: s }, nextCursor: nullable(str) });
-const role = enumeration('MANAGER', 'TRADER', 'VIEWER');
-const roles = enumeration('OWNER', ...role.enum);
-const phase = enumeration('DRAFT', 'SCHEDULED', 'LIVE', 'SETTLING', 'CANCELLED', 'SOLD', 'UNSOLD');
-const participation = enumeration('LEADING', 'OUTBID', 'WON', 'LOST');
-const kind = enumeration('HOLD', 'RELEASE', 'SETTLE', 'DEMO_CREDIT');
+const page = (s) => obj({ items: { type: "array", items: s }, nextCursor: nullable(str) });
+const role = enumeration("MANAGER", "TRADER", "VIEWER");
+const roles = enumeration("OWNER", ...role.enum);
+const phase = enumeration("DRAFT", "SCHEDULED", "LIVE", "SETTLING", "CANCELLED", "SOLD", "UNSOLD");
+const participation = enumeration("LEADING", "OUTBID", "WON", "LOST");
+const kind = enumeration("HOLD", "RELEASE", "SETTLE", "DEMO_CREDIT");
 const fields = {
   title: { ...str, minLength: 5, maxLength: 140 },
   description: { ...str, minLength: 20, maxLength: 5000 },
@@ -33,15 +33,15 @@ const fields = {
   stepMinor: money,
   durationSeconds: { ...int, minimum: 120, maximum: 604800 },
 };
-const schedule = { startsAt: { anyOf: [date, enumeration('now')] } };
+const schedule = { startsAt: { anyOf: [date, enumeration("now")] } };
 const draftFields = Object.fromEntries(
-  Object.entries(fields).map(([k, v]) => [k, k === 'title' ? v : nullable(v)]),
+  Object.entries(fields).map(([k, v]) => [k, k === "title" ? v : nullable(v)]),
 );
 const lot = {
   id: uuid,
   ...draftFields,
   phase,
-  status: enumeration('DRAFT', 'PUBLISHED', 'CANCELLED', 'SOLD', 'UNSOLD'),
+  status: enumeration("DRAFT", "PUBLISHED", "CANCELLED", "SOLD", "UNSOLD"),
   version: int,
   bidCount: int,
   amountMinor: nullable(money),
@@ -57,14 +57,14 @@ const lot = {
 };
 const listing = { ...lot, sellerName: str, category: nullable(str) };
 const user = { id: uuid, email: str, displayName: str },
-  credentials = { email: { ...str, format: 'email' }, password: { ...str, writeOnly: true } };
+  credentials = { email: { ...str, format: "email" }, password: { ...str, writeOnly: true } };
 const timeRange = { from: date, to: date },
   sum = obj({ count: int, sumMinor: money });
 const schemas = {
-  Error: obj({ code: str, message: str, requestId: str, details: { type: 'object' } }, [
-    'code',
-    'message',
-    'requestId',
+  Error: obj({ code: str, message: str, requestId: str, details: { type: "object" } }, [
+    "code",
+    "message",
+    "requestId",
   ]),
   Session: obj({ ...user, csrfToken: str }),
   Organization: obj({ id: uuid, name: str, role: roles, status: str }),
@@ -88,7 +88,7 @@ const schemas = {
     canBid: bool,
     canCancel: bool,
     canEdit: bool,
-    bids: page(ref('Bid')),
+    bids: page(ref("Bid")),
   }),
   Receipt: obj({
     auctionId: uuid,
@@ -105,15 +105,15 @@ const schemas = {
     heldMinor: money,
     totalMinor: money,
     version: str,
-    currency: enumeration('RUB'),
+    currency: enumeration("RUB"),
   }),
   Entry: obj({
     id: uuid,
     transactionId: uuid,
     auctionId: nullable(uuid),
     kind,
-    account: enumeration('AVAILABLE', 'HELD'),
-    signedAmountMinor: { ...str, pattern: '^-?[0-9]+$' },
+    account: enumeration("AVAILABLE", "HELD"),
+    signedAmountMinor: { ...str, pattern: "^-?[0-9]+$" },
     createdAt: date,
   }),
   Hold: obj({ id: uuid, auctionId: uuid, amountMinor: money, createdAt: date }),
@@ -146,87 +146,92 @@ const schemas = {
     entityType: str,
     entityId: uuid,
     createdAt: date,
-    changes: { type: 'object' },
+    changes: { type: "object" },
   }),
   Report: obj({
     orgId: uuid,
     period: obj({ from: nullable(date), to: nullable(date) }),
     sales: sum,
     purchases: sum,
-    winRatePercent: nullable({ type: 'number' }),
+    winRatePercent: nullable({ type: "number" }),
     activeHoldsMinor: money,
   }),
 };
 const paths = {};
 const paging = { cursor: str, limit: { ...int, minimum: 1, maximum: 100, default: 25 } };
-const content = (schema, type = 'application/json') => ({ content: { [type]: { schema } } });
+const content = (schema, type = "application/json") => ({ content: { [type]: { schema } } });
+
 function route(
   method,
   path,
   operationId,
   response,
-  { body, status = 200, query = {}, scope = 'org', key, csv = false } = {},
+  { body, status = 200, query = {}, scope = "org", key, csv = false } = {},
 ) {
   const parameters = [];
-  const param = (name, schema, where = 'header', required = true) =>
+  const param = (name, schema, where = "header", required = true) =>
     parameters.push({ name, in: where, required, schema });
-  for (const [, name] of path.matchAll(/\{(\w+)\}/g)) param(name, uuid, 'path');
-  if (scope === 'org') param('X-Organization-Id', uuid);
-  if (method !== 'get') {
-    param('Origin', str);
-    if (scope !== 'public') param('X-CSRF-Token', str);
-    if (key) param('Idempotency-Key', uuid, 'header', key === 'required');
+  for (const [, name] of path.matchAll(/\{(\w+)\}/g)) param(name, uuid, "path");
+  if (scope === "org") param("X-Organization-Id", uuid);
+
+  if (method !== "get") {
+    param("Origin", str);
+    if (scope !== "public") param("X-CSRF-Token", str);
+    if (key) param("Idempotency-Key", uuid, "header", key === "required");
   }
-  for (const [name, schema] of Object.entries(query)) param(name, schema, 'query', false);
+
+  for (const [name, schema] of Object.entries(query)) param(name, schema, "query", false);
   (paths[path] ??= {})[method] = {
     operationId,
     parameters,
-    security: scope === 'public' ? [] : [{ session: [] }],
+    security: scope === "public" ? [] : [{ session: [] }],
     ...(body && { requestBody: { required: true, ...content(body) } }),
     responses: {
       [status]: {
-        description: 'Успех',
-        ...content(response, csv ? 'text/csv' : undefined),
-        ...(key && { headers: { 'Idempotency-Replayed': { schema: bool } } }),
+        description: "Успех",
+        ...content(response, csv ? "text/csv" : undefined),
+        ...(key && { headers: { "Idempotency-Replayed": { schema: bool } } }),
       },
-      default: { $ref: '#/components/responses/Error' },
+      default: { $ref: "#/components/responses/Error" },
     },
   };
 }
+
 const ok = obj({ ok: bool }),
-  auth = { scope: 'session' },
-  anonymous = { scope: 'public' };
-const create = { status: 201, key: 'optional' },
-  command = { key: 'required', body: obj({ expectedVersion: int }) };
-route('get', '/health/live', 'live', obj({ status: str, time: date }), anonymous);
+  auth = { scope: "session" },
+  anonymous = { scope: "public" };
+const create = { status: 201, key: "optional" },
+  command = { key: "required", body: obj({ expectedVersion: int }) };
+
+route("get", "/health/live", "live", obj({ status: str, time: date }), anonymous);
 route(
-  'get',
-  '/health/ready',
-  'ready',
+  "get",
+  "/health/ready",
+  "ready",
   obj({ status: str, time: date, database: str, redis: str }),
   anonymous,
 );
-route('post', '/auth/register', 'register', obj({ ...user, status: str }), {
+route("post", "/auth/register", "register", obj({ ...user, status: str }), {
   ...anonymous,
   status: 201,
   body: obj({ ...credentials, displayName: str }),
 });
-route('post', '/auth/login', 'login', ref('Session'), { ...anonymous, body: obj(credentials) });
-route('post', '/auth/logout', 'logout', ok, auth);
-route('get', '/me', 'me', ref('Session'), auth);
-route('post', '/organizations', 'createOrganization', obj({ id: uuid, name: str, status: str }), {
+route("post", "/auth/login", "login", ref("Session"), { ...anonymous, body: obj(credentials) });
+route("post", "/auth/logout", "logout", ok, auth);
+route("get", "/me", "me", ref("Session"), auth);
+route("post", "/organizations", "createOrganization", obj({ id: uuid, name: str, status: str }), {
   ...auth,
   ...create,
   body: obj({ name: str }),
 });
-route('get', '/organizations/mine', 'organizations', page(ref('Organization')), {
+route("get", "/organizations/mine", "organizations", page(ref("Organization")), {
   ...auth,
   query: paging,
 });
 route(
-  'get',
-  '/members',
-  'members',
+  "get",
+  "/members",
+  "members",
   page(
     obj({
       id: uuid,
@@ -242,128 +247,136 @@ route(
   { query: paging },
 );
 route(
-  'patch',
-  '/members/{userId}',
-  'role',
+  "patch",
+  "/members/{userId}",
+  "role",
   obj({ id: uuid, userId: uuid, role: roles, status: str }),
   { body: obj({ role }) },
 );
-route('delete', '/members/{userId}', 'revoke', ok);
-route('post', '/invitations', 'invite', obj({ invitationId: uuid, token: str, message: str }), {
+route("delete", "/members/{userId}", "revoke", ok);
+route("post", "/invitations", "invite", obj({ invitationId: uuid, token: str, message: str }), {
   ...create,
   body: obj({ email: str, role }),
 });
-route('get', '/invitations', 'pendingInvitations', page(ref('Invitation')), { query: paging });
-route('post', '/invitations/accept', 'accept', obj({ orgId: uuid, orgName: str, role }), {
+route("get", "/invitations", "pendingInvitations", page(ref("Invitation")), { query: paging });
+route("post", "/invitations/accept", "accept", obj({ orgId: uuid, orgName: str, role }), {
   ...auth,
   body: obj({ token: str }),
 });
-route('delete', '/invitations/{id}', 'cancelInvitation', ok);
-route('get', '/categories', 'categories', page(ref('Category')));
-route('get', '/auctions', 'catalog', page(ref('Listing')), {
+route("delete", "/invitations/{id}", "cancelInvitation", ok);
+route("get", "/categories", "categories", page(ref("Category")));
+route("get", "/auctions", "catalog", page(ref("Listing")), {
   query: {
     ...paging,
     q: str,
     category: str,
     city: str,
-    phase: enumeration('SCHEDULED', 'LIVE', 'SETTLING'),
+    phase: enumeration("SCHEDULED", "LIVE", "SETTLING"),
     minPriceMinor: money,
     maxPriceMinor: money,
-    sort: enumeration('price_asc', 'price_desc', 'newest', 'ending_soon'),
+    sort: enumeration("price_asc", "price_desc", "newest", "ending_soon"),
   },
 });
-route('post', '/auctions', 'draft', ref('Auction'), {
+route("post", "/auctions", "draft", ref("Auction"), {
   ...command,
   status: 201,
-  body: obj({ ...fields, ...schedule }, ['title']),
+  body: obj({ ...fields, ...schedule }, ["title"]),
 });
-route('patch', '/auctions/{id}', 'edit', ref('Auction'), {
-  key: 'optional',
-  body: obj({ ...draftFields, ...schedule, expectedVersion: int }, ['expectedVersion']),
+route("patch", "/auctions/{id}", "edit", ref("Auction"), {
+  key: "optional",
+  body: obj({ ...draftFields, ...schedule, expectedVersion: int }, ["expectedVersion"]),
 });
-route('post', '/auctions/{id}/publish', 'publish', ref('Auction'), command);
-route('post', '/auctions/{id}/cancel', 'cancel', ref('Auction'), {
+route("post", "/auctions/{id}/publish", "publish", ref("Auction"), command);
+route("post", "/auctions/{id}/cancel", "cancel", ref("Auction"), {
   ...command,
   body: obj({ expectedVersion: int, reason: str }),
 });
-route('get', '/auctions/{id}', 'auction', ref('Card'));
-route('get', '/auctions/{id}/bids', 'history', page(ref('Bid')), { query: paging });
-route('post', '/auctions/{id}/bids', 'bid', ref('Receipt'), {
+route("get", "/auctions/{id}", "auction", ref("Card"));
+route("get", "/auctions/{id}/bids", "history", page(ref("Bid")), { query: paging });
+route("post", "/auctions/{id}/bids", "bid", ref("Receipt"), {
   ...command,
   status: 201,
   body: obj({ amountMinor: money }),
 });
-route('get', '/me/auctions', 'selling', page(ref('WorkspaceLot')), { query: { ...paging, phase } });
-route('get', '/me/participations', 'buying', page(ref('WorkspaceLot')), {
+route("get", "/me/auctions", "selling", page(ref("WorkspaceLot")), { query: { ...paging, phase } });
+route("get", "/me/participations", "buying", page(ref("WorkspaceLot")), {
   query: { ...paging, phase, participation },
 });
-route('get', '/deals/{auctionId}', 'deal', ref('Deal'));
-route('get', '/wallet', 'wallet', ref('Wallet'));
-route('get', '/wallet/holds', 'holds', page(ref('Hold')), { query: paging });
+route("get", "/deals/{auctionId}", "deal", ref("Deal"));
+route("get", "/wallet", "wallet", ref("Wallet"));
+route("get", "/wallet/holds", "holds", page(ref("Hold")), { query: paging });
 const statement = { ...timeRange, kind, auctionId: uuid };
-route('get', '/wallet/entries', 'entries', page(ref('Entry')), {
+
+route("get", "/wallet/entries", "entries", page(ref("Entry")), {
   query: { ...paging, ...statement },
 });
-route('get', '/wallet/entries.csv', 'exportEntries', str, { query: statement, csv: true });
-route('get', '/notifications', 'notifications', page(ref('Notification')), {
+route("get", "/wallet/entries.csv", "exportEntries", str, { query: statement, csv: true });
+route("get", "/notifications", "notifications", page(ref("Notification")), {
   query: { ...paging, unread: bool },
 });
-route('patch', '/notifications/{id}/read', 'read', obj({ status: str }));
-route('get', '/audit', 'audit', page(ref('Audit')), {
+route("patch", "/notifications/{id}/read", "read", obj({ status: str }));
+route("get", "/audit", "audit", page(ref("Audit")), {
   query: { ...timeRange, ...paging, action: str },
 });
-route('get', '/reports/summary', 'summary', ref('Report'), { query: timeRange });
-route('get', '/reports/summary.csv', 'exportReport', str, { query: timeRange, csv: true });
+route("get", "/reports/summary", "summary", ref("Report"), { query: timeRange });
+route("get", "/reports/summary.csv", "exportReport", str, { query: timeRange, csv: true });
 const api = {
-  openapi: '3.1.0',
-  info: { title: 'TradeFlow', version: '1.0.0' },
-  servers: [{ url: '/api/v1' }],
+  openapi: "3.1.0",
+  info: { title: "TradeFlow", version: "1.0.0" },
+  servers: [{ url: "/api/v1" }],
   paths,
   components: {
     schemas,
     securitySchemes: {
       session: {
-        type: 'apiKey',
-        in: 'cookie',
-        name: '__Host-session_id',
-        description: 'Для локального HTTP-демо: tf_demo_session',
+        type: "apiKey",
+        in: "cookie",
+        name: "__Host-session_id",
+        description: "Для локального HTTP-демо: tf_demo_session",
       },
     },
     responses: {
       Error: {
-        description: 'Ошибка запроса, бизнес-отказ или недоступность сервиса',
-        ...content(ref('Error')),
+        description: "Ошибка запроса, бизнес-отказ или недоступность сервиса",
+        ...content(ref("Error")),
       },
     },
   },
 };
+
 // Компилируем только формы, объявленные выше. Неизвестный тип останавливает сборку.
 function type(s) {
   if (s.$ref) {
-    const name = s.$ref.split('/').pop();
+    const name = s.$ref.split("/").pop();
+
     assert.ok(Object.hasOwn(schemas, name));
+
     return `components["schemas"]["${name}"]`;
   }
-  if (s.anyOf) return s.anyOf.map(type).join(' | ');
-  if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(' | ');
-  if (s.type === 'array') return `Array<${type(s.items)}>`;
-  if (s.type === 'object')
+
+  if (s.anyOf) return s.anyOf.map(type).join(" | ");
+  if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(" | ");
+  if (s.type === "array") return `Array<${type(s.items)}>`;
+  if (s.type === "object")
     return s.properties
       ? `{ ${Object.entries(s.properties)
-          .map(([k, v]) => `${JSON.stringify(k)}${s.required?.includes(k) ? '' : '?'}: ${type(v)}`)
-          .join('; ')} }`
-      : 'Record<string, unknown>';
-  if (s.type === 'integer') return 'number';
-  assert.ok(['string', 'number', 'boolean', 'null'].includes(s.type), JSON.stringify(s));
+          .map(([k, v]) => `${JSON.stringify(k)}${s.required?.includes(k) ? "" : "?"}: ${type(v)}`)
+          .join("; ")} }`
+      : "Record<string, unknown>";
+  if (s.type === "integer") return "number";
+  assert.ok(["string", "number", "boolean", "null"].includes(s.type), JSON.stringify(s));
+
   return s.type;
 }
+
 function operation(op) {
   const args = [];
-  for (const where of ['path', 'query', 'header']) {
+
+  for (const where of ["path", "query", "header"]) {
     const params = op.parameters.filter((p) => p.in === where);
     if (params.length)
       args.push(
-        `${where}${params.some((p) => p.required) ? '' : '?'}: ${type(
+        `${where}${params.some((p) => p.required) ? "" : "?"}: ${type(
           obj(
             Object.fromEntries(params.map((p) => [p.name, p.schema])),
             params.filter((p) => p.required).map((p) => p.name),
@@ -371,34 +384,39 @@ function operation(op) {
         )}`,
       );
   }
+
   const contentType = (r) =>
     `{ content: ${type(obj(Object.fromEntries(Object.entries(r.content).map(([k, v]) => [k, v.schema]))))} }`;
   const responses = Object.entries(op.responses).map(
     ([code, r]) => `${code}: ${contentType(r.$ref ? api.components.responses.Error : r)}`,
   );
-  return `{ parameters: { ${args.join('; ')} }; ${op.requestBody ? `requestBody: ${contentType(op.requestBody)}; ` : ''}responses: { ${responses.join('; ')} } }`;
+
+  return `{ parameters: { ${args.join("; ")} }; ${op.requestBody ? `requestBody: ${contentType(op.requestBody)}; ` : ""}responses: { ${responses.join("; ")} } }`;
 }
+
 const declarations = [
-  '// Сгенерировано командой pnpm api:generate. Изменяйте scripts/contract.mjs.',
-  'export interface components { schemas: {',
+  "// Сгенерировано командой pnpm api:generate. Изменяйте scripts/contract.mjs.",
+  "export interface components { schemas: {",
   ...Object.entries(schemas).map(([name, s]) => `  ${name}: ${type(s)};`),
-  '} }',
-  'export interface paths {',
+  "} }",
+  "export interface paths {",
   ...Object.entries(paths).map(
     ([path, methods]) =>
       `  "${path}": {\n${Object.entries(methods)
         .map(([m, op]) => `    ${m}: ${operation(op)};`)
-        .join('\n')}\n  };`,
+        .join("\n")}\n  };`,
   ),
-  '}',
-  '',
-].join('\n');
+  "}",
+  "",
+].join("\n");
+
 for (const [name, source] of [
-  ['openapi.json', JSON.stringify(api, null, 2) + '\n'],
-  ['api.d.ts', declarations],
+  ["openapi.json", JSON.stringify(api, null, 2) + "\n"],
+  ["api.d.ts", declarations],
 ]) {
   const path = `libs/contracts/${name}`;
-  if (process.argv.includes('--write')) writeFileSync(path, source);
-  assert.equal(source === readFileSync(path, 'utf8'), true, `${path}: pnpm api:generate`);
+  if (process.argv.includes("--write")) writeFileSync(path, source);
+  assert.equal(source === readFileSync(path, "utf8"), true, `${path}: pnpm api:generate`);
 }
+
 console.log(`${Object.values(paths).flatMap(Object.keys).length} операций`);

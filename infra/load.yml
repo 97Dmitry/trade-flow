@@ -12,9 +12,19 @@ services:
   migrate:
     environment: *test
   api:
-    environment: *app
+    environment:
+      <<: *app
+      TF_PROBE: api
+      NODE_OPTIONS: --require=/probe.cjs
+    volumes:
+      - ../benchmarks/probe.cjs:/probe.cjs:ro
   worker:
-    environment: *app
+    environment:
+      <<: *app
+      TF_PROBE: worker
+      NODE_OPTIONS: --require=/probe.cjs
+    volumes:
+      - ../benchmarks/probe.cjs:/probe.cjs:ro
   fixture:
     image: ${COMPOSE_PROJECT_NAME}-cli:latest
     pull_policy: never

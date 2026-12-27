@@ -1,11 +1,12 @@
-import 'server-only';
-import { QueryClient } from '@tanstack/react-query';
-import { ApiError, type Api } from '@/shared/api';
-import { catalogQueries } from './model/catalog-queries';
+import "server-only";
+import { QueryClient } from "@tanstack/react-query";
+import { ApiError, type Api } from "@/shared/api";
+import { catalogQueries } from "./model/catalog-queries";
 
 export async function loadMarketplace(api: Api, query: string, userId: string) {
-  const orgId = new URLSearchParams(query).get('org');
-  if (!orgId) throw new Error('Не выбрана компания');
+  const orgId = new URLSearchParams(query).get("org");
+  if (!orgId) throw new Error("Не выбрана компания");
+
   // Серверный кеш живёт только в рамках одного авторизованного запроса.
   const cache = new QueryClient();
   const requests = catalogQueries(api, query, userId, orgId);
@@ -18,5 +19,6 @@ export async function loadMarketplace(api: Api, query: string, userId: string) {
           throw error;
         }),
   ]);
+
   return { userId, orgId, categories, lots };
 }

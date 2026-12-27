@@ -1,1 +1,1 @@
-export { AuctionEditorView } from './ui/auction-editor-view';
+export { AuctionEditorView } from "./ui/auction-editor-view";

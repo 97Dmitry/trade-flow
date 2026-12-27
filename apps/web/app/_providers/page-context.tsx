@@ -1,12 +1,12 @@
-import 'server-only';
-import { cache, type ReactNode } from 'react';
-import { redirect } from 'next/navigation';
-import { organizations } from '@/entities/organization';
-import { currentSession } from '@/entities/session/server';
-import { serverApi } from '@/shared/api/server';
-import { ApiError, type Api, type Schema } from '@/shared/api';
-import { TrainingNotice } from '@/shared/ui';
-import { GuestRedirect, SessionProvider } from './session-provider';
+import "server-only";
+import { cache, type ReactNode } from "react";
+import { redirect } from "next/navigation";
+import { organizations } from "@/entities/organization";
+import { currentSession } from "@/entities/session/server";
+import { serverApi } from "@/shared/api/server";
+import { ApiError, type Api, type Schema } from "@/shared/api";
+import { TrainingNotice } from "@/shared/ui";
+import { GuestRedirect, SessionProvider } from "./session-provider";
 
 type Search = Record<string, string | string[] | undefined>;
 export type PageSearch = { searchParams: Promise<Search> };
@@ -14,17 +14,21 @@ export type LotPage = PageSearch & { params: Promise<{ id: string }> };
 
 export function queryString(search: Search) {
   const result = new URLSearchParams();
+
   for (const [key, value] of Object.entries(search)) {
     if (value !== undefined) for (const item of [value].flat()) result.append(key, item);
   }
+
   return result.toString();
 }
 
 const loadAccount = cache(async () => {
   const user = await currentSession();
   if (!user) return null;
+
   const api = await serverApi();
   if (!api) return null;
+
   try {
     return { user, orgs: await organizations(api) };
   } catch (error) {
@@ -36,6 +40,7 @@ const loadAccount = cache(async () => {
 export async function accountPage(children: ReactNode) {
   const account = await loadAccount();
   if (!account) return <GuestRedirect />;
+
   return (
     <SessionProvider {...account} mode="account">
       {children}
@@ -46,14 +51,15 @@ export async function accountPage(children: ReactNode) {
 export async function companyPage(
   searchParams: Promise<Search>,
   render: (api: Api, query: string, userId: string) => ReactNode | Promise<ReactNode>,
-  roles?: readonly Schema['Organization']['role'][],
+  roles?: readonly Schema["Organization"]["role"][],
 ) {
   const [account, search] = await Promise.all([loadAccount(), searchParams]);
   if (!account) return <GuestRedirect />;
-  if (!account.orgs.length && search.org === undefined) redirect('/organization/new');
+  if (!account.orgs.length && search.org === undefined) redirect("/organization/new");
+
   const org = account.orgs.find((item) => item.id === search.org);
   if (!org)
-    return <SessionProvider {...account} mode={search.org === undefined ? 'restore' : 'invalid'} />;
+    return <SessionProvider {...account} mode={search.org === undefined ? "restore" : "invalid"} />;
   if (roles && !roles.includes(org.role))
     return (
       <SessionProvider
@@ -68,14 +74,18 @@ export async function companyPage(
         <a href={`/market?org=${org.id}`}>Перейти в каталог</a>
       </SessionProvider>
     );
+
   const api = await serverApi(org.id);
   if (!api) return <GuestRedirect />;
+
   let content: ReactNode;
+
   try {
     content = await render(api, queryString(search), account.user.id);
   } catch (error) {
     // Членство или сеанс могли отозвать между проверкой и чтением данных.
     if (error instanceof ApiError && error.status === 401) return <GuestRedirect />;
+
     if (error instanceof ApiError && error.status === 403) {
       return (
         <main className="wrap">
@@ -84,8 +94,10 @@ export async function companyPage(
         </main>
       );
     }
+
     throw error;
   }
+
   return (
     <SessionProvider
       key={`${account.user.id}:${org.id}:${org.role}`}

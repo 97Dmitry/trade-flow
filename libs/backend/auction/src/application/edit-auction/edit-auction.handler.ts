@@ -1,5 +1,5 @@
-import type { AuctionAggregate } from '../../domain';
-import { terms, type AuctionFields } from '../auction-fields';
+import type { AuctionAggregate } from "../../domain";
+import { terms, type AuctionFields } from "../auction-fields";
 
 export function editAuction(
   lot: AuctionAggregate,

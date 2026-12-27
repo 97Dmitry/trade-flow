@@ -1,4 +1,4 @@
-import type { Api } from '@/shared/api';
+import type { Api } from "@/shared/api";
 
 export function placeBid(
   api: Api,
@@ -7,7 +7,7 @@ export function placeBid(
   amountMinor: string,
   signal: AbortSignal,
 ) {
-  return api('post', '/auctions/{id}/bids', {
+  return api("post", "/auctions/{id}/bids", {
     params: { id },
     body: { amountMinor },
     key,

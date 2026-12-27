@@ -1,1 +1,1 @@
-export { NotificationsView } from './ui/notifications-view';
+export { NotificationsView } from "./ui/notifications-view";

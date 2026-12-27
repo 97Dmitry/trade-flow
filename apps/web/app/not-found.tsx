@@ -1,4 +1,5 @@
-import { Brand } from '@/shared/ui';
+import { Brand } from "@/shared/ui";
+
 export default function NotFound() {
   return (
     <main className="wrap stack">

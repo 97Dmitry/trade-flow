@@ -1,1 +1,1 @@
-export { InvitationView } from './ui/invitation-view';
+export { InvitationView } from "./ui/invitation-view";

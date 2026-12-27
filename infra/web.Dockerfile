@@ -18,7 +18,7 @@ COPY libs/backend/organization/package.json libs/backend/organization/
 COPY libs/backend/platform/package.json libs/backend/platform/
 COPY libs/backend/reporting/package.json libs/backend/reporting/
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    npm install -g pnpm@12.30.1 && \
+    npm install -g pnpm@12.31.0 && \
     pnpm --filter trade-flow --filter @tradeflow/web... --filter @tradeflow/contracts install --frozen-lockfile
 
 # Stage 2: builder — Next.js production build (standalone)

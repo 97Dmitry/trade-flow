@@ -1,16 +1,16 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 
-@Entity('auction_participants')
+@Entity("auction_participants")
 export class AuctionParticipantEntity {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   auction_id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   org_id!: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   alias_no!: number;
 }

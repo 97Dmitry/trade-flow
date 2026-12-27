@@ -1,4 +1,4 @@
-import type { AuctionAggregate, AcceptedBid, Leader, Settlement } from '../../domain';
+import type { AuctionAggregate, AcceptedBid, Leader, Settlement } from "../../domain";
 
 export interface AuctionRepository {
   lock(id: string): Promise<AuctionAggregate | null>;

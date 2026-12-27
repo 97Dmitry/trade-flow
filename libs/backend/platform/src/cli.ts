@@ -1,1 +1,1 @@
-export { migrate } from './database/migrations-runner';
+export { migrate } from "./database/migrations-runner";

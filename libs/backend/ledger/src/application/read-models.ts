@@ -1,8 +1,8 @@
-import type { JournalKind } from '../domain/posting';
-import type { Money } from '../domain/money';
+import type { JournalKind } from "../domain/posting";
+import type { Money } from "../domain/money";
 
 export type GetWalletRDO = {
-  currency: Money['currency'];
+  currency: Money["currency"];
   version: string;
   availableMinor: string;
   heldMinor: string;
@@ -21,7 +21,7 @@ export type GetEntriesRDO = Results<{
   transactionId: string;
   auctionId: string | null;
   kind: JournalKind;
-  account: 'AVAILABLE' | 'HELD';
+  account: "AVAILABLE" | "HELD";
   signedAmountMinor: string;
   createdAt: Date;
 }>;

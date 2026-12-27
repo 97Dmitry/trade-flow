@@ -1,5 +1,5 @@
-import { Posting } from '../domain/posting';
-import type { Journal, WalletRepository } from './ports';
+import { Posting } from "../domain/posting";
+import type { Journal, WalletRepository } from "./ports";
 
 export class DemoCredits {
   constructor(
@@ -9,7 +9,9 @@ export class DemoCredits {
 
   async credit(orgId: string, issuance: string, amountMinor: string) {
     const posting = Posting.issue(orgId, issuance, amountMinor);
+
     await this.wallets.lockWallets([orgId]);
+
     return this.journal.append(posting);
   }
 }

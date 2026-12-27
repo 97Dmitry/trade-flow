@@ -1,12 +1,12 @@
-import { Module } from '@nestjs/common';
-import { AuditService } from '@tradeflow/audit';
-import { AuditModule } from '@tradeflow/audit/nest';
-import { LedgerWriter } from '@tradeflow/ledger';
-import { LedgerModule } from '@tradeflow/ledger/nest';
-import { OutboxService, PgIdempotencyStore, UnitOfWork } from '@tradeflow/platform';
-import { PlatformModule } from '@tradeflow/platform/nest';
-import { OrganizationCommands } from '../infrastructure/organization-commands';
-import { OrganizationQueries } from '../infrastructure/organization-queries';
+import { Module } from "@nestjs/common";
+import { AuditService } from "@tradeflow/audit";
+import { AuditModule } from "@tradeflow/audit/nest";
+import { LedgerWriter } from "@tradeflow/ledger";
+import { LedgerModule } from "@tradeflow/ledger/nest";
+import { OutboxService, PgIdempotencyStore, UnitOfWork } from "@tradeflow/platform";
+import { PlatformModule } from "@tradeflow/platform/nest";
+import { OrganizationCommands } from "../infrastructure/organization-commands";
+import { OrganizationQueries } from "../infrastructure/organization-queries";
 
 @Module({
   imports: [PlatformModule, LedgerModule, AuditModule],

@@ -1,8 +1,8 @@
-import { Module } from '@nestjs/common';
-import { WorkspaceQueries } from '../queries/workspace-lots';
-import { ReportQueries } from '../queries/organization-summary';
-import { PgWorkspaceReader } from '../infrastructure/pg-workspace-reader';
-import { PgSummaryReader } from '../infrastructure/pg-summary-reader';
+import { Module } from "@nestjs/common";
+import { WorkspaceQueries } from "../queries/workspace-lots";
+import { ReportQueries } from "../queries/organization-summary";
+import { PgWorkspaceReader } from "../infrastructure/pg-workspace-reader";
+import { PgSummaryReader } from "../infrastructure/pg-summary-reader";
 
 @Module({
   providers: [

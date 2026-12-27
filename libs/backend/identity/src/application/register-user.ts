@@ -1,4 +1,4 @@
-import { normalizeEmail, type Passwords, type UserProfile, type Users } from './ports';
+import { normalizeEmail, type Passwords, type UserProfile, type Users } from "./ports";
 
 export interface Registration {
   email: string;
@@ -19,7 +19,9 @@ export class RegisterUser {
       passwordHash: await this.passwords.hash(input.password),
     });
     if (!user) return null;
+
     const { id, email, displayName, status } = user;
+
     return { id, email, displayName, status };
   }
 }

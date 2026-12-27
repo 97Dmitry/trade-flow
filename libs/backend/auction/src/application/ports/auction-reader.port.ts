@@ -1,4 +1,4 @@
-import type { AuctionCard } from '../queries/auction-card';
+import type { AuctionCard } from "../queries/auction-card";
 
 export type AuctionOrg = { id: string; role: string };
 export type BidHistoryQuery = { cursor?: string; limit?: number };
@@ -6,10 +6,10 @@ export type ListAuctionsQuery = BidHistoryQuery & {
   q?: string;
   category?: string;
   city?: string;
-  phase?: 'SCHEDULED' | 'LIVE' | 'SETTLING';
+  phase?: "SCHEDULED" | "LIVE" | "SETTLING";
   minPriceMinor?: string;
   maxPriceMinor?: string;
-  sort?: 'ending_soon' | 'newest' | 'price_asc' | 'price_desc';
+  sort?: "ending_soon" | "newest" | "price_asc" | "price_desc";
 };
 
 export type AuctionPage<T> = { items: T[]; nextCursor: string | null };

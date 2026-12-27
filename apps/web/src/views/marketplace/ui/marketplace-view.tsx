@@ -1,9 +1,9 @@
-'use client';
-import { useQuery } from '@tanstack/react-query';
-import { useSession } from '@/entities/session';
-import { Button, Loading } from '@/shared/ui';
-import { MarketCatalog } from '@/widgets/market-catalog';
-import { catalogQueries, type CatalogSnapshot } from '../model/catalog-queries';
+"use client";
+import { useQuery } from "@tanstack/react-query";
+import { useSession } from "@/entities/session";
+import { Button, Loading } from "@/shared/ui";
+import { MarketCatalog } from "@/widgets/market-catalog";
+import { catalogQueries, type CatalogSnapshot } from "../model/catalog-queries";
 
 type Props = { initial: CatalogSnapshot; query: string };
 
@@ -16,7 +16,7 @@ export function MarketplaceView({ initial, query }: Props) {
     ...requests.categories,
     initialData: seed?.categories,
     staleTime: 60_000,
-    refetchOnReconnect: 'always',
+    refetchOnReconnect: "always",
   });
   const lots = useQuery({
     ...requests.lots,
@@ -24,10 +24,12 @@ export function MarketplaceView({ initial, query }: Props) {
     initialData: seed?.lots ?? undefined,
     staleTime: 15_000,
     refetchInterval: 15_000,
-    refetchOnReconnect: 'always',
+    refetchOnReconnect: "always",
   });
   const params = new URLSearchParams(query);
-  params.set('org', org.id);
+
+  params.set("org", org.id);
+
   return (
     <div className="stack">
       <div className="split">
@@ -35,9 +37,9 @@ export function MarketplaceView({ initial, query }: Props) {
           <p className="kicker">{org.name}</p>
           <h1 className="mb-0">Биржа лотов</h1>
         </div>
-        {['OWNER', 'MANAGER'].includes(org.role) && (
+        {["OWNER", "MANAGER"].includes(org.role) && (
           <Button asChild>
-            <a href={href('/auctions/new')}>＋ Создать лот</a>
+            <a href={href("/auctions/new")}>＋ Создать лот</a>
           </Button>
         )}
       </div>

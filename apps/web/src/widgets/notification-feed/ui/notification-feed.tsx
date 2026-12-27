@@ -1,31 +1,34 @@
-'use client';
-import { markRead } from '@/features/mark-notification-read';
-import { useNotifications } from '@/entities/notification';
-import { useSession } from '@/entities/session';
-import { Loading, NextPage, useAction, Button } from '@/shared/ui';
-import { useDateFormatter } from '@/shared/lib/date';
+"use client";
+import { markRead } from "@/features/mark-notification-read";
+import { useNotifications } from "@/entities/notification";
+import { useSession } from "@/entities/session";
+import { Loading, NextPage, useAction, Button } from "@/shared/ui";
+import { useDateFormatter } from "@/shared/lib/date";
+
 const labels: Record<string, string> = {
-  OUTBID: 'Вашу ставку перебили',
-  SOLD: 'Лот продан',
-  LOST: 'Победил другой участник',
-  WON: 'Вы выиграли торги',
-  UNSOLD: 'Торги завершены без ставок',
+  OUTBID: "Вашу ставку перебили",
+  SOLD: "Лот продан",
+  LOST: "Победил другой участник",
+  WON: "Вы выиграли торги",
+  UNSOLD: "Торги завершены без ставок",
 };
+
 export function NotificationFeed({ query }: { query: string }) {
   const date = useDateFormatter();
   const session = useSession();
   const { api, href } = session;
   const p = new URLSearchParams(query);
   const action = useAction();
-  const unread = p.get('unread') === 'true';
-  const q = useNotifications(session, { unread, cursor: p.get('cursor') ?? undefined });
+  const unread = p.get("unread") === "true";
+  const q = useNotifications(session, { unread, cursor: p.get("cursor") ?? undefined });
+
   return (
     <>
       <div className="subnav">
-        <a href={href('/notifications')} aria-current={!unread ? 'page' : undefined}>
+        <a href={href("/notifications")} aria-current={!unread ? "page" : undefined}>
           Все
         </a>
-        <a href={href('/notifications?unread=true')} aria-current={unread ? 'page' : undefined}>
+        <a href={href("/notifications?unread=true")} aria-current={unread ? "page" : undefined}>
           Непрочитанные
         </a>
       </div>
@@ -39,11 +42,11 @@ export function NotificationFeed({ query }: { query: string }) {
             <div className="list-item split" key={n.id}>
               <div>
                 <p>
-                  {!n.readAt && '● '}
+                  {!n.readAt && "● "}
                   {labels[n.kind] ?? n.kind}
                 </p>
                 <time>{date(n.createdAt)}</time>
-                {n.resourceId && <a href={href('/auctions/' + n.resourceId)}> · Открыть лот</a>}
+                {n.resourceId && <a href={href("/auctions/" + n.resourceId)}> · Открыть лот</a>}
               </div>
               {!n.readAt && (
                 <Button

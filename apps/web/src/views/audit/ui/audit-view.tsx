@@ -1,8 +1,8 @@
-'use client';
-import { useAudit } from '@/entities/audit';
-import { useSession } from '@/entities/session';
-import { Loading, NextPage, Period, readPeriod, Input } from '@/shared/ui';
-import { useDateFormatter } from '@/shared/lib/date';
+"use client";
+import { useAudit } from "@/entities/audit";
+import { useSession } from "@/entities/session";
+import { Loading, NextPage, Period, readPeriod, Input } from "@/shared/ui";
+import { useDateFormatter } from "@/shared/lib/date";
 
 export function AuditView({ query }: { query: string }) {
   const date = useDateFormatter();
@@ -10,10 +10,11 @@ export function AuditView({ query }: { query: string }) {
   const p = new URLSearchParams(query);
   const filters = {
     ...readPeriod(p),
-    cursor: p.get('cursor') ?? undefined,
-    action: p.get('action') || undefined,
+    cursor: p.get("cursor") ?? undefined,
+    action: p.get("action") || undefined,
   };
   const q = useAudit(api, user.id, org.id, filters);
+
   return (
     <div className="stack">
       <h1 className="mb-0">Журнал действий</h1>
@@ -33,9 +34,9 @@ export function AuditView({ query }: { query: string }) {
               <summary className="cursor-pointer break-words">
                 <time>{date(e.createdAt)}</time> · {e.action}
               </summary>
-              <p>Инициатор: {e.actorId ?? 'Система'}</p>
-              {e.entityType === 'auction' ? (
-                <a href={href('/auctions/' + e.entityId)}>Лот №{e.entityId.slice(0, 8)}</a>
+              <p>Инициатор: {e.actorId ?? "Система"}</p>
+              {e.entityType === "auction" ? (
+                <a href={href("/auctions/" + e.entityId)}>Лот №{e.entityId.slice(0, 8)}</a>
               ) : (
                 <p>
                   {e.entityType}: {e.entityId}

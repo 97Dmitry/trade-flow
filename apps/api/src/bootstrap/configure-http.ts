@@ -1,29 +1,31 @@
-import { NestFactory, Reflector } from '@nestjs/core';
-import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
-import { RequestGuard } from '../http/access/request.guard';
-import { allowedOrigins } from '../http/auth/cookie';
-import { randomUUID } from 'node:crypto';
-import { AppModule } from '../app.module';
-import { ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
-import { observeHttp } from './observe-http';
-import { startTracing, metrics } from '@tradeflow/platform';
-import { HttpExceptionFilter } from '../http/common/http-exception.filter';
+import { NestFactory, Reflector } from "@nestjs/core";
+import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
+import { RequestGuard } from "../http/access/request.guard";
+import { allowedOrigins } from "../http/auth/cookie";
+import { randomUUID } from "node:crypto";
+import { AppModule } from "../app.module";
+import { ValidationPipe, ClassSerializerInterceptor } from "@nestjs/common";
+import { observeHttp } from "./observe-http";
+import { startTracing, metrics } from "@tradeflow/platform";
+import { HttpExceptionFilter } from "../http/common/http-exception.filter";
 
-import { Server as IOServer } from 'socket.io';
-import { AuctionGateway } from '../realtime';
+import { Server as IOServer } from "socket.io";
+import { AuctionGateway } from "../realtime";
 
 export async function createApp() {
-  startTracing('api');
+  startTracing("api");
   const adapter = new FastifyAdapter({
     bodyLimit: 65536,
     genReqId: () => randomUUID(),
     requestIdHeader: false,
   });
+
   observeHttp(adapter.getInstance());
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
     logger: false,
     abortOnError: false,
   });
+
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }),
   );
@@ -34,33 +36,34 @@ export async function createApp() {
   app.enableCors({
     origin: allowedOrigins,
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: [
-      'Content-Type',
-      'X-CSRF-Token',
-      'X-Organization-Id',
-      'Idempotency-Key',
-      'Cookie',
+      "Content-Type",
+      "X-CSRF-Token",
+      "X-Organization-Id",
+      "Idempotency-Key",
+      "Cookie",
     ],
   });
 
-  app.setGlobalPrefix('/api/v1');
+  app.setGlobalPrefix("/api/v1");
   await app.enableShutdownHooks();
 
   // Подключаем Socket.IO к тому же HTTP-серверу, что и Fastify
   const io = new IOServer(adapter.getInstance().server, {
     cors: { origin: allowedOrigins, credentials: true },
-    allowRequest: (req, done) => done(null, allowedOrigins.includes(req.headers.origin ?? '')),
+    allowRequest: (req, done) => done(null, allowedOrigins.includes(req.headers.origin ?? "")),
     maxHttpBufferSize: 65536,
-    path: '/socket.io',
-    transports: ['websocket', 'polling'],
+    path: "/socket.io",
+    transports: ["websocket", "polling"],
   });
 
   // Инициализируем auction gateway с экземпляром Socket.IO
   const auctionGateway = app.get(AuctionGateway);
-  io.on('connection', (socket) => {
+
+  io.on("connection", (socket) => {
     metrics.sockets.inc();
-    socket.once('disconnect', () => metrics.sockets.dec());
+    socket.once("disconnect", () => metrics.sockets.dec());
   });
   auctionGateway.setIo(io);
 

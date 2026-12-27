@@ -1,9 +1,9 @@
-import type { AuctionStatus } from '../auction-state';
-import type { Price } from '../value-objects/price';
-import type { AuctionClosed } from './auction-closed';
-import type { BidAccepted } from './bid-accepted';
+import type { AuctionStatus } from "../auction-state";
+import type { Price } from "../value-objects/price";
+import type { AuctionClosed } from "./auction-closed";
+import type { BidAccepted } from "./bid-accepted";
 
-export type Change = BidAccepted | AuctionClosed | Readonly<{ reason: 'PUBLISHED' | 'CANCELLED' }>;
+export type Change = BidAccepted | AuctionClosed | Readonly<{ reason: "PUBLISHED" | "CANCELLED" }>;
 
 export type AuctionChanged = Change &
   Readonly<{

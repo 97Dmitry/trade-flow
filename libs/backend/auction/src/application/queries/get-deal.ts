@@ -18,6 +18,6 @@ export class GetDeal {
   }
 
   execute(org: { id: string; role: string }, auctionId: string): Promise<Deal | null> {
-    return this.reader.deal(org.id, auctionId, org.role === 'OWNER');
+    return this.reader.deal(org.id, auctionId, org.role === "OWNER");
   }
 }

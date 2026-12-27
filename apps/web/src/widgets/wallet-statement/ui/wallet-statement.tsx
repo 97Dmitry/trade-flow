@@ -1,26 +1,28 @@
-'use client';
-import { exportStatement } from '@/features/export-statement';
-import { useSession } from '@/entities/session';
-import { useEntries } from '@/entities/wallet';
-import { Loading, NextPage, Period, readPeriod } from '@/shared/ui';
-import { useDateFormatter } from '@/shared/lib/date';
-import { money } from '@/shared/lib/money';
+"use client";
+import { exportStatement } from "@/features/export-statement";
+import { useSession } from "@/entities/session";
+import { useEntries } from "@/entities/wallet";
+import { Loading, NextPage, Period, readPeriod } from "@/shared/ui";
+import { useDateFormatter } from "@/shared/lib/date";
+import { money } from "@/shared/lib/money";
 
 const kinds = {
-  DEMO_CREDIT: 'Начисление',
-  HOLD: 'Резерв',
-  RELEASE: 'Освобождение',
-  SETTLE: 'Расчёт',
+  DEMO_CREDIT: "Начисление",
+  HOLD: "Резерв",
+  RELEASE: "Освобождение",
+  SETTLE: "Расчёт",
 };
+
 export function WalletStatement({ query }: { query: string }) {
   const date = useDateFormatter();
   const session = useSession();
   const { api, org, href } = session,
     p = new URLSearchParams(query),
-    raw = p.get('kind');
+    raw = p.get("kind");
   const kind = raw && Object.hasOwn(kinds, raw) ? (raw as keyof typeof kinds) : undefined;
-  const filters = { ...readPeriod(p), kind, auctionId: p.get('auctionId') || undefined };
-  const q = useEntries(session, { ...filters, cursor: p.get('cursor') ?? undefined });
+  const filters = { ...readPeriod(p), kind, auctionId: p.get("auctionId") || undefined };
+  const q = useEntries(session, { ...filters, cursor: p.get("cursor") ?? undefined });
+
   return (
     <>
       <h2 className="mb-0">Выписка</h2>
@@ -44,7 +46,7 @@ export function WalletStatement({ query }: { query: string }) {
         {filters.auctionId && <input type="hidden" name="auctionId" value={filters.auctionId} />}
       </Period>
       {filters.auctionId && (
-        <a href={href('/auctions/' + encodeURIComponent(filters.auctionId))}>
+        <a href={href("/auctions/" + encodeURIComponent(filters.auctionId))}>
           Только лот №{filters.auctionId.slice(0, 8)}
         </a>
       )}
@@ -57,11 +59,11 @@ export function WalletStatement({ query }: { query: string }) {
               <div className="split list-item" key={e.id}>
                 <div>
                   <p>
-                    {kinds[e.kind]} · {e.account === 'AVAILABLE' ? 'Доступно' : 'В резерве'}
+                    {kinds[e.kind]} · {e.account === "AVAILABLE" ? "Доступно" : "В резерве"}
                   </p>
                   <time>{date(e.createdAt)}</time>
                   {e.auctionId && (
-                    <a href={href('/auctions/' + e.auctionId)}> · Лот №{e.auctionId.slice(0, 8)}</a>
+                    <a href={href("/auctions/" + e.auctionId)}> · Лот №{e.auctionId.slice(0, 8)}</a>
                   )}
                   <p>
                     <small>Операция {e.transactionId}</small>

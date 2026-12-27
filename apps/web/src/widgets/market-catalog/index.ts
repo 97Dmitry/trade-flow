@@ -1,1 +1,1 @@
-export { MarketCatalog } from './ui/market-catalog';
+export { MarketCatalog } from "./ui/market-catalog";

@@ -1,1 +1,1 @@
-export { mergeBidPages, restoreBidPages } from './model/merge-bid-pages';
+export { mergeBidPages, restoreBidPages } from "./model/merge-bid-pages";

@@ -1,4 +1,4 @@
-import { Price, type Terms } from '../domain';
+import { Price, type Terms } from "../domain";
 
 export interface AuctionFields {
   title?: string;
@@ -26,6 +26,6 @@ export function terms(b: AuctionFields): Partial<Terms> {
     step: b.stepMinor == null ? b.stepMinor : Price.parse(b.stepMinor),
     durationSeconds: b.durationSeconds,
     startsAt:
-      b.startsAt === undefined ? undefined : b.startsAt === 'now' ? null : Date.parse(b.startsAt),
+      b.startsAt === undefined ? undefined : b.startsAt === "now" ? null : Date.parse(b.startsAt),
   };
 }

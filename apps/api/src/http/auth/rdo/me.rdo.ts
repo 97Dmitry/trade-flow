@@ -1,3 +1,3 @@
-import type { Schema } from '@tradeflow/contracts';
+import type { Schema } from "@tradeflow/contracts";
 
-export type MeRDO = Schema['Session'];
+export type MeRDO = Schema["Session"];

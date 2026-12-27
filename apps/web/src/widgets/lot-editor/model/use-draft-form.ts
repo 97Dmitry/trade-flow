@@ -1,78 +1,89 @@
-import { useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { useSession } from '@/entities/session';
-import { createAuction } from '@/features/create-auction';
-import { updateDraft } from '@/features/edit-auction';
-import { ApiError, type Schema } from '@/shared/api';
-import { useAction } from '@/shared/ui';
-import { draftFields, draftValues, type Fields } from './draft-fields';
+import { useEffect, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
+import { useSession } from "@/entities/session";
+import { createAuction } from "@/features/create-auction";
+import { updateDraft } from "@/features/edit-auction";
+import { ApiError, type Schema } from "@/shared/api";
+import { useAction } from "@/shared/ui";
+import { draftFields, draftValues, type Fields } from "./draft-fields";
 
 type Create = ReturnType<typeof createAuction>;
-type Pending = ReturnType<Create['inspect']>;
+type Pending = ReturnType<Create["inspect"]>;
 
-export function useDraftForm(initial?: Schema['Card']) {
+export function useDraftForm(initial?: Schema["Card"]) {
   const { api, user, org, href } = useSession();
   const action = useAction();
   const [original] = useState(() => draftFields(initial));
   const [version, setVersion] = useState(initial?.version);
   const [patch] = useState(updateDraft);
   const [conflict, warn] = useState(false);
-  const [latest, setLatest] = useState<Schema['Card']>();
+  const [latest, setLatest] = useState<Schema["Card"]>();
   const [pending, setPending] = useState<Pending>();
-  const [review, setReview] = useState<Awaited<ReturnType<Create['checkExpired']>>>();
+  const [review, setReview] = useState<Awaited<ReturnType<Create["checkExpired"]>>>();
   const [storageError, fail] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
-  const [timeZone, setTimeZone] = useState('');
+  const [timeZone, setTimeZone] = useState("");
   const lifetime = useRef<AbortController | null>(null);
   const create = createAuction(api, user.id, org.id);
   const { register, handleSubmit, watch, reset } = useForm<Fields>({ defaultValues: original });
 
   useEffect(() => {
     const controller = new AbortController();
+
     lifetime.current = controller;
     setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+
     if (!initial) {
       try {
         const saved = createAuction(api, user.id, org.id).inspect();
+
         setPending(saved);
-        if (saved?.status === 'pending') reset(draftFields(saved.body));
+        if (saved?.status === "pending") reset(draftFields(saved.body));
       } catch {
         fail(true);
       }
     }
+
     return () => {
       controller.abort();
       lifetime.current = null;
     };
   }, [api, user.id, org.id, initial, reset]);
 
-  async function save(command: (signal: AbortSignal) => Promise<Schema['Auction']>) {
+  async function save(command: (signal: AbortSignal) => Promise<Schema["Auction"]>) {
     const signal = lifetime.current?.signal;
     if (!signal) return;
     setLoginRequired(false);
+
     try {
       const saved = await command(signal);
-      if (!signal.aborted) location.assign(href('/auctions/' + saved.id));
+      if (!signal.aborted) location.assign(href("/auctions/" + saved.id));
     } catch (e) {
       if (signal.aborted) return;
-      if (initial && e instanceof ApiError && e.data.code === 'VERSION_CONFLICT') {
+
+      if (initial && e instanceof ApiError && e.data.code === "VERSION_CONFLICT") {
         warn(true);
+
         return;
       }
+
       if (!initial) {
         setLoginRequired(e instanceof ApiError && e.status === 401);
+
         try {
           setPending(create.inspect());
-          if (e instanceof DOMException && e.name === 'TimeoutError') return;
+          if (e instanceof DOMException && e.name === "TimeoutError") return;
         } catch {
           fail(true);
         }
       }
+
       throw e;
     }
   }
 
   const blocked = action.busy || conflict || storageError || (!initial && pending !== null);
+
   return {
     register,
     fields: watch(),
@@ -88,11 +99,13 @@ export function useDraftForm(initial?: Schema['Card']) {
     href,
     submit: handleSubmit((fields) => {
       if (blocked) return;
+
       return action.run(() =>
         save((signal) => {
           const values = draftValues(fields);
           if (!initial) return create.confirm(values, signal);
-          if (version === undefined) throw Error('Неизвестна версия черновика');
+          if (version === undefined) throw Error("Неизвестна версия черновика");
+
           // Сравниваем с тем, что видел пользователь при открытии, даже после конфликта.
           return patch(api, initial.id, draftValues(original), values, version);
         }),
@@ -112,7 +125,7 @@ export function useDraftForm(initial?: Schema['Card']) {
       }),
     reread: () =>
       action.run(async () => {
-        if (initial) setLatest(await api('get', '/auctions/{id}', { params: { id: initial.id } }));
+        if (initial) setLatest(await api("get", "/auctions/{id}", { params: { id: initial.id } }));
       }),
     acceptVersion: () => {
       if (!latest?.canEdit) return;

@@ -1,1 +1,1 @@
-export { AuctionHistory } from './ui/auction-history';
+export { AuctionHistory } from "./ui/auction-history";

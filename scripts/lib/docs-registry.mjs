@@ -1,4 +1,4 @@
-const backend = 'libs/backend';
+const backend = "libs/backend";
 const domain = `${backend}/auction/src/domain`;
 const aggregate = `${domain}/auction.aggregate.ts`;
 const handlers = `${backend}/auction/src/application`;
@@ -7,171 +7,273 @@ const close = `${handlers}/close-auction/close-auction.handler.ts`;
 const replay = `${backend}/platform/src/idempotency/pg-idempotency-store.ts`;
 const ledger = `${backend}/ledger/src`;
 const persistence = `${ledger}/infrastructure/persistence`;
-const web = 'apps/web/src';
+const web = "apps/web/src";
 const details = `${web}/views/auction-details/model`;
 
 const integration = (file, name) => [
   `tests/integration/${file}.test.cjs`,
   name,
-  'pnpm test:integration',
+  "pnpm test:integration",
 ];
-const race = (name) => integration('auctions/races', name);
-const http = integration('contracts/http', 'run');
-const finance = integration('ledger/reconciliation', 'main');
-const golden = integration('auctions/golden', 'main');
-const rollback = integration('failures/transaction-rollback', 'rollback');
-const browser = ['tests/e2e/auction-round.mjs', 'exercise', 'pnpm test:e2e'];
-const session = (name) => ['tests/e2e/session-context.mjs', name, 'pnpm test:e2e'];
-const visibleAmounts = ['tests/e2e/auction-round.mjs', 'fits', 'pnpm test:e2e'];
-const unit = (file, title) => [`apps/web/test/${file}.test.mjs`, title, 'pnpm test'];
+const race = (name) => integration("auctions/races", name);
+const http = integration("contracts/http", "run");
+const finance = integration("ledger/reconciliation", "main");
+const golden = integration("auctions/golden", "main");
+const rollback = integration("failures/transaction-rollback", "rollback");
+const browser = ["tests/e2e/auction-round.mjs", "exercise", "pnpm test:e2e"];
+const session = (name) => ["tests/e2e/session-context.mjs", name, "pnpm test:e2e"];
+const visibleAmounts = ["tests/e2e/auction-round.mjs", "fits", "pnpm test:e2e"];
+const unit = (file, title) => [`apps/web/test/${file}.test.mjs`, title, "pnpm test"];
+const architecture = (file, title) => [
+  `tests/architecture/${file}.test.mjs`,
+  title,
+  "pnpm arch:check",
+];
 
 // Одна запись на правило; все указанные проверки нужны для подтверждения.
 export const registry = [
   [
-    'FIN-01',
+    "FIN-01",
     `${ledger}/domain/posting.ts`,
-    'Posting',
+    "Posting",
     finance,
-    integration('ledger/posting', 'checkPosting'),
-    ['tests/integration/database/role.test.cjs', 'verify', 'pnpm test:smoke'],
+    integration("ledger/posting", "checkPosting"),
+    ["tests/integration/database/role.test.cjs", "verify", "pnpm test:smoke"],
   ],
-  ['FIN-02', `${persistence}/pg-journal.ts`, 'PostgresJournal.append', golden, finance],
-  ['FIN-03', `${ledger}/domain/hold.ts`, 'verifyHold', golden, rollback],
-  ['FIN-04', close, 'CloseAuctionHandler.closeNext', golden],
-  ['FIN-05', replay, 'PgIdempotencyStore.execute', golden],
-  ['FIN-06', `${ledger}/infrastructure/reconciliation/reconcile.ts`, 'reconcile', finance],
+  ["FIN-02", `${persistence}/pg-journal.ts`, "PostgresJournal.append", golden, finance],
+  ["FIN-03", `${ledger}/domain/hold.ts`, "verifyHold", golden, rollback],
+  ["FIN-04", close, "CloseAuctionHandler.closeNext", golden],
+  ["FIN-05", replay, "PgIdempotencyStore.execute", golden],
+  ["FIN-06", `${ledger}/infrastructure/reconciliation/reconcile.ts`, "reconcile", finance],
   [
-    'AUTH-01',
-    'apps/api/src/http/access/request.guard.ts',
-    'RequestGuard.canActivate',
+    "AUTH-01",
+    "apps/api/src/http/access/request.guard.ts",
+    "RequestGuard.canActivate",
     http,
-    session('verifyReportAccess'),
-    session('revokeOnFocus'),
+    session("verifyReportAccess"),
+    session("revokeOnFocus"),
   ],
   [
-    'AUTH-02',
+    "AUTH-02",
     `${backend}/organization/src/application/accept-invitation.ts`,
-    'acceptInvitation',
+    "acceptInvitation",
     http,
-    integration('identity/invitations', 'checkInvitations'),
-    integration('identity/access', 'checkAccess'),
-    session('revokeOnFocus'),
+    integration("identity/invitations", "checkInvitations"),
+    integration("identity/access", "checkAccess"),
+    session("revokeOnFocus"),
   ],
-  ['AUTH-03', bid, 'PlaceBidHandler.accept', http],
+  ["AUTH-03", bid, "PlaceBidHandler.accept", http],
   [
-    'AUTH-04',
+    "AUTH-04",
     `${backend}/identity/src/application/resolve-session.ts`,
-    'ResolveSession.execute',
+    "ResolveSession.execute",
     http,
-    session('verifySessionContext'),
+    session("verifySessionContext"),
   ],
-  ['LOT-01', aggregate, 'AuctionAggregate.publish', golden],
-  ['LOT-02', `${domain}/auction-phase.ts`, 'phaseAt', golden],
+  ["LOT-01", aggregate, "AuctionAggregate.publish", golden],
+  ["LOT-02", `${domain}/auction-phase.ts`, "phaseAt", golden],
   [
-    'LOT-03',
+    "LOT-03",
     `${domain}/policies/extension.policy.ts`,
-    'extendedDeadline',
+    "extendedDeadline",
     [
       `${backend}/auction/test/trading.test.cjs`,
-      'LOT-03: 31, 30, 8 секунд и жёсткая граница',
-      'pnpm test',
+      "LOT-03: 31, 30, 8 секунд и жёсткая граница",
+      "pnpm test",
     ],
   ],
-  ['BID-01', `${domain}/value-objects/price.ts`, 'Price.parse', race('boundaries')],
-  ['BID-02', aggregate, 'AuctionAggregate.placeBid', race('boundaries')],
-  ['BID-03', bid, 'PlaceBidHandler.accept', golden],
-  ['IDEM-01', replay, 'PgIdempotencyStore.execute', golden, rollback, browser],
-  ['IDEM-02', replay, 'PgIdempotencyStore.execute', race('boundaries')],
-  ['RACE-01', `${domain}/policies/bidding.policy.ts`, 'checkOffer', race('wallets')],
+  ["BID-01", `${domain}/value-objects/price.ts`, "Price.parse", race("boundaries")],
+  ["BID-02", aggregate, "AuctionAggregate.placeBid", race("boundaries")],
+  ["BID-03", bid, "PlaceBidHandler.accept", golden],
+  ["IDEM-01", replay, "PgIdempotencyStore.execute", golden, rollback, browser],
+  ["IDEM-02", replay, "PgIdempotencyStore.execute", race("boundaries")],
+  ["RACE-01", `${domain}/policies/bidding.policy.ts`, "checkOffer", race("wallets")],
   [
-    'RACE-02',
+    "RACE-02",
     `${ledger}/application/ledger-writer.ts`,
-    'TransactionLedger.lockForBid',
-    race('wallets'),
+    "TransactionLedger.lockForBid",
+    race("wallets"),
   ],
   [
-    'RACE-03',
+    "RACE-03",
     `${persistence}/pg-wallet.repository.ts`,
-    'PgWalletRepository.lockWallets',
-    race('cross'),
+    "PgWalletRepository.lockWallets",
+    race("cross"),
   ],
-  ['RACE-04', bid, 'PlaceBidHandler.accept', race('waitPastDeadline')],
-  ['RACE-05', close, 'CloseAuctionHandler.closeNext', race('closing')],
-  ['RACE-06', aggregate, 'AuctionAggregate.cancel', race('cancel')],
-  ['FAIL-01', bid, 'PlaceBidHandler.accept', golden, rollback],
+  ["RACE-04", bid, "PlaceBidHandler.accept", race("waitPastDeadline")],
+  ["RACE-05", close, "CloseAuctionHandler.closeNext", race("closing")],
+  ["RACE-06", aggregate, "AuctionAggregate.cancel", race("cancel")],
+  ["FAIL-01", bid, "PlaceBidHandler.accept", golden, rollback],
   [
-    'FAIL-02',
+    "FAIL-02",
     close,
-    'CloseAuctionHandler.closeNext',
-    integration('failures/restart-worker', 'restartWorker'),
+    "CloseAuctionHandler.closeNext",
+    integration("failures/restart-worker", "restartWorker"),
   ],
   [
-    'FAIL-03',
+    "FAIL-03",
     `${backend}/platform/src/outbox/publish-batch.ts`,
-    'OutboxPublisher.publishBatch',
-    integration('failures/publisher-crash', 'recover'),
+    "OutboxPublisher.publishBatch",
+    integration("failures/publisher-crash", "recover"),
   ],
   [
-    'FAIL-04',
+    "FAIL-04",
     close,
-    'CloseAuctionHandler.closeNext',
-    integration('failures/publisher-crash', 'outage'),
+    "CloseAuctionHandler.closeNext",
+    integration("failures/publisher-crash", "outage"),
   ],
-  ['LIVE-01', `${details}/use-trading-session.ts`, 'useTradingSession', browser],
-  ['LIVE-02', `${details}/refresh-scheduler.ts`, 'createRefreshScheduler', browser],
-  ['LIVE-03', `${web}/features/place-bid/ui/bid-form.tsx`, 'BidForm', browser],
+  ["LIVE-01", `${details}/use-trading-session.ts`, "useTradingSession", browser],
+  ["LIVE-02", `${details}/refresh-scheduler.ts`, "createRefreshScheduler", browser],
+  ["LIVE-03", `${web}/features/place-bid/ui/bid-form.tsx`, "BidForm", browser],
   [
-    'UI-01',
+    "UI-01",
     `${web}/features/place-bid/ui/confirm-bid-dialog.tsx`,
-    'ConfirmBidDialog',
+    "ConfirmBidDialog",
     browser,
     visibleAmounts,
   ],
   [
-    'REP-01',
+    "REP-01",
     `${backend}/reporting/src/infrastructure/pg-summary-reader.ts`,
-    'PgSummaryReader.summary',
-    integration('reporting/reports', 'reports'),
+    "PgSummaryReader.summary",
+    integration("reporting/reports", "reports"),
   ],
   [
-    'OPS-01',
-    'apps/cli/src/commands/ledger-check.ts',
-    'checkLedger',
-    ['scripts/restore.mjs', 'verifyRestore', 'pnpm test:smoke'],
+    "OPS-01",
+    "apps/cli/src/commands/ledger-check.ts",
+    "checkLedger",
+    ["scripts/restore.mjs", "verifyRestore", "pnpm test:smoke"],
+  ],
+  [
+    "BASE-01",
+    ".github/workflows/ci.yml",
+    "line:verify:",
+    architecture(
+      "delivery",
+      "BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub",
+    ),
+  ],
+  [
+    "BASE-02",
+    "apps/web/app/_providers/page-context.tsx",
+    "companyPage",
+    session("verifyReportAccess"),
+  ],
+  [
+    "BASE-03",
+    `${web}/shared/api/client.ts`,
+    "browserSession",
+    session("verifyReportAccess"),
+    session("revokeOnFocus"),
+    session("verifySessionContext"),
+    unit(
+      "session-focus",
+      "BASE-03: неизвестный 403 скрывает данные до проверки и отменяет запоздалый ответ",
+    ),
+    unit(
+      "session-access",
+      "BASE-03: отказ операции не сбрасывает другую компанию и не перезагружает вкладку",
+    ),
+  ],
+  ["BASE-04", `${web}/shared/ui/training-notice.tsx`, "TrainingNotice", visibleAmounts, browser],
+  [
+    "BASE-05",
+    `${ledger}/infrastructure/reconciliation/schedule.ts`,
+    "reconcileScheduled",
+    integration("ledger/schedule", "verifySchedule"),
+    finance,
+  ],
+  [
+    "BASE-06",
+    "tools/architecture/projects.mjs",
+    "validateProjects",
+    architecture(
+      "nx-graph",
+      "BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера",
+    ),
+    architecture(
+      "go-project",
+      "BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета",
+    ),
+    architecture(
+      "nx-graph",
+      "свежий граф Nx: все проекты, теги и зависимости, включая web → contracts",
+    ),
+  ],
+  [
+    "BASE-07",
+    "scripts/lib/docs-matrix.mjs",
+    "matrix",
+    architecture(
+      "docs",
+      "BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима",
+    ),
+    architecture(
+      "docs",
+      "BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста",
+    ),
+    architecture("docs", "BASE-07: метод Go, receiver и подтест разрешаются по AST"),
+    architecture(
+      "docs-evidence",
+      "BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста",
+    ),
+    architecture(
+      "docs-evidence",
+      "BASE-07: события обычного и race-прогона Go различают pass, skip и fail",
+    ),
+    architecture(
+      "evidence",
+      "BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон",
+    ),
+  ],
+  [
+    "BASE-08",
+    "scripts/load.mjs",
+    "verifyBaseline",
+    architecture(
+      "platform",
+      "BASE-08: версия, профиль и обязательные команды проверяются до старта стенда",
+    ),
+    ["scripts/load.mjs", "verifyBaseline", "pnpm test:load"],
+    ["tests/demo/demo-proof.cjs", "main", "pnpm demo:proof"],
+    golden,
+    race("wallets"),
+    finance,
+    ["scripts/restore.mjs", "verifyRestore", "pnpm test:smoke"],
   ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.
 export const regressions = [
   [
-    'F2',
+    "F2",
     `${details}/refresh-scheduler.ts`,
-    'createRefreshScheduler',
-    unit('refresh-scheduler', 'F2: 600 событий за 18 секунд, сверка не вытеснена потоком'),
-    unit('refresh-scheduler', 'LIVE-02: пропущенный сигнал, потеря сокета и возврат из offline'),
+    "createRefreshScheduler",
+    unit("refresh-scheduler", "F2: 600 событий за 18 секунд, сверка не вытеснена потоком"),
+    unit("refresh-scheduler", "LIVE-02: пропущенный сигнал, потеря сокета и возврат из offline"),
     browser,
   ],
   [
-    'F3',
+    "F3",
     `${web}/shared/lib/command-intent.ts`,
-    'commandIntent',
-    unit('command-intent', 'F3: причина и версия фиксируются до окончательного ответа'),
-    ['tests/e2e/seller-intent.mjs', 'verifySellerIntent', 'pnpm test:e2e'],
+    "commandIntent",
+    unit("command-intent", "F3: причина и версия фиксируются до окончательного ответа"),
+    ["tests/e2e/seller-intent.mjs", "verifySellerIntent", "pnpm test:e2e"],
   ],
   [
-    'F5',
+    "F5",
     `${web}/features/edit-auction/model/build-draft-patch.ts`,
-    'buildDraftPatch',
-    unit('draft-patch', 'F5: очистка полей отправляет null только для изменённых значений'),
-    integration('auctions/draft-patch', 'checkDraftPatch'),
-    ['tests/e2e/draft-patch.mjs', 'verifyDraftPatch', 'pnpm test:e2e'],
+    "buildDraftPatch",
+    unit("draft-patch", "F5: очистка полей отправляет null только для изменённых значений"),
+    integration("auctions/draft-patch", "checkDraftPatch"),
+    ["tests/e2e/draft-patch.mjs", "verifyDraftPatch", "pnpm test:e2e"],
   ],
   [
-    'F6',
+    "F6",
     `${web}/views/auction-details/server.ts`,
-    'loadAuction',
-    ['tests/e2e/dev-ssr.mjs', 'verifyDevSsr', 'pnpm test:dev'],
-    ['tests/e2e/organization-context.mjs', 'verifyOrganizationContext', 'pnpm test:e2e'],
-    ['tests/e2e/organization-context.mjs', 'verifyOrganizationOnboarding', 'pnpm test:e2e'],
+    "loadAuction",
+    ["tests/e2e/dev-ssr.mjs", "verifyDevSsr", "pnpm test:dev"],
+    ["tests/e2e/organization-context.mjs", "verifyOrganizationContext", "pnpm test:e2e"],
+    ["tests/e2e/organization-context.mjs", "verifyOrganizationOnboarding", "pnpm test:e2e"],
   ],
 ];

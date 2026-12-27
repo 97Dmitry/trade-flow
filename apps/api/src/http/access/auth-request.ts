@@ -1,5 +1,5 @@
-import type { FastifyRequest } from 'fastify';
-import type { MembershipRole } from '@tradeflow/organization';
+import type { FastifyRequest } from "fastify";
+import type { MembershipRole } from "@tradeflow/organization";
 
 export interface AuthRequest extends FastifyRequest {
   user?: { id: string; email: string; displayName: string };

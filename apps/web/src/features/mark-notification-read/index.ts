@@ -1,1 +1,1 @@
-export { markRead } from './api/mark-read';
+export { markRead } from "./api/mark-read";

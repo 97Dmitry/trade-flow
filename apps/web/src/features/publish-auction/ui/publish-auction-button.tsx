@@ -1,13 +1,13 @@
-import type { Schema } from '@/shared/api';
-import { money } from '@/shared/lib/money';
-import { Button } from '@/shared/ui';
+import type { Schema } from "@/shared/api";
+import { money } from "@/shared/lib/money";
+import { Button } from "@/shared/ui";
 
 export function PublishAuctionButton({
   card,
   disabled,
   onConfirm,
 }: {
-  card: Schema['Card'];
+  card: Schema["Card"];
   disabled: boolean;
   onConfirm: (body: { expectedVersion: number }) => void;
 }) {

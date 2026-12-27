@@ -1,6 +1,6 @@
-import { Module } from '@nestjs/common';
-import { LedgerWriter } from './infrastructure/ledger-writer';
-import { WalletQueries } from './infrastructure/queries/wallet-queries';
+import { Module } from "@nestjs/common";
+import { LedgerWriter } from "./infrastructure/ledger-writer";
+import { WalletQueries } from "./infrastructure/queries/wallet-queries";
 
 @Module({
   providers: [LedgerWriter, WalletQueries],

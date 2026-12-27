@@ -1,1 +1,1 @@
-export { revokeMembership } from './api/revoke-membership';
+export { revokeMembership } from "./api/revoke-membership";

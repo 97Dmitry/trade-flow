@@ -1,4 +1,4 @@
-import type { Sessions } from './ports';
+import type { Sessions } from "./ports";
 
 export class SignOut {
   constructor(private readonly sessions: Sessions) {}

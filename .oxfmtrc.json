@@ -1,5 +1,7 @@
 {
-  "singleQuote": true,
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": false,
+  "jsxSingleQuote": false,
   "printWidth": 100,
   "sortPackageJson": false,
   "ignorePatterns": [
@@ -10,6 +12,12 @@
     "**/next-env.d.ts",
     "libs/contracts/openapi.json",
     "libs/contracts/api.d.ts",
-    "apps/web/app/shared/ui/{badge,button,field,input,label,separator}.tsx"
+    "libs/contracts/internal/*.yaml",
+    "apps/api/src/http/analytics/contract.generated.ts",
+    "libs/contracts/src/event-schema.generated.ts",
+    "libs/contracts/src/search-schema.generated.ts",
+    "libs/contracts/asyncapi.yaml",
+    "libs/contracts/events/v1/contract.generated.json",
+    "apps/analytics/internal/contracts/schema.generated.json"
   ]
 }

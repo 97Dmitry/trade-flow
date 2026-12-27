@@ -1,13 +1,13 @@
-import { Module } from '@nestjs/common';
-import { UnitOfWork } from '@tradeflow/platform';
-import { PlatformModule } from '@tradeflow/platform/nest';
-import { RegisterUser } from '../application/register-user';
-import { ResolveSession } from '../application/resolve-session';
-import { SignIn } from '../application/sign-in';
-import { SignOut } from '../application/sign-out';
-import { passwords } from '../infrastructure/password-hasher';
-import { SessionStore } from '../infrastructure/session-store';
-import { users } from '../infrastructure/user-store';
+import { Module } from "@nestjs/common";
+import { UnitOfWork } from "@tradeflow/platform";
+import { PlatformModule } from "@tradeflow/platform/nest";
+import { RegisterUser } from "../application/register-user";
+import { ResolveSession } from "../application/resolve-session";
+import { SignIn } from "../application/sign-in";
+import { SignOut } from "../application/sign-out";
+import { passwords } from "../infrastructure/password-hasher";
+import { SessionStore } from "../infrastructure/session-store";
+import { users } from "../infrastructure/user-store";
 
 @Module({
   imports: [PlatformModule],

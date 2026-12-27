@@ -3,11 +3,11 @@ import type {
   AuctionReader,
   BidHistoryQuery,
   ListAuctionsQuery,
-} from '../ports/auction-reader.port';
-import { AuctionNotFound } from '../ports/auction-transaction.port';
+} from "../ports/auction-reader.port";
+import { AuctionNotFound } from "../ports/auction-transaction.port";
 
 export function canManage(org: AuctionOrg) {
-  return org.role === 'OWNER' || org.role === 'MANAGER';
+  return org.role === "OWNER" || org.role === "MANAGER";
 }
 
 export class AuctionQueries {
@@ -28,36 +28,39 @@ export class AuctionQueries {
   async history(id: string, actorId: string, org: AuctionOrg, query: BidHistoryQuery) {
     const page = await this.reader.history(id, actorId, org, query);
     if (!page) throw new AuctionNotFound();
+
     return page;
   }
 
   async details(id: string, actorId: string, org: AuctionOrg) {
     const snapshot = await this.reader.details(id, actorId, org);
     if (!snapshot) throw new AuctionNotFound();
+
     const { card, isSeller, sellerMember, participated, leading, bids } = snapshot;
     const manage = isSeller && canManage(org);
-    const participation: 'WON' | 'LOST' | 'LEADING' | 'OUTBID' | null = !participated
+    const participation: "WON" | "LOST" | "LEADING" | "OUTBID" | null = !participated
       ? null
-      : card.status === 'SOLD'
+      : card.status === "SOLD"
         ? leading
-          ? 'WON'
-          : 'LOST'
+          ? "WON"
+          : "LOST"
         : leading
-          ? 'LEADING'
-          : 'OUTBID';
+          ? "LEADING"
+          : "OUTBID";
+
     return {
       ...card,
       isSeller,
-      isLeading: leading && card.status === 'PUBLISHED',
+      isLeading: leading && card.status === "PUBLISHED",
       participation,
       canBid:
         !sellerMember &&
         !leading &&
-        ['OWNER', 'TRADER'].includes(org.role) &&
-        card.phase === 'LIVE' &&
+        ["OWNER", "TRADER"].includes(org.role) &&
+        card.phase === "LIVE" &&
         card.nextMinAmountMinor !== null,
-      canEdit: manage && card.status === 'DRAFT',
-      canCancel: manage && !card.bidCount && ['DRAFT', 'LIVE', 'SCHEDULED'].includes(card.phase),
+      canEdit: manage && card.status === "DRAFT",
+      canCancel: manage && !card.bidCount && ["DRAFT", "LIVE", "SCHEDULED"].includes(card.phase),
       bids,
     };
   }

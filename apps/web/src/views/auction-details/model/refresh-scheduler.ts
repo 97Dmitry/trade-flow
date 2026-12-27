@@ -5,7 +5,7 @@ type Clock = {
 
 // Версии уже применённого снимка. nextMs задаёт ближайшую проверку фазы.
 type Versions = { auction: number; wallet?: string; nextMs?: number };
-type Mode = 'live' | 'polling' | 'offline';
+type Mode = "live" | "polling" | "offline";
 
 export function createRefreshScheduler(
   clock: Clock,
@@ -13,7 +13,7 @@ export function createRefreshScheduler(
   onError: (error: unknown) => void,
 ) {
   let active: AbortController | undefined;
-  let mode: Mode = 'offline';
+  let mode: Mode = "offline";
   let periodic: number | undefined, batch: number | undefined, phase: number | undefined;
   let auction = 0,
     target = 0,
@@ -24,11 +24,11 @@ export function createRefreshScheduler(
     failed = false;
 
   function enabled() {
-    return mode !== 'offline' && !stopped;
+    return mode !== "offline" && !stopped;
   }
 
   function interval() {
-    return mode === 'live' ? 15000 : 3000;
+    return mode === "live" ? 15000 : 3000;
   }
 
   function reconcile() {
@@ -59,15 +59,20 @@ export function createRefreshScheduler(
 
   async function refresh() {
     if (!enabled()) return;
+
     if (active) {
       requested = true;
+
       return;
     }
+
     if (batch !== undefined) clock.clearTimeout(batch);
     if (phase !== undefined) clock.clearTimeout(phase);
     batch = phase = undefined;
     const controller = new AbortController();
+
     active = controller;
+
     try {
       const current = await read(controller.signal);
       if (active !== controller) return;
@@ -84,6 +89,7 @@ export function createRefreshScheduler(
       // После reconnect слот уже может принадлежать следующему чтению.
       if (active === controller) {
         active = undefined;
+
         if (requested) {
           requested = false;
           void refresh();
@@ -95,19 +101,23 @@ export function createRefreshScheduler(
   }
 
   function connect(next: Mode) {
-    if (mode === next && next === 'polling') return;
+    if (mode === next && next === "polling") return;
     if (periodic !== undefined) clock.clearTimeout(periodic);
     if (phase !== undefined) clock.clearTimeout(phase);
     if (batch !== undefined) clock.clearTimeout(batch);
     periodic = phase = batch = undefined;
     mode = next;
-    if (next === 'offline') {
+
+    if (next === "offline") {
       requested = false;
       const previous = active;
+
       active = undefined;
       previous?.abort();
+
       return;
     }
+
     reconcile();
   }
 
@@ -126,7 +136,7 @@ export function createRefreshScheduler(
     },
     stop() {
       stopped = true;
-      connect('offline');
+      connect("offline");
     },
   };
 }

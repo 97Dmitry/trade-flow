@@ -1,5 +1,6 @@
-import type { components } from '@tradeflow/contracts';
+import type { components } from "@tradeflow/contracts";
+
 export type ListNotificationsRDO = {
-  items: components['schemas']['Notification'][];
+  items: components["schemas"]["Notification"][];
   nextCursor: string | null;
 };

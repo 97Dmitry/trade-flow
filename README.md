@@ -39,7 +39,7 @@ flowchart LR
 
 ## Быстрая проверка
 
-С Node.js 26, pnpm 12.30.1 и локальным Docker:
+С Node.js 26, pnpm 12.31.0 и локальным Docker:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -48,7 +48,7 @@ pnpm demo:proof
 
 [Демонстрация](tests/demo/demo-proof.cjs) поднимает отдельные PostgreSQL и Redis. Две компании одновременно предлагают одну цену. Принимается одна ставка, повтор возвращает ту же квитанцию. Затем лидер меняется, две попытки закрытия дают одну сделку, а проверка сверяет остатки с проводками.
 
-[Правила ставки](specs/auctions/place-bid/spec.md) · [Тест двух покупателей](tests/integration/auctions/races.test.cjs#L12) · [Все проверки](docs/TESTING.md) · [Запуск для разработки](docs/RUNBOOK.md#development)
+[Правила ставки](specs/auctions/place-bid/spec.md) · [Тест двух покупателей](tests/integration/auctions/races.test.cjs#L13) · [Все проверки](docs/TESTING.md) · [Запуск для разработки](docs/RUNBOOK.md#development)
 
 ## Границы демо
 

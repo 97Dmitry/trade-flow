@@ -18,4 +18,4 @@
 
 Продавец и А могут открыть сделку. У Б запрос той же сделки даёт `404`. По лотам без продажи сделки нет ни у кого. Подстановка компании без членства не открывает её отчёт.
 
-[Расчёт показателей](../../libs/backend/reporting/src/infrastructure/pg-summary-reader.ts) · [Проверка периода и доступа к сделке](../../tests/integration/reporting/reports.test.cjs#L30) · [Карта сценариев](../README.md)
+[Расчёт показателей](../../libs/backend/reporting/src/infrastructure/pg-summary-reader.ts) · [Проверка периода и доступа к сделке](../../tests/integration/reporting/reports.test.cjs#L40) · [Карта сценариев](../README.md)

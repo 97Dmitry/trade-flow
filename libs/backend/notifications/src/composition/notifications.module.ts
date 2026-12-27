@@ -1,9 +1,9 @@
-import { type DynamicModule, Module } from '@nestjs/common';
-import { UnitOfWork } from '@tradeflow/platform';
-import { PlatformModule } from '@tradeflow/platform/nest';
-import { markRead } from '../application/mark-read';
-import { NotificationService } from '../application/notification-service';
-import { inbox, list, type MembershipLock } from '../infrastructure/pg-inbox';
+import { type DynamicModule, Module } from "@nestjs/common";
+import { UnitOfWork } from "@tradeflow/platform";
+import { PlatformModule } from "@tradeflow/platform/nest";
+import { markRead } from "../application/mark-read";
+import { NotificationService } from "../application/notification-service";
+import { inbox, list, type MembershipLock } from "../infrastructure/pg-inbox";
 
 export function createNotificationService(
   unit: UnitOfWork,
@@ -14,6 +14,7 @@ export function createNotificationService(
     read: (org, user, id) =>
       unit.run(async (m) => {
         const status = await markRead(inbox(m, lock), org, user, id);
+
         return { status };
       }),
   };

@@ -1,9 +1,10 @@
-'use client';
-import { useAcceptInvitation } from '@/features/accept-invitation';
-import { Button } from '@/shared/ui';
+"use client";
+import { useAcceptInvitation } from "@/features/accept-invitation";
+import { Button } from "@/shared/ui";
 
 export function InvitationView() {
   const { accept, busy, feedback } = useAcceptInvitation();
+
   return (
     <section className="panel auth stack">
       <h1>Приглашение</h1>

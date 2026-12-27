@@ -3,47 +3,54 @@ type Env = NodeJS.ProcessEnv;
 function url(env: Env, key: string, protocols: string[]) {
   const value = env[key];
   if (!value || !URL.canParse(value)) throw new Error(`Invalid ${key}`);
+
   const parsed = new URL(value);
   if (!protocols.includes(parsed.protocol) || !parsed.hostname || parsed.hash)
     throw new Error(`Invalid ${key}`);
+
   return parsed;
 }
 
 function integer(env: Env, key: string, fallback: number, max: number) {
   const value = env[key] ?? String(fallback);
   if (!/^[1-9]\d*$/.test(value) || Number(value) > max) throw new Error(`Invalid ${key}`);
+
   return Number(value);
 }
 
 // Проверяем до открытия соединений. Сообщения не содержат URL и их userinfo.
-export function validateRuntime(kind: 'api' | 'worker', env: Env = process.env) {
-  const db = url(env, 'DATABASE_URL', ['postgres:', 'postgresql:']);
-  if (db.pathname.length < 2) throw new Error('Database name required');
-  url(env, 'REDIS_URL', ['redis:', 'rediss:']);
+export function validateRuntime(kind: "api" | "worker", env: Env = process.env) {
+  const db = url(env, "DATABASE_URL", ["postgres:", "postgresql:"]);
+  if (db.pathname.length < 2) throw new Error("Database name required");
+  url(env, "REDIS_URL", ["redis:", "rediss:"]);
   if (env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)
-    url(env, 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', ['http:', 'https:']);
+    url(env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ["http:", "https:"]);
   if (env.METRICS_TOKEN && !/^[\w.-]{12,256}$/.test(env.METRICS_TOKEN))
-    throw new Error('Invalid METRICS_TOKEN');
-  if (env.TYPEORM_LOGGING === 'true') throw new Error('SQL logging is not allowed');
-  if (kind === 'api') {
-    const demo = env.TRADEFLOW_MODE === 'demo';
-    const origins = env.ALLOWED_ORIGINS?.split(',').map((o) => o.trim());
+    throw new Error("Invalid METRICS_TOKEN");
+  if (env.TYPEORM_LOGGING === "true") throw new Error("SQL logging is not allowed");
+
+  if (kind === "api") {
+    const demo = env.TRADEFLOW_MODE === "demo";
+    const origins = env.ALLOWED_ORIGINS?.split(",").map((o) => o.trim());
     if (
       !origins?.every((origin) => {
         if (!URL.canParse(origin)) return false;
+
         const { hostname, protocol, origin: normalized } = new URL(origin);
+
         return (
           origin === normalized &&
-          (protocol === 'https:' ||
-            (demo && protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(hostname)))
+          (protocol === "https:" ||
+            (demo && protocol === "http:" && ["127.0.0.1", "localhost"].includes(hostname)))
         );
       })
     )
-      throw new Error('Invalid ALLOWED_ORIGINS');
-    integer(env, 'LOGIN_LIMIT', 10, 10000);
-    integer(env, 'BID_LIMIT', 30, 10000);
-    if (env.TRUST_PROXY_IP !== undefined && !['0', '1'].includes(env.TRUST_PROXY_IP))
-      throw new Error('Invalid TRUST_PROXY_IP');
+      throw new Error("Invalid ALLOWED_ORIGINS");
+    integer(env, "LOGIN_LIMIT", 10, 10000);
+    integer(env, "BID_LIMIT", 30, 10000);
+    if (env.TRUST_PROXY_IP !== undefined && !["0", "1"].includes(env.TRUST_PROXY_IP))
+      throw new Error("Invalid TRUST_PROXY_IP");
   }
-  return { port: integer(env, 'API_PORT', 3001, 65535) };
+
+  return { port: integer(env, "API_PORT", 3001, 65535) };
 }

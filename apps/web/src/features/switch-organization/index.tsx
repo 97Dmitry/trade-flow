@@ -1,9 +1,10 @@
-'use client';
-import { useSession } from '@/entities/session';
-import { roles } from '@/entities/organization';
+"use client";
+import { useSession } from "@/entities/session";
+import { roles } from "@/entities/organization";
 
 export function SwitchOrganization() {
   const { org, orgs, select } = useSession();
+
   return (
     <select
       aria-label="Организация"

@@ -1,46 +1,46 @@
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from "typeorm";
 
-@Entity('outbox')
+@Entity("outbox")
 export class OutboxEntity {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   event_id!: string;
 
-  @Column({ type: 'uuid', nullable: true })
+  @Column({ type: "uuid", nullable: true })
   correlation_id!: string | null;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: "text", nullable: true })
   traceparent!: string | null;
 
-  @Column({ type: 'text' })
+  @Column({ type: "text" })
   stream!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   aggregate_id!: string;
 
-  @Column({ type: 'bigint' })
+  @Column({ type: "bigint" })
   version!: number | string;
 
-  @Column({ type: 'jsonb' })
+  @Column({ type: "jsonb" })
   payload!: Record<string, unknown>;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   occurred_at!: Date;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: "int", default: 0 })
   attempts!: number;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   next_attempt_at!: Date;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: "timestamptz", nullable: true })
   lease_until!: Date | null;
 
-  @Column({ type: 'uuid', nullable: true })
+  @Column({ type: "uuid", nullable: true })
   lease_token!: string | null;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: "timestamptz", nullable: true })
   published_at!: Date | null;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: "text", nullable: true })
   last_error!: string | null;
 }

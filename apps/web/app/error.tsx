@@ -1,5 +1,6 @@
-'use client';
-import { Button } from '@/shared/ui';
+"use client";
+import { Button } from "@/shared/ui";
+
 export default function Retry({ reset }: { reset: () => void }) {
   return (
     <main className="wrap stack">

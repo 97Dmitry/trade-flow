@@ -1,1 +1,1 @@
-export { AuthView } from './ui/auth-view';
+export { AuthView } from "./ui/auth-view";

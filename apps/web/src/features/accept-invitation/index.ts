@@ -1,1 +1,1 @@
-export { useAcceptInvitation } from './model/use-accept-invitation';
+export { useAcceptInvitation } from "./model/use-accept-invitation";

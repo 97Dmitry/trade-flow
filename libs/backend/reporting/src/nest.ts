@@ -1,1 +1,1 @@
-export { ReportingModule } from './composition/reporting.module';
+export { ReportingModule } from "./composition/reporting.module";

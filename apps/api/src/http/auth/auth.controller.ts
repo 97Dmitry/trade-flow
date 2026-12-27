@@ -9,18 +9,18 @@ import {
   HttpStatus,
   UnauthorizedException,
   Req,
-} from '@nestjs/common';
-import type { FastifyRequest, FastifyReply } from 'fastify';
-import { RegisterUser, SignIn, SignOut } from '@tradeflow/identity';
-import type { AuthRequest } from '../access/auth-request';
-import { cookie, sessionToken } from './cookie';
+} from "@nestjs/common";
+import type { FastifyRequest, FastifyReply } from "fastify";
+import { RegisterUser, SignIn, SignOut } from "@tradeflow/identity";
+import type { AuthRequest } from "../access/auth-request";
+import { cookie, sessionToken } from "./cookie";
 
-import { RegisterDTO } from './dto/register.dto';
-import { LoginDTO } from './dto/login.dto';
-import type { RegisterRDO } from './rdo/register.rdo';
-import type { LoginRDO } from './rdo/login.rdo';
-import type { LogoutRDO } from './rdo/logout.rdo';
-import type { MeRDO } from './rdo/me.rdo';
+import { RegisterDTO } from "./dto/register.dto";
+import { LoginDTO } from "./dto/login.dto";
+import type { RegisterRDO } from "./rdo/register.rdo";
+import type { LoginRDO } from "./rdo/login.rdo";
+import type { LogoutRDO } from "./rdo/logout.rdo";
+import type { MeRDO } from "./rdo/me.rdo";
 
 @Controller()
 export class AuthController {
@@ -30,19 +30,21 @@ export class AuthController {
     private readonly signOut: SignOut,
   ) {}
 
-  @Post('auth/register')
+  @Post("auth/register")
   async register(@Body() dto: RegisterDTO): Promise<RegisterRDO> {
     const user = await this.registerUser.execute({
       displayName: dto.displayName,
       email: dto.email,
       password: dto.password,
     });
-    if (!user) throw new ConflictException('Регистрация недоступна');
+    if (!user) throw new ConflictException("Регистрация недоступна");
+
     const { id, email, displayName, status } = user;
+
     return { id, email, displayName, status };
   }
 
-  @Post('auth/login')
+  @Post("auth/login")
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: LoginDTO,
@@ -54,31 +56,35 @@ export class AuthController {
       password: dto.password,
       previousToken: sessionToken(req.headers.cookie),
       ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
+      userAgent: req.headers["user-agent"],
     });
-    if (!session) throw new UnauthorizedException('Неверный email или пароль');
-    reply.header('Set-Cookie', cookie(session.token));
+    if (!session) throw new UnauthorizedException("Неверный email или пароль");
+    reply.header("Set-Cookie", cookie(session.token));
     const { userId, email, displayName, csrfToken } = session;
+
     return { id: userId, email, displayName, csrfToken };
   }
 
-  @Post('auth/logout')
+  @Post("auth/logout")
   @HttpCode(HttpStatus.OK)
   async logout(
     @Res({ passthrough: true }) reply: FastifyReply,
     @Req() req: AuthRequest,
   ): Promise<LogoutRDO> {
     if (req.sessionId) await this.signOut.execute(req.sessionId);
-    reply.header('Set-Cookie', cookie(''));
+    reply.header("Set-Cookie", cookie(""));
+
     return { ok: true };
   }
 
-  @Get('me')
+  @Get("me")
   me(@Req() req: AuthRequest): MeRDO {
     const user = req.user;
+
     if (!user) {
-      throw new UnauthorizedException('Не авторизован');
+      throw new UnauthorizedException("Не авторизован");
     }
+
     return {
       id: user.id,
       email: user.email,

@@ -1,4 +1,5 @@
-import { IsInt, Min } from 'class-validator';
+import { IsInt, Min } from "class-validator";
+
 export class PublishAuctionDTO {
   @IsInt()
   @Min(1)

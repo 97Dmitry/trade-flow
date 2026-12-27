@@ -1,5 +1,5 @@
-'use client';
-import { NotificationFeed } from '@/widgets/notification-feed';
+"use client";
+import { NotificationFeed } from "@/widgets/notification-feed";
 
 export function NotificationsView({ query }: { query: string }) {
   return (

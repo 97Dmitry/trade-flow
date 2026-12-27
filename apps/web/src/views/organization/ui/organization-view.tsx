@@ -1,16 +1,17 @@
-'use client';
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { roles } from '@/entities/organization';
-import { useSession } from '@/entities/session';
-import { changeRole } from '@/features/change-role';
-import { InvitationForm } from '@/features/invite-member';
-import { revokeInvitation } from '@/features/revoke-invitation';
-import { revokeMembership } from '@/features/revoke-membership';
-import { useDateFormatter } from '@/shared/lib/date';
-import { Loading, NextPage, useAction, Button, Field, FieldLabel, Input } from '@/shared/ui';
+"use client";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { roles } from "@/entities/organization";
+import { useSession } from "@/entities/session";
+import { changeRole } from "@/features/change-role";
+import { InvitationForm } from "@/features/invite-member";
+import { revokeInvitation } from "@/features/revoke-invitation";
+import { revokeMembership } from "@/features/revoke-membership";
+import { useDateFormatter } from "@/shared/lib/date";
+import { Loading, NextPage, useAction, Button, Field, FieldLabel, Input } from "@/shared/ui";
 
-type Role = Exclude<keyof typeof roles, 'OWNER'>;
+type Role = Exclude<keyof typeof roles, "OWNER">;
+
 function RoleOptions() {
   return (
     <>
@@ -20,18 +21,20 @@ function RoleOptions() {
     </>
   );
 }
+
 function Invitations({ query }: { query: string }) {
   const date = useDateFormatter();
   const { api, org, user } = useSession(),
     a = useAction();
   const [link, setLink] = useState<{ id: string; url: string }>();
   const params = new URLSearchParams(query);
-  const cursor = params.get('invites') ?? undefined;
+  const cursor = params.get("invites") ?? undefined;
   const q = useQuery({
-    queryKey: ['invitations', user.id, org.id, cursor],
-    queryFn: ({ signal }) => api('get', '/invitations', { signal, query: { cursor } }),
+    queryKey: ["invitations", user.id, org.id, cursor],
+    queryFn: ({ signal }) => api("get", "/invitations", { signal, query: { cursor } }),
   });
-  if (q.data?.nextCursor) params.set('invites', q.data.nextCursor);
+  if (q.data?.nextCursor) params.set("invites", q.data.nextCursor);
+
   return (
     <section className="panel stack">
       <h2 className="mb-0">Пригласить сотрудника</h2>
@@ -83,19 +86,21 @@ function Invitations({ query }: { query: string }) {
       ) : (
         <p>Нет ожидающих приглашений</p>
       )}
-      {q.data?.nextCursor && <a href={'?' + params}>Другие приглашения →</a>}
+      {q.data?.nextCursor && <a href={"?" + params}>Другие приглашения →</a>}
     </section>
   );
 }
+
 function Members({ query }: { query: string }) {
   const { api, user, org } = useSession(),
     a = useAction(),
-    cursor = new URLSearchParams(query).get('cursor') ?? undefined;
+    cursor = new URLSearchParams(query).get("cursor") ?? undefined;
   const q = useQuery({
-    queryKey: ['members', user.id, org.id, cursor],
-    queryFn: ({ signal }) => api('get', '/members', { signal, query: { cursor } }),
+    queryKey: ["members", user.id, org.id, cursor],
+    queryFn: ({ signal }) => api("get", "/members", { signal, query: { cursor } }),
   });
   if (!q.data || q.error) return <Loading error={q.error} />;
+
   return (
     <section className="panel">
       <h2>Сотрудники</h2>
@@ -106,16 +111,17 @@ function Members({ query }: { query: string }) {
             <p>{m.userDisplayName}</p>
             <small>{m.userEmail}</small>
           </div>
-          {m.role === 'OWNER' || m.status !== 'active' ? (
-            <p>{m.status === 'active' ? roles[m.role] : 'Доступ отозван'}</p>
+          {m.role === "OWNER" || m.status !== "active" ? (
+            <p>{m.status === "active" ? roles[m.role] : "Доступ отозван"}</p>
           ) : (
             <div className="row">
               <select
-                aria-label={'Роль: ' + m.userDisplayName}
+                aria-label={"Роль: " + m.userDisplayName}
                 value={m.role}
                 disabled={a.busy}
                 onChange={(e) => {
                   const role = e.target.value as Role;
+
                   void a.run(async () => {
                     await changeRole(api, m.userId, role);
                     await q.refetch();
@@ -149,10 +155,13 @@ function Members({ query }: { query: string }) {
     </section>
   );
 }
+
 export function OrganizationView({ query }: { query: string }) {
   const { user, org, href } = useSession();
   const params = new URLSearchParams(query);
-  params.set('org', org.id);
+
+  params.set("org", org.id);
+
   return (
     <div className="stack" key={`${user.id}:${org.id}`}>
       <div className="split">
@@ -160,9 +169,9 @@ export function OrganizationView({ query }: { query: string }) {
           <p className="kicker">{roles[org.role]}</p>
           <h1 className="mb-0">{org.name}</h1>
         </div>
-        <a href={href('/organization/new')}>Создать компанию</a>
+        <a href={href("/organization/new")}>Создать компанию</a>
       </div>
-      {org.role === 'OWNER' ? (
+      {org.role === "OWNER" ? (
         <>
           <Members query={params.toString()} />
           <Invitations query={params.toString()} />

@@ -1,5 +1,5 @@
-import type { InvitationRole } from '@tradeflow/organization';
-import { IsString, IsEmail, IsNotEmpty, IsIn } from 'class-validator';
+import type { InvitationRole } from "@tradeflow/organization";
+import { IsString, IsEmail, IsNotEmpty, IsIn } from "class-validator";
 
 export class CreateInvitationDTO {
   @IsEmail()
@@ -8,6 +8,6 @@ export class CreateInvitationDTO {
 
   @IsString()
   @IsNotEmpty()
-  @IsIn(['MANAGER', 'TRADER', 'VIEWER'])
+  @IsIn(["MANAGER", "TRADER", "VIEWER"])
   role!: InvitationRole;
 }

@@ -1,4 +1,4 @@
-@import 'tailwindcss';
+@import "tailwindcss";
 @theme {
   --color-background: #fff;
   --color-foreground: #152544;
@@ -116,7 +116,7 @@
   dialog::backdrop {
     background: #0f204995;
   }
-  [role='alert'] {
+  [role="alert"] {
     color: var(--color-destructive);
   }
 }
@@ -141,7 +141,7 @@
     text-align: center;
     padding: 4px 12px;
   }
-  [data-training='page'] {
+  [data-training="page"] {
     position: sticky;
     top: 0;
     z-index: 10;

@@ -5,7 +5,7 @@ import {
   type SessionContext,
   type Sessions,
   type Users,
-} from './ports';
+} from "./ports";
 
 export interface SignInInput extends SessionContext {
   email: string;
@@ -21,11 +21,15 @@ export class SignIn {
 
   async execute(input: SignInInput): Promise<(ActiveSession & { token: string }) | null> {
     const user = await this.users.credentials(normalizeEmail(input.email));
-    if (!user || user.status !== 'active') {
+
+    if (!user || user.status !== "active") {
       await this.passwords.hash(input.password);
+
       return null;
     }
+
     if (!(await this.passwords.verify(input.password, user.passwordHash))) return null;
+
     const { previousToken, ipAddress, userAgent } = input;
     const session = await this.sessions.rotate(user.id, 12, {
       previousToken,
@@ -33,6 +37,7 @@ export class SignIn {
       userAgent,
     });
     if (!session) return null;
+
     return { ...session, email: user.email, displayName: user.displayName };
   }
 }

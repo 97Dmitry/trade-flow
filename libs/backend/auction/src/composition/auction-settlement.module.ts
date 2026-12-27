@@ -1,7 +1,7 @@
-import { Module } from '@nestjs/common';
-import { AuctionTransactions } from '../application/ports/auction-transaction.port';
-import { CloseAuctionHandler } from '../application/close-auction/close-auction.handler';
-import { AuctionTransactionsModule } from './auction-transactions.module';
+import { Module } from "@nestjs/common";
+import { AuctionTransactions } from "../application/ports/auction-transaction.port";
+import { CloseAuctionHandler } from "../application/close-auction/close-auction.handler";
+import { AuctionTransactionsModule } from "./auction-transactions.module";
 
 @Module({
   imports: [AuctionTransactionsModule.register()],

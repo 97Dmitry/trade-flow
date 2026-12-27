@@ -5,31 +5,31 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
-import type { MembershipRole, MembershipStatus } from '../../domain/membership.policy';
+} from "typeorm";
+import type { MembershipRole, MembershipStatus } from "../../domain/membership.policy";
 
-@Entity('memberships')
+@Entity("memberships")
 export class MembershipEntity {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   @Index()
   org_id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   @Index()
   user_id!: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: "text" })
   role!: MembershipRole;
 
-  @Column({ type: 'text', default: 'active' })
+  @Column({ type: "text", default: "active" })
   status!: MembershipStatus;
 
-  @CreateDateColumn({ type: 'timestamptz' })
+  @CreateDateColumn({ type: "timestamptz" })
   created_at!: Date;
 
-  @UpdateDateColumn({ type: 'timestamptz' })
+  @UpdateDateColumn({ type: "timestamptz" })
   updated_at!: Date;
 }

@@ -1,29 +1,34 @@
-const { fixture } = require('../../support/auction-fixture.cjs');
-const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
-const { api } = require('../../support/apps.cjs');
-const { afterRelease: injectAfterRelease } = require('../../support/after-release.cjs');
-const { PgIdempotencyStore } = api('@tradeflow/platform');
-const { snapshot, replay, changedLeader } = require('../../support/bid-proof.cjs');
-const { checkSettlementRetry } = require('./settlement-retry.cjs');
+const { fixture } = require("../../support/auction-fixture.cjs");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { api } = require("../../support/apps.cjs");
+const { afterRelease: injectAfterRelease } = require("../../support/after-release.cjs");
 
-let stage = 'подготовка';
+const { PgIdempotencyStore } = api("@tradeflow/platform");
+const { snapshot, replay, changedLeader } = require("../../support/bid-proof.cjs");
+const { checkSettlementRetry } = require("./settlement-retry.cjs");
+
+let stage = "подготовка";
+
 async function rollback(f, point) {
   stage = point;
-  const first = await f.account('Первый участник');
-  const next = await f.account('Второй участник');
+  const first = await f.account("Первый участник");
+  const next = await f.account("Второй участник");
   const id = await f.lot();
+
   assert.equal((await f.bid(first, id)).status, 201);
   const key = randomUUID();
-  const submit = () => f.bid(next, id, '10500000', key);
+  const submit = () => f.bid(next, id, "10500000", key);
   const before = await snapshot(f);
-  const observer = await f.one('SELECT pg_backend_pid() pid');
-  const afterRelease = point === 'RELEASE';
+  const observer = await f.one("SELECT pg_backend_pid() pid");
+  const afterRelease = point === "RELEASE";
   const target = afterRelease ? f.ledger : f.app.get(PgIdempotencyStore);
-  const method = afterRelease ? 'inTransaction' : 'saveResult';
+  const method = afterRelease ? "inTransaction" : "saveResult";
   const original = target[method];
-  assert.equal(typeof original, 'function');
+
+  assert.equal(typeof original, "function");
   const failure = new Error(`Контрольный сбой после ${point}`);
+
   const failAtBoundary = async (m) => {
     // Проверяем фактическую точку сбоя на соединении команды, пока транзакция открыта.
     const [pending] = await m.query(
@@ -35,6 +40,7 @@ async function rollback(f, point) {
          (SELECT count(*)::int FROM audit_log WHERE entity_id=$1 AND action='BID_ACCEPTED') audits`,
       [id, key],
     );
+
     assert.notEqual(pending.pid, observer.pid);
     assert.equal(pending.receipt, 0);
     assert.equal(pending.releases, 1);
@@ -44,17 +50,21 @@ async function rollback(f, point) {
     assert.deepEqual(await snapshot(f), before);
     throw failure;
   };
+
   target[method] = afterRelease ? injectAfterRelease(original, failAtBoundary) : failAtBoundary;
+
   try {
     await assert.rejects(submit, (error) => error === failure);
   } finally {
     target[method] = original;
   }
+
   stage = `состояние после отката ${point}`;
   assert.deepEqual(await snapshot(f), before);
   await f.verify();
   stage = `повтор после ${point}`;
   const accepted = await submit();
+
   await changedLeader(f, id, first, next, key, accepted);
   await replay(f, submit, accepted);
   await f.verify();
@@ -68,10 +78,11 @@ async function rollback(f, point) {
 
 async function main() {
   const f = await fixture();
+
   try {
-    await rollback(f, 'RELEASE');
-    await rollback(f, 'outbox');
-    stage = 'повтор расчёта';
+    await rollback(f, "RELEASE");
+    await rollback(f, "outbox");
+    stage = "повтор расчёта";
     await checkSettlementRetry(f);
   } finally {
     await f.end();

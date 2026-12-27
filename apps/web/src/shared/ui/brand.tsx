@@ -1,4 +1,4 @@
-export function Brand({ href = '/market' }: { href?: string }) {
+export function Brand({ href = "/market" }: { href?: string }) {
   return (
     <a className="brand" href={href}>
       <svg viewBox="0 0 40 40" aria-hidden>

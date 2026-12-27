@@ -1,4 +1,4 @@
-import { Button, Field, FieldLabel, Input } from '@/shared/ui';
+import { Button, Field, FieldLabel, Input } from "@/shared/ui";
 
 export function CancelAuctionForm({
   expectedVersion,
@@ -16,8 +16,9 @@ export function CancelAuctionForm({
         className="stack mt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          const reason = String(new FormData(e.currentTarget).get('reason')).trim();
-          if (!disabled && confirm('Отменить лот без возможности восстановления?')) {
+          const reason = String(new FormData(e.currentTarget).get("reason")).trim();
+
+          if (!disabled && confirm("Отменить лот без возможности восстановления?")) {
             onConfirm({ expectedVersion, reason });
           }
         }}

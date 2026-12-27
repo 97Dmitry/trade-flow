@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
-import { useSession } from '@/entities/session';
-import { useCommandResponse, type CommandSnapshot } from '@/shared/lib/use-command-response';
-import { publishAuction } from '../api/publish-auction';
+import { useMemo } from "react";
+import { useSession } from "@/entities/session";
+import { useCommandResponse, type CommandSnapshot } from "@/shared/lib/use-command-response";
+import { publishAuction } from "../api/publish-auction";
 
 export function usePublishAuction(id: string, snapshot: CommandSnapshot) {
   const { api, user, org } = useSession();
@@ -9,6 +9,7 @@ export function usePublishAuction(id: string, snapshot: CommandSnapshot) {
     () => () => publishAuction(api, user.id, org.id, id),
     [api, user.id, org.id, id],
   );
+
   return useCommandResponse(
     open,
     snapshot,

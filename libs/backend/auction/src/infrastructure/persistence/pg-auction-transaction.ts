@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { HoldInvariantError, LedgerWriter } from '@tradeflow/ledger';
-import { AuditService } from '@tradeflow/audit';
-import { notifyParticipants } from '@tradeflow/notifications';
-import { lockMembership, isActiveMember } from '@tradeflow/organization';
+import { randomUUID } from "node:crypto";
+import { HoldInvariantError, LedgerWriter } from "@tradeflow/ledger";
+import { AuditService } from "@tradeflow/audit";
+import { notifyParticipants } from "@tradeflow/notifications";
+import { lockMembership, isActiveMember } from "@tradeflow/organization";
 import {
   UnitOfWork,
   TimeService,
@@ -11,18 +11,18 @@ import {
   metrics,
   current,
   log,
-} from '@tradeflow/platform';
-import type { EntityManager } from 'typeorm';
+} from "@tradeflow/platform";
+import type { EntityManager } from "typeorm";
 import {
   AuctionTransactions,
   type AuctionTransaction,
   type AuctionAction,
-} from '../../application/ports/auction-transaction.port';
-import { publishChanges } from '../events/auction-outbox.mapper';
-import { PgAuctionRepository } from './pg-auction.repository';
-import { commandKey } from './command-receipt';
-import type { AuctionFailure } from '../../application/ports/auction-transaction.port';
-import type { StoredResult } from '@tradeflow/platform';
+} from "../../application/ports/auction-transaction.port";
+import { publishChanges } from "../events/auction-outbox.mapper";
+import { PgAuctionRepository } from "./pg-auction.repository";
+import { commandKey } from "./command-receipt";
+import type { AuctionFailure } from "../../application/ports/auction-transaction.port";
+import type { StoredResult } from "@tradeflow/platform";
 
 export type EncodeRefusal = (
   error: unknown,
@@ -49,7 +49,7 @@ export class PgAuctionTransactions extends AuctionTransactions {
       clock: { now: async () => (await this.clock.now(m)).getTime() },
       newId: randomUUID,
       outbox: { append: (event, wallets) => publishChanges(m, this.outbox, event, wallets) },
-      audit: { append: (entry) => this.audit.log({ ...entry, entityType: 'auction' }, m) },
+      audit: { append: (entry) => this.audit.log({ ...entry, entityType: "auction" }, m) },
       lockAndCheckMembership: (actor, org) => isActiveMember(m, actor, org),
       notifications: { record: (notice) => notifyParticipants(m, notice) },
     };
@@ -63,16 +63,19 @@ export class PgAuctionTransactions extends AuctionTransactions {
     action: AuctionAction,
     handle: (tx: AuctionTransaction) => Promise<T>,
   ) {
-    const stop = action.operation === 'PLACE_BID' ? metrics.bid.startTimer() : undefined;
+    const stop = action.operation === "PLACE_BID" ? metrics.bid.startTimer() : undefined;
+
     try {
       const { claim, status } = commandKey(action);
+
       return await this.unit.run(async (m) => {
         await lockMembership(
           m,
           action.actorId,
           action.orgId,
-          action.operation === 'PLACE_BID' ? ['OWNER', 'TRADER'] : ['OWNER', 'MANAGER'],
+          action.operation === "PLACE_BID" ? ["OWNER", "TRADER"] : ["OWNER", "MANAGER"],
         );
+
         return this.receipts.execute(
           m,
           claim,
@@ -89,6 +92,7 @@ export class PgAuctionTransactions extends AuctionTransactions {
           requestId: action.requestId ?? current.getStore()?.requestId ?? randomUUID(),
         });
       }
+
       throw error;
     } finally {
       stop?.();

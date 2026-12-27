@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   globSync,
@@ -7,73 +7,82 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import assert from 'node:assert/strict';
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import assert from "node:assert/strict";
 
 // pnpm 12 хранит служебный граф и граф workspace отдельными YAML-документами.
 // Trivy при чтении только первого документа может завершиться успешно без проверки приложения.
-const documents = readFileSync('pnpm-lock.yaml', 'utf8')
+const documents = readFileSync("pnpm-lock.yaml", "utf8")
   .split(/^---\s*$/m)
   .filter((s) => s.trim());
-assert.equal(documents.length, 2, 'Ожидались графы pnpm и workspace');
+
+assert.equal(documents.length, 2, "Ожидались графы pnpm и workspace");
 const manifests = [
-  'package.json',
-  ...globSync('apps/*/package.json'),
-  ...globSync('libs/*/package.json'),
-  ...globSync('libs/backend/*/package.json'),
+  "package.json",
+  ...globSync("apps/*/package.json"),
+  ...globSync("libs/*/package.json"),
+  ...globSync("libs/backend/*/package.json"),
 ];
-const temp = mkdtempSync(join(tmpdir(), 'tradeflow-scan-'));
+const temp = mkdtempSync(join(tmpdir(), "tradeflow-scan-"));
 // Контейнер без DAC_OVERRIDE читает только вложенный каталог с публичными манифестами.
-const dir = join(temp, 'manifests');
+const dir = join(temp, "manifests");
 const image =
-  'aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e';
+  "aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e";
+
 try {
   for (const [i, document] of documents.entries()) {
     assert.match(document, /^lockfileVersion:/m);
+
     for (const manifest of manifests) {
       const target = join(dir, String(i), manifest);
+
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(manifest, target);
     }
-    writeFileSync(join(dir, String(i), 'pnpm-lock.yaml'), document);
+
+    writeFileSync(join(dir, String(i), "pnpm-lock.yaml"), document);
   }
+
   const result = spawnSync(
-    'docker',
+    "docker",
     [
-      'run',
-      '--rm',
-      '--cap-drop=ALL',
-      '-v',
+      "run",
+      "--rm",
+      "--cap-drop=ALL",
+      "-v",
       `${dir}:/scan:ro`,
       image,
-      'fs',
-      '--disable-telemetry',
-      '--offline-scan',
-      '--scanners',
-      'vuln',
-      '--include-dev-deps',
-      '--severity',
-      'HIGH,CRITICAL',
-      '--format',
-      'json',
-      '--list-all-pkgs',
-      '/scan',
+      "fs",
+      "--disable-telemetry",
+      "--offline-scan",
+      "--scanners",
+      "vuln",
+      "--include-dev-deps",
+      "--severity",
+      "HIGH,CRITICAL",
+      "--format",
+      "json",
+      "--list-all-pkgs",
+      "/scan",
     ],
-    { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] },
+    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"] },
   );
   if (result.error) throw result.error;
-  assert.equal(result.status, 0, 'Trivy failed');
+  assert.equal(result.status, 0, "Trivy failed");
   const { Results = [] } = JSON.parse(result.stdout);
   const packages = Results.flatMap((r) => r.Packages ?? []);
-  for (const name of ['pnpm', '@nestjs/core', 'next', 'react', 'pg', 'typescript']) {
+
+  for (const name of ["pnpm", "@nestjs/core", "next", "react", "pg", "typescript"]) {
     assert(
       packages.some((p) => p.Name === name),
       `Trivy did not inspect ${name}`,
     );
   }
+
   const issues = Results.flatMap((r) => r.Vulnerabilities ?? []);
+
   console.log(`Trivy: проверено пакетов ${packages.length}; HIGH/CRITICAL: ${issues.length}`);
   for (const v of issues)
     console.error(v.VulnerabilityID, v.PkgName, v.InstalledVersion, v.FixedVersion);

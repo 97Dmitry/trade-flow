@@ -1,5 +1,5 @@
-import { requireRole, type MembershipRole } from '../domain/membership.policy';
-import type { MembershipAccess } from './ports';
+import { requireRole, type MembershipRole } from "../domain/membership.policy";
+import type { MembershipAccess } from "./ports";
 
 export async function lockMembership(
   access: MembershipAccess,

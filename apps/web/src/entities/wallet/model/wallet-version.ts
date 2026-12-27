@@ -1,9 +1,9 @@
 function hasVersion(value: unknown): value is { version: string } {
   return (
-    typeof value === 'object' &&
+    typeof value === "object" &&
     value !== null &&
-    'version' in value &&
-    typeof value.version === 'string'
+    "version" in value &&
+    typeof value.version === "string"
   );
 }
 

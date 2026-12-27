@@ -1,11 +1,11 @@
-import { IsOptional, IsString, IsIn, Matches, IsInt, Min, Max } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsOptional, IsString, IsIn, Matches, IsInt, Min, Max } from "class-validator";
+import { Type } from "class-transformer";
 
 export class ListAuctionsQueryDTO {
   @IsOptional()
   @IsString()
   q?: string;
-  @IsOptional() @IsIn(['SCHEDULED', 'LIVE', 'SETTLING']) phase?: 'SCHEDULED' | 'LIVE' | 'SETTLING';
+  @IsOptional() @IsIn(["SCHEDULED", "LIVE", "SETTLING"]) phase?: "SCHEDULED" | "LIVE" | "SETTLING";
 
   @IsOptional()
   @IsString()
@@ -26,8 +26,8 @@ export class ListAuctionsQueryDTO {
   maxPriceMinor?: string;
 
   @IsOptional()
-  @IsIn(['price_asc', 'price_desc', 'newest', 'ending_soon'])
-  sort?: 'ending_soon' | 'newest' | 'price_asc' | 'price_desc';
+  @IsIn(["price_asc", "price_desc", "newest", "ending_soon"])
+  sort?: "ending_soon" | "newest" | "price_asc" | "price_desc";
 
   @IsOptional()
   @IsString()

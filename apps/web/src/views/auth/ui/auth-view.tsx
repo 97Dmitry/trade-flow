@@ -1,14 +1,15 @@
-'use client';
-import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { registerAccount } from '@/features/register';
-import { signIn } from '@/features/sign-in';
-import { browserApi } from '@/shared/api/client';
-import { useAction, Field, FieldLabel, FieldGroup, Input, Button } from '@/shared/ui';
-import { destination } from '../lib/destination';
+"use client";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { registerAccount } from "@/features/register";
+import { signIn } from "@/features/sign-in";
+import { browserApi } from "@/shared/api/client";
+import { useAction, Field, FieldLabel, FieldGroup, Input, Button } from "@/shared/ui";
+import { destination } from "../lib/destination";
 
 export function AuthView({ signup }: { signup: boolean }) {
   const [suffix, setSuffix] = useState<string>();
+
   useEffect(() => {
     setSuffix(location.search + location.hash);
   }, []);
@@ -18,6 +19,7 @@ export function AuthView({ signup }: { signup: boolean }) {
       password: string;
       displayName: string;
     }>();
+
   return (
     <form
       className="panel auth stack"
@@ -33,17 +35,17 @@ export function AuthView({ signup }: { signup: boolean }) {
       )}
     >
       <div className="kicker">Электронная площадка</div>
-      <h1>{signup ? 'Регистрация' : 'Вход в TradeFlow'}</h1>
+      <h1>{signup ? "Регистрация" : "Вход в TradeFlow"}</h1>
       <FieldGroup>
         {signup && (
           <Field>
             <FieldLabel htmlFor="name">Имя</FieldLabel>
-            <Input id="name" required minLength={2} {...register('displayName')} />
+            <Input id="name" required minLength={2} {...register("displayName")} />
           </Field>
         )}
         <Field>
           <FieldLabel htmlFor="email">Электронная почта</FieldLabel>
-          <Input type="email" id="email" required autoComplete="email" {...register('email')} />
+          <Input type="email" id="email" required autoComplete="email" {...register("email")} />
         </Field>
         <Field>
           <FieldLabel htmlFor="password">Пароль</FieldLabel>
@@ -51,15 +53,15 @@ export function AuthView({ signup }: { signup: boolean }) {
             type="password"
             id="password"
             required
-            autoComplete={signup ? 'new-password' : 'current-password'}
-            {...register('password')}
+            autoComplete={signup ? "new-password" : "current-password"}
+            {...register("password")}
           />
         </Field>
         {a.feedback}
-        <Button disabled={a.busy}>{signup ? 'Создать аккаунт' : 'Войти'}</Button>
+        <Button disabled={a.busy}>{signup ? "Создать аккаунт" : "Войти"}</Button>
       </FieldGroup>
-      <a href={suffix === undefined ? undefined : (signup ? '/login' : '/register') + suffix}>
-        {signup ? 'Уже есть аккаунт' : 'Зарегистрироваться'}
+      <a href={suffix === undefined ? undefined : (signup ? "/login" : "/register") + suffix}>
+        {signup ? "Уже есть аккаунт" : "Зарегистрироваться"}
       </a>
     </form>
   );

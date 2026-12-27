@@ -1,1 +1,1 @@
-export type AuctionClosed = Readonly<{ reason: 'SOLD' | 'UNSOLD' }>;
+export type AuctionClosed = Readonly<{ reason: "SOLD" | "UNSOLD" }>;

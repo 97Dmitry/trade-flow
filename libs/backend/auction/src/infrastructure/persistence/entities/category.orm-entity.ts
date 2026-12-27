@@ -1,13 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 
-@Entity('categories')
+@Entity("categories")
 export class CategoryEntity {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: 'text', unique: true })
+  @Column({ type: "text", unique: true })
   code!: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: "text" })
   label!: string;
 }

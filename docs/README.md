@@ -12,9 +12,11 @@
 
 - [Архитектура](ARCHITECTURE.md), [процессы и сеть](diagrams/containers.md), [торговые данные](diagrams/trading-data.md).
 - [HTTP API](API.md), [доставка событий](../specs/realtime/delivery.md), [восстановление экрана](../specs/realtime/recovery.md).
+- [Каталог событий](architecture/event-catalog.md) — какие факты и документы разрешено получать каждой проекции.
 - [Архитектурные решения](ARCHITECTURE.md#decisions) и [планы рефакторинга A–H](../specs/refactor.md).
 
 ## Как проверить изменение
 
+- [Оформление кода](CODE_STYLE.md) — логические блоки, имена, обработка ошибок и SQL в файлах и строках.
 - [Запуск и диагностика](RUNBOOK.md) · [Тесты и CI](TESTING.md) · [Нагрузочные профили](PERFORMANCE.md).
 - [Порядок изменения правила](../specs/README.md#change) · [Подтверждение приёмки](../specs/evidence.md) · [Журнал проверок](PROGRESS.md).

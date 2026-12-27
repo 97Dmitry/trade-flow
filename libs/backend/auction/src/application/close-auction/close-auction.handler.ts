@@ -1,16 +1,16 @@
-import { HoldInvariantError } from '@tradeflow/ledger';
-import type { AuctionTransactions } from '../ports/auction-transaction.port';
-import type { SettlementResult } from './settlement-result';
+import { HoldInvariantError } from "@tradeflow/ledger";
+import type { AuctionTransactions } from "../ports/auction-transaction.port";
+import type { SettlementResult } from "./settlement-result";
 
 export class SettlementFailure extends Error {
-  readonly code: 'FIN-03' | 'SETTLEMENT_FAILED';
+  readonly code: "FIN-03" | "SETTLEMENT_FAILED";
 
   constructor(
     readonly auctionId: string,
     cause: unknown,
   ) {
-    super('Settlement failed', { cause });
-    this.code = cause instanceof HoldInvariantError ? cause.code : 'SETTLEMENT_FAILED';
+    super("Settlement failed", { cause });
+    this.code = cause instanceof HoldInvariantError ? cause.code : "SETTLEMENT_FAILED";
   }
 }
 
@@ -19,17 +19,22 @@ export class CloseAuctionHandler {
 
   async closeNext(): Promise<SettlementResult> {
     let failedId: string | undefined;
+
     try {
       return await this.unit.run(async (tx) => {
         const store = tx.auctions;
+
         // UnitOfWork может повторить транзакцию и выбрать другой лот.
         failedId = undefined;
         const lot = await store.lockNextDue();
         if (!lot) return false;
+
         const auctionId = lot.id;
+
         failedId = auctionId;
         const sellerOrgId = lot.state.sellerOrgId;
         const leader = await store.leader(lot);
+
         await tx.ledger.lockForBid({
           orgId: sellerOrgId,
           auctionId,
@@ -42,8 +47,10 @@ export class CloseAuctionHandler {
         const now = await tx.clock.now();
         const result = lot.close(leader, now);
         if (!result) return false;
+
         const { winner, auction, outcome } = result;
         const wallets = [];
+
         if (winner) {
           const payment = await tx.ledger.settle({
             at: now,
@@ -52,11 +59,14 @@ export class CloseAuctionHandler {
             auctionId,
             amountMinor: winner.price.toString(),
           });
+
           wallets.push(...payment.wallets);
           await store.recordDeal(result, payment.transactionId);
         }
+
         await store.save(auction);
         const eventId = await tx.outbox.append(auction.event, wallets);
+
         await tx.notifications.record({ auctionId, eventId, kind: outcome, orgId: sellerOrgId });
         for (const orgId of winner ? [sellerOrgId, winner.orgId] : [sellerOrgId])
           await tx.audit.append({
@@ -67,10 +77,12 @@ export class CloseAuctionHandler {
             action: outcome,
             changes: { amountMinor: winner?.price.toString() },
           });
+
         if (winner) {
-          await tx.notifications.record({ auctionId, eventId, kind: 'WON', orgId: winner.orgId });
-          await tx.notifications.record({ auctionId, eventId, kind: 'LOST' });
+          await tx.notifications.record({ auctionId, eventId, kind: "WON", orgId: winner.orgId });
+          await tx.notifications.record({ auctionId, eventId, kind: "LOST" });
         }
+
         return { auctionId, outcome, lagMs: result.lagMs };
       });
     } catch (error) {

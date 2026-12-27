@@ -1,1 +1,1 @@
-export { WalletStatement } from './ui/wallet-statement';
+export { WalletStatement } from "./ui/wallet-statement";

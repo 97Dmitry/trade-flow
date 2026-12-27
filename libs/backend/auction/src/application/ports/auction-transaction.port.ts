@@ -1,8 +1,8 @@
-import type { LedgerOperations } from '@tradeflow/ledger';
-import type { ParticipantNotice } from '@tradeflow/notifications';
-import type { CommandReceipt } from '@tradeflow/platform';
-import type { AuctionChanged } from '../../domain';
-import type { AuctionRepository } from './auction-repository.port';
+import type { LedgerOperations } from "@tradeflow/ledger";
+import type { ParticipantNotice } from "@tradeflow/notifications";
+import type { CommandReceipt } from "@tradeflow/platform";
+import type { AuctionChanged } from "../../domain";
+import type { AuctionRepository } from "./auction-repository.port";
 
 export interface AuctionAudit {
   actorId: string | null;
@@ -15,7 +15,7 @@ export interface AuctionAudit {
 
 export interface AuctionTransaction {
   auctions: AuctionRepository;
-  ledger: Pick<LedgerOperations, 'lockForBid' | 'replaceHold' | 'settle'>;
+  ledger: Pick<LedgerOperations, "lockForBid" | "replaceHold" | "settle">;
   clock: { now(): Promise<number> };
   newId(): string;
   lockAndCheckMembership(actorId: string, orgId: string): Promise<boolean>;
@@ -30,7 +30,7 @@ export interface AuctionTransaction {
 }
 
 export interface AuctionAction {
-  operation: 'PLACE_BID' | 'CREATE_AUCTION' | 'EDIT_AUCTION' | 'PUBLISH_AUCTION' | 'CANCEL_AUCTION';
+  operation: "PLACE_BID" | "CREATE_AUCTION" | "EDIT_AUCTION" | "PUBLISH_AUCTION" | "CANCEL_AUCTION";
   auctionId?: string;
   actorId: string;
   orgId: string;
@@ -39,6 +39,7 @@ export interface AuctionAction {
   body: object;
 }
 export type AuctionFailure = { code: string; message: string; requestId: string; details?: object };
+
 export class AuctionNotFound extends Error {}
 
 export abstract class AuctionTransactions {

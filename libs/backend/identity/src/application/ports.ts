@@ -2,7 +2,7 @@ export interface UserProfile {
   id: string;
   email: string;
   displayName: string;
-  status: 'active' | 'inactive';
+  status: "active" | "inactive";
 }
 
 export interface NewUser {

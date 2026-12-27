@@ -8,7 +8,7 @@ import {
   Max,
   Min,
   ValidateIf,
-} from 'class-validator';
+} from "class-validator";
 
 const optional = () =>
   ValidateIf((dto, v) => v !== undefined && !(dto instanceof PatchFieldsDTO && v === null));
@@ -23,12 +23,14 @@ class AuctionFieldsDTO<Clear = never> {
   @optional() @Matches(pricePattern) startMinor?: string | Clear;
   @optional() @Matches(pricePattern) stepMinor?: string | Clear;
   @optional() @IsInt() @Min(120) @Max(604800) durationSeconds?: number | Clear;
-  @ValidateIf((_, v) => v !== undefined && v !== 'now')
+  @ValidateIf((_, v) => v !== undefined && v !== "now")
   @IsISO8601({ strict: true })
   @Matches(/T\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/)
   startsAt?: string;
 }
+
 export class PatchFieldsDTO extends AuctionFieldsDTO<null> {}
+
 export class CreateAuctionDTO extends AuctionFieldsDTO {
   @IsString() @Length(5, 140) title!: string;
 }

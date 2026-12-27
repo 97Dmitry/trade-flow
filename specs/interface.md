@@ -37,4 +37,4 @@
 
 Для каждого чтения различаются загрузка, пустой результат, отказ в доступе и ошибка сети. После сетевого сбоя доступна повторная попытка. При [переключении компании](organizations/active-organization.md) прежние закрытые данные исчезают.
 
-[Браузерный сценарий](../tests/e2e/auction-round.mjs#L138) · [Реализация карточки](../apps/web/src/views/auction-details/ui/auction-details-view.tsx) · [Структура web](refactor/web.md) · [Карта сценариев](README.md)
+[Браузерный сценарий](../tests/e2e/auction-round.mjs#L151) · [Реализация карточки](../apps/web/src/views/auction-details/ui/auction-details-view.tsx) · [Структура web](refactor/web.md) · [Карта сценариев](README.md)

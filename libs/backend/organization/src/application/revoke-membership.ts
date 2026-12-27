@@ -1,5 +1,5 @@
-import { changeMembership } from './change-role';
-import type { OrganizationTransaction } from './ports';
+import { changeMembership } from "./change-role";
+import type { OrganizationTransaction } from "./ports";
 
 export function revokeMembership(
   tx: OrganizationTransaction,

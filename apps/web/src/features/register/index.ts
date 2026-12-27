@@ -1,1 +1,1 @@
-export { registerAccount } from './api/register-account';
+export { registerAccount } from "./api/register-account";

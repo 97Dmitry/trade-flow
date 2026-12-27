@@ -1,44 +1,48 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { minor } from '../src/shared/lib/money.ts';
-import { catalogParams } from '../src/views/marketplace/model/catalog-params.ts';
+import assert from "node:assert/strict";
+import test from "node:test";
+import { minor } from "../src/shared/lib/money.ts";
+import { catalogParams } from "../src/views/marketplace/model/catalog-params.ts";
 
-test('Каталог: фильтры URL одинаково читаются без браузера, org остаётся вне query API', () => {
+test("Каталог: фильтры URL одинаково читаются без браузера, org остаётся вне query API", () => {
   const url = new URLSearchParams({
-    org: 'company',
-    q: '  станок ',
-    city: 'Москва',
-    phase: 'LIVE',
-    category: 'tools',
-    min: '0',
-    max: '100000,01',
-    sort: 'price_desc',
-    cursor: '+/==',
+    org: "company",
+    q: "  станок ",
+    city: "Москва",
+    phase: "LIVE",
+    category: "tools",
+    min: "0",
+    max: "100000,01",
+    sort: "price_desc",
+    cursor: "+/==",
   });
+
   assert.deepEqual(catalogParams(url.toString(), minor), {
-    q: 'станок',
-    city: 'Москва',
-    phase: 'LIVE',
-    category: 'tools',
-    minPriceMinor: '0',
-    maxPriceMinor: '10000001',
-    sort: 'price_desc',
-    cursor: '+/==',
+    q: "станок",
+    city: "Москва",
+    phase: "LIVE",
+    category: "tools",
+    minPriceMinor: "0",
+    maxPriceMinor: "10000001",
+    sort: "price_desc",
+    cursor: "+/==",
   });
 });
 
-test('Каталог: неверные диапазоны блокируют запрос, равные границы включены', () => {
-  for (const query of ['min=-1', 'max=1.234', 'min=10&max=9.99', 'min=0.01&max=0']) {
+test("Каталог: неверные диапазоны блокируют запрос, равные границы включены", () => {
+  for (const query of ["min=-1", "max=1.234", "min=10&max=9.99", "min=0.01&max=0"]) {
     assert.equal(catalogParams(query, minor), null);
   }
-  const filters = catalogParams('min=9,99&max=9.99', minor);
-  assert.equal(filters.minPriceMinor, '999');
+
+  const filters = catalogParams("min=9,99&max=9.99", minor);
+
+  assert.equal(filters.minPriceMinor, "999");
   assert.equal(filters.maxPriceMinor, filters.minPriceMinor);
 });
 
-test('Каталог: фильтр закрытых фаз и неизвестная сортировка не уходят в API', () => {
-  const filters = catalogParams('phase=DRAFT&sort=invalid&q=+&min=&max=', minor);
-  assert.deepEqual(filters, catalogParams('', minor));
-  assert.equal(filters.sort, 'ending_soon');
+test("Каталог: фильтр закрытых фаз и неизвестная сортировка не уходят в API", () => {
+  const filters = catalogParams("phase=DRAFT&sort=invalid&q=+&min=&max=", minor);
+
+  assert.deepEqual(filters, catalogParams("", minor));
+  assert.equal(filters.sort, "ending_soon");
   assert.equal(filters.phase, undefined);
 });
