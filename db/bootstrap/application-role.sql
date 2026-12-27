@@ -29,3 +29,4 @@ GRANT UPDATE (available_minor,held_minor,version,updated_at) ON wallets TO trade
 GRANT UPDATE (status,resolved_at) ON holds TO tradeflow_app;
 GRANT UPDATE (lease_token,lease_until,attempts,next_attempt_at,published_at,last_error) ON outbox TO tradeflow_app;
 GRANT UPDATE (read_at) ON notifications TO tradeflow_app;
+GRANT SELECT, INSERT, DELETE ON ledger_reconciliations TO tradeflow_app;

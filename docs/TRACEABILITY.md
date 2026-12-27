@@ -2,7 +2,7 @@
 
 [Сценарии](../specs/README.md) · [Критерии](../specs/acceptance.md) · [Как подтвердить прогон](../specs/evidence.md) · [История](PROGRESS.md)
 
-Версия исходного дерева: `sha256:6a76385a07754659d108ae33503ee91abe0fcc4173a4f00fd4ed62ae03578915`.
+Версия исходного дерева: `sha256:473f62c2b46f6940f1e4b0023ecf1ca9885de0fa33f08abffd5a5cb27f64ce9e`.
 
 Подтверждено по журналу: **0 из 34**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
 
@@ -13,7 +13,7 @@
 | <a id="fin-03"></a>[FIN-03](../specs/acceptance.md#fin-03) | [verifyHold](../libs/backend/ledger/src/domain/hold.ts#L16) | [golden.test.cjs › main](../tests/integration/auctions/golden.test.cjs#L42) · `pnpm test:integration`<br>[transaction-rollback.test.cjs › rollback](../tests/integration/failures/transaction-rollback.test.cjs#L11) · `pnpm test:integration` | Не подтверждено<br>Не подтверждено |
 | <a id="fin-04"></a>[FIN-04](../specs/acceptance.md#fin-04) | [CloseAuctionHandler.closeNext](../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L20) | [golden.test.cjs › main](../tests/integration/auctions/golden.test.cjs#L42) · `pnpm test:integration` | Не подтверждено |
 | <a id="fin-05"></a>[FIN-05](../specs/acceptance.md#fin-05) | [PgIdempotencyStore.execute](../libs/backend/platform/src/idempotency/pg-idempotency-store.ts#L12) | [golden.test.cjs › main](../tests/integration/auctions/golden.test.cjs#L42) · `pnpm test:integration` | Не подтверждено |
-| <a id="fin-06"></a>[FIN-06](../specs/acceptance.md#fin-06) | [reconcile](../libs/backend/ledger/src/infrastructure/reconciliation/reconcile.ts#L62) | [reconciliation.test.cjs › main](../tests/integration/ledger/reconciliation.test.cjs#L14) · `pnpm test:integration` | Не подтверждено |
+| <a id="fin-06"></a>[FIN-06](../specs/acceptance.md#fin-06) | [reconcile](../libs/backend/ledger/src/infrastructure/reconciliation/reconcile.ts#L63) | [reconciliation.test.cjs › main](../tests/integration/ledger/reconciliation.test.cjs#L14) · `pnpm test:integration` | Не подтверждено |
 | <a id="auth-01"></a>[AUTH-01](../specs/acceptance.md#auth-01) | [RequestGuard.canActivate](../apps/api/src/http/access/request.guard.ts#L28) | [http.test.cjs › run](../tests/integration/contracts/http.test.cjs#L16) · `pnpm test:integration`<br>[session-context.mjs › verifyReportAccess](../tests/e2e/session-context.mjs#L51) · `pnpm test:e2e`<br>[session-context.mjs › revokeOnFocus](../tests/e2e/session-context.mjs#L131) · `pnpm test:e2e` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="auth-02"></a>[AUTH-02](../specs/acceptance.md#auth-02) | [acceptInvitation](../libs/backend/organization/src/application/accept-invitation.ts#L5) | [http.test.cjs › run](../tests/integration/contracts/http.test.cjs#L16) · `pnpm test:integration`<br>[invitations.test.cjs › checkInvitations](../tests/integration/identity/invitations.test.cjs#L4) · `pnpm test:integration`<br>[access.test.cjs › checkAccess](../tests/integration/identity/access.test.cjs#L9) · `pnpm test:integration`<br>[session-context.mjs › revokeOnFocus](../tests/e2e/session-context.mjs#L131) · `pnpm test:e2e` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="auth-03"></a>[AUTH-03](../specs/acceptance.md#auth-03) | [PlaceBidHandler.accept](../libs/backend/auction/src/application/place-bid/place-bid.handler.ts#L23) | [http.test.cjs › run](../tests/integration/contracts/http.test.cjs#L16) · `pnpm test:integration` | Не подтверждено |

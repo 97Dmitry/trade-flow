@@ -17,7 +17,7 @@
     "format:check": "oxfmt --check apps libs scripts k6 tests tools",
     "typecheck": "nx run-many --target=typecheck",
     "test": "node --test k6/test/*.test.mjs && nx run-many --target=test --output-style=static",
-    "test:integration": "pnpm build:server && node tests/support/isolated-runner.cjs",
+    "test:integration": "pnpm build:server && node tests/support/isolated-runner.cjs && node tests/support/isolated-runner.cjs --schedule",
     "test:race": "pnpm build:server && node tests/support/isolated-runner.cjs --race",
     "test:smoke": "node scripts/smoke.mjs",
     "test:observability": "node scripts/smoke.mjs --observe",

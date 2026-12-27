@@ -12,8 +12,11 @@ export class RetryableTransactionError extends Error {
 
 @Injectable()
 export class UnitOfWork {
-  snapshot<T>(work: (manager: EntityManager) => Promise<T>): Promise<T> {
-    return AppDataSource.transaction('REPEATABLE READ', async (manager) => {
+  snapshot<T>(
+    work: (manager: EntityManager) => Promise<T>,
+    source = AppDataSource.manager,
+  ): Promise<T> {
+    return source.transaction('REPEATABLE READ', async (manager) => {
       await manager.query('SET TRANSACTION READ ONLY');
       return work(manager);
     });

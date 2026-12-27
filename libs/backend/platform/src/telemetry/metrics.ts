@@ -2,6 +2,7 @@ import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
 const registry = new Registry();
 const registers = [registry];
+let lastSnapshot: number | undefined;
 const buckets = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 1, 2, 5, 10, 30];
 
 // Метки определяются кодом. Идентификаторы команд и ресурсов остаются в логах.
@@ -64,6 +65,41 @@ export const metrics = {
     name: 'tf_reconciled_timestamp_seconds',
     help: 'Last completed reconciliation, Unix seconds',
   }),
+  reconciledCleanAt: new Gauge({
+    registers,
+    name: 'tf_reconciled_clean_timestamp_seconds',
+    help: 'Last reconciliation without discrepancies, Unix seconds',
+  }),
+  reconcileDuration: new Histogram({
+    registers,
+    name: 'tf_reconcile_seconds',
+    help: 'Scheduled ledger scan duration',
+    labelNames: ['outcome'],
+    buckets: [...buckets, 60, 120, 300],
+  }),
+  reconcileSkips: new Counter({
+    registers,
+    name: 'tf_reconcile_skips_total',
+    help: 'Skipped scheduled scans',
+    labelNames: ['reason'],
+  }),
+  reconcileErrors: new Counter({
+    registers,
+    name: 'tf_reconcile_errors_total',
+    help: 'Failed scheduled scans or coordination errors',
+  }),
+  reconcileAge: new Gauge({
+    registers,
+    name: 'tf_reconcile_age_seconds',
+    help: 'Age of last completed ledger scan, seconds',
+    collect() {
+      this.set(lastSnapshot === undefined ? NaN : Math.max(0, Date.now() / 1000 - lastSnapshot));
+    },
+  }),
+  recordSnapshot(seconds: number) {
+    lastSnapshot = seconds;
+    this.reconciledAt.set(seconds);
+  },
   workerFailures: new Counter({
     registers,
     name: 'tf_worker_errors_total',

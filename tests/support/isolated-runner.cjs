@@ -123,6 +123,8 @@ async function main() {
   }
   if (process.argv.includes('--race')) return node('tests/integration/auctions/races.test.cjs');
   if (process.argv.includes('--proof')) return node('tests/demo/demo-proof.cjs');
+  if (process.argv.includes('--schedule'))
+    return node('tests/integration/ledger/schedule.test.cjs');
   node('tests/integration/auctions/idempotency.test.cjs');
   // Пароли, cookie и токены передаются по отдельному pipe и не попадают в отчёт.
   const auth = spawnSync(process.execPath, ['tests/integration/contracts/http.test.cjs'], {

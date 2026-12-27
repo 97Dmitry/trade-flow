@@ -1,4 +1,5 @@
 import { UnitOfWork } from '@tradeflow/platform';
+import type { EntityManager } from 'typeorm';
 
 // FIN-05 требует сравнения состояний до и после команды и проверяется в сценариях торгов.
 const checks = {
@@ -60,17 +61,19 @@ const checks = {
 };
 
 export function reconcile() {
-  return new UnitOfWork().snapshot(async (m) => {
-    const [counts] = await m.query<{ wallets: number; auctions: number }[]>(
-      `SELECT (SELECT count(*)::int FROM wallets) wallets,(SELECT count(*)::int FROM auctions) auctions`,
+  return new UnitOfWork().snapshot(reconcileSnapshot);
+}
+
+export async function reconcileSnapshot(m: EntityManager) {
+  const [counts] = await m.query<{ wallets: number; auctions: number }[]>(
+    `SELECT (SELECT count(*)::int FROM wallets) wallets,(SELECT count(*)::int FROM auctions) auctions`,
+  );
+  const discrepancies: Record<string, number> = {};
+  for (const [id, sql] of Object.entries(checks)) {
+    const [{ total }] = await m.query<{ total: number }[]>(
+      `SELECT count(*)::int total FROM (${sql}) problems`,
     );
-    const discrepancies: Record<string, number> = {};
-    for (const [id, sql] of Object.entries(checks)) {
-      const [{ total }] = await m.query<{ total: number }[]>(
-        `SELECT count(*)::int total FROM (${sql}) problems`,
-      );
-      discrepancies[id] = total;
-    }
-    return { ...counts, discrepancies, ok: Object.values(discrepancies).every((n) => n === 0) };
-  });
+    discrepancies[id] = total;
+  }
+  return { ...counts, discrepancies, ok: Object.values(discrepancies).every((n) => n === 0) };
 }

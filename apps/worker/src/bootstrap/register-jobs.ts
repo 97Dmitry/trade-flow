@@ -14,6 +14,6 @@ export async function runJobs(app: INestApplicationContext, signal: AbortSignal)
     poll(signal, 'settlement', () => closeDueAuction(settlement)),
     poll(signal, 'outbox', () => publisher.publishBatch()),
     poll(signal, 'outbox.stats', () => measureOutbox(outbox), 3000),
-    poll(signal, 'reconcile', observeLedger, 60000),
+    poll(signal, 'reconcile', observeLedger, 5000),
   ]);
 }

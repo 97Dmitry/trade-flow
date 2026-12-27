@@ -134,7 +134,14 @@ export function boundary(from, to, name, entries, legacy) {
 
 const owners = {
   platform: ['outbox', 'idempotency_keys'],
-  ledger: ['wallets', 'holds', 'journal_entries', 'journal_transactions', 'ledger_accounts'],
+  ledger: [
+    'wallets',
+    'holds',
+    'journal_entries',
+    'journal_transactions',
+    'ledger_accounts',
+    'ledger_reconciliations',
+  ],
   auction: ['auctions', 'auction_participants', 'bids', 'deals'],
   organization: ['organizations', 'memberships', 'invitations'],
   identity: ['users', 'sessions'],
