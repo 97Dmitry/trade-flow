@@ -28,7 +28,7 @@ const password = () => randomUUID() + randomUUID();
 // RequestGuard captures the allowed origins when the first API is imported.
 process.env.ALLOWED_ORIGINS = `http://127.0.0.1:${randomInt(34000, 37000)}`;
 
-async function rig(action, existing) {
+async function rig(action, existing, documents) {
   const resources = [];
   const clean = (fn) => resources.push(fn);
 
@@ -222,7 +222,7 @@ async function rig(action, existing) {
       201,
     );
 
-    await seed(f);
+    await seed(f, documents);
     const publish = () => flush(k);
 
     await publish();

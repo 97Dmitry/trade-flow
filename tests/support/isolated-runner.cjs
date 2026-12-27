@@ -176,6 +176,8 @@ async function main() {
   if (extension === "--analytics-http") return node("tests/integration/analytics/http.test.cjs");
   if (extension === "--analytics-recovery")
     return node("tests/integration/analytics/recovery.test.cjs");
+  if (extension === "--search-evaluate")
+    return node("tests/integration/search/evaluate.test.cjs", process.argv[3] ?? "original");
   if (extension === "--search-pit") return node("tests/integration/search/pages.test.cjs", "--pit");
   if (extension?.startsWith("--search"))
     return node(`tests/integration/search/${extension.slice(9) || "search"}.test.cjs`);

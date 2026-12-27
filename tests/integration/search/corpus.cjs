@@ -63,7 +63,41 @@ for (const [i, [noun, form, model, input]] of families.entries()) {
 
 const hash = createHash("sha256").update(JSON.stringify({ corpus, queries })).digest("hex");
 
-async function seed(f) {
+const assignments = ["original", "mirror", "17", "43", "97"];
+
+function variant(name) {
+  if (!assignments.includes(name)) throw Error("Unknown UUID assignment");
+
+  const ids = corpus.map((d) => d.id);
+
+  if (name === "mirror") {
+    for (let i = 0; i < ids.length; i += 50) [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+  } else if (name !== "original") {
+    let state = Number(name);
+
+    for (let i = ids.length - 1; i > 0; i--) {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      const j = Math.floor((state * (i + 1)) / 2 ** 32);
+
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+  }
+
+  const mapped = new Map(corpus.map((item, i) => [item.id, ids[i]]));
+  const data = {
+    corpus: corpus.map((item, i) => ({ ...item, id: ids[i] })),
+    queries: queries.map(({ grades, ...query }) => ({
+      ...query,
+      grades: Object.fromEntries(
+        Object.entries(grades).map(([id, grade]) => [mapped.get(id), grade]),
+      ),
+    })),
+  };
+
+  return { ...data, hash: createHash("sha256").update(JSON.stringify(data)).digest("hex") };
+}
+
+async function seed(f, documents = corpus) {
   // Тестовая БД проверена в platform-round. Никаких маршрутов загрузки в приложении.
   const [seller] = await f.rows(
     `SELECT seller_org_id, creator_id, category_id FROM auctions WHERE id = $1`,
@@ -138,7 +172,7 @@ async function seed(f) {
       FROM published
     `,
     [
-      JSON.stringify(corpus),
+      JSON.stringify(documents),
       seller.seller_org_id,
       seller.creator_id,
       seller.category_id,
@@ -147,4 +181,4 @@ async function seed(f) {
   );
 }
 
-module.exports = { corpus, queries, hash, seed };
+module.exports = { corpus, queries, hash, seed, assignments, variant };
