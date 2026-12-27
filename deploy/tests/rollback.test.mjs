@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rollback } from "../scripts/release.mjs";
+import { revision, rollback, status } from "../scripts/release.mjs";
 import { archiveConfig, checkNodeImages } from "../scripts/images.mjs";
 
 test("KUBE-08: CRI подтверждает конфигурацию из архива, подмена тега запрещена", () => {
@@ -59,6 +59,102 @@ function fixture() {
     changes: () => changes,
   };
 }
+
+test("KUBE-08: статус Helm сохраняет диагностику без принятия незавершённой ревизии", async () => {
+  const c = fixture();
+  const id = "c".repeat(24);
+  const target = c.s.previous;
+
+  c.get = () => ({ items: [] });
+  c.persist = () => assert.fail("Запись во время диагностики");
+  c.s.transition = { id, action: "rollback", source: c.s.release, target };
+  const before = structuredClone(c.s);
+  const config = { mode: "helm", profile: "full", tag: target.tag, secret: "DO_NOT_PRINT" };
+  let history,
+    values = JSON.stringify(config),
+    listed;
+
+  const read = (s) => {
+    if (s === undefined) throw Error("DO_NOT_PRINT");
+
+    return s;
+  };
+
+  c.helm = ([cmd, ...args], opts) => {
+    assert(opts?.quiet);
+    if (cmd === "history") return read(history);
+    if (cmd === "list") return read(listed);
+    assert.equal(cmd, "get");
+    assert(args.includes("4"));
+
+    return read(values);
+  };
+
+  for (const state of [
+    "deployed",
+    "pending-install",
+    "pending-upgrade",
+    "pending-rollback",
+    "failed",
+    "superseded",
+  ]) {
+    history = JSON.stringify([{ revision: 4, status: state, description: "DO_NOT_PRINT" }]);
+    const current = status(c);
+
+    assert.deepEqual(current.accepted, before.release);
+    assert.deepEqual(current.helm, { revision: 4, status: state, tag: target.tag });
+    assert.equal(current.recovery.action, "rollback");
+    assert.equal(current.recovery.id, id);
+    assert.equal(current.recovery.target, target.tag);
+    assert.deepEqual(status(c), current);
+    assert(!JSON.stringify(current).includes("DO_NOT_PRINT"));
+
+    if (state === "deployed") assert.equal(revision(c), 4);
+    else {
+      assert.throws(() => revision(c));
+      await assert.rejects(rollback(c));
+    }
+  }
+
+  for (const [raw, list, reason] of [
+    ["[]", undefined, "empty"],
+    ["null", undefined, "malformed"],
+    ["{", undefined, "malformed"],
+    ['[{"revision":-1,"status":"failed"}]', undefined, "malformed"],
+    ['[{"revision":4,"status":"DO_NOT_PRINT"}]', undefined, "malformed"],
+    [undefined, "[]", "absent"],
+    [undefined, '[{"name":"tradeflow"}]', "unavailable"],
+    [undefined, undefined, "unavailable"],
+  ]) {
+    history = raw;
+    listed = list;
+    const current = status(c);
+
+    assert.deepEqual(current.helm, { revision: null, status: null, tag: null, reason });
+    assert.equal(current.release, null);
+    assert.equal(current.recovery.id, id);
+    assert.throws(() => revision(c));
+    assert(!JSON.stringify(current).includes("DO_NOT_PRINT"));
+  }
+
+  history = '[{"revision":4,"status":"failed"}]';
+
+  for (values of [
+    undefined,
+    "{",
+    JSON.stringify({ ...config, tag: `tf-${c.s.id}-DO_NOT_PRINT` }),
+  ]) {
+    const current = status(c);
+
+    assert.equal(current.helm.status, "failed");
+    assert.equal(current.helm.tag, null);
+    assert.equal(current.release, null);
+    assert(!JSON.stringify(current).includes("DO_NOT_PRINT"));
+  }
+
+  assert.deepEqual(c.s, before);
+  assert.equal(c.changes(), 0);
+});
 
 test("KUBE-08: без подтверждения образов откат не меняет кластер и пару выпусков", async () => {
   const c = fixture();

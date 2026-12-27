@@ -555,6 +555,7 @@ export const registry = [
     "deploy/charts/tradeflow/templates/jobs/schema.yaml",
     "line:helm.sh/hook: pre-install,pre-upgrade",
     ["deploy/tests/upgrade.mjs", "upgrade", "pnpm k8s:test:core"],
+    ["deploy/tests/upgrade.mjs", "pendingUpgrade", "pnpm k8s:test:core"],
   ],
   [
     "KUBE-09",

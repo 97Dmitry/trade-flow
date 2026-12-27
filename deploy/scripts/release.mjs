@@ -78,19 +78,23 @@ export function status(c) {
     }));
 
   const pending = c.s.transition;
-  const actual = pending && installed(c);
+  const actual = c.s.mode === "helm" ? observedRelease(c) : undefined;
+  const accepted = c.s.release && { revision: c.s.release.revision, tag: c.s.release.tag };
 
   return {
     name: c.s.name,
     profile: c.s.profile,
     mode: c.s.mode,
     url: base(c),
-    release: actual ? actual.config.tag : c.s.release?.tag,
+    accepted,
+    helm: actual,
+    release: actual ? actual.tag : accepted?.tag,
     recovery: pending && {
       action: pending.action,
       id: pending.id,
-      revision: actual.revision,
+      revision: actual?.revision,
       target: pending.target.tag,
+      candidate: pending.candidate?.tag,
     },
     paused: !!c.s.paused,
     pods,
@@ -174,10 +178,73 @@ export function applications(c, release, options = {}) {
   );
 }
 
-export function revision(c) {
-  const latest = JSON.parse(c.helm(["history", "tradeflow", "--max", "1", "-o", "json"])).at(-1);
+const helmStates = new Set([
+  "deployed",
+  "pending-install",
+  "pending-upgrade",
+  "pending-rollback",
+  "failed",
+  "superseded",
+  "uninstalling",
+  "uninstalled",
+  "unknown",
+]);
 
-  assert.equal(latest.status, "deployed");
+function latestRevision(c) {
+  const missing = (reason) => ({ revision: null, status: null, reason });
+  let raw;
+
+  try {
+    raw = c.helm(["history", "tradeflow", "--max", "1", "-o", "json"], { quiet: true });
+  } catch {
+    // Ошибка history сама по себе не доказывает, что релиза нет.
+    try {
+      const listed = JSON.parse(
+        c.helm(["list", "--all", "--filter", "^tradeflow$", "-o", "json"], { quiet: true }),
+      );
+      if (Array.isArray(listed) && !listed.length) return missing("absent");
+    } catch {
+      return missing("unavailable");
+    }
+
+    return missing("unavailable");
+  }
+
+  try {
+    const rows = JSON.parse(raw);
+    if (!Array.isArray(rows)) return missing("malformed");
+    if (!rows.length) return missing("empty");
+
+    const [{ revision, status }] = rows;
+    if (
+      rows.length !== 1 ||
+      !Number.isSafeInteger(revision) ||
+      revision < 1 ||
+      !helmStates.has(status)
+    )
+      return missing("malformed");
+
+    return { revision, status };
+  } catch {
+    return missing("malformed");
+  }
+}
+
+function observedRelease(c) {
+  const latest = latestRevision(c);
+  if (!latest.revision) return { ...latest, tag: null };
+
+  try {
+    return { ...latest, tag: configuration(c, latest.revision).tag };
+  } catch {
+    return { ...latest, tag: null, reason: "unverified-values" };
+  }
+}
+
+export function revision(c) {
+  const latest = latestRevision(c);
+
+  assert.equal(latest.status, "deployed", `Helm: ${latest.reason ?? latest.status}`);
   assert(Number.isSafeInteger(latest.revision) && latest.revision > 0);
 
   return latest.revision;
@@ -212,13 +279,16 @@ export function checkImages(c, release, writer = release) {
 function configuration(c, rev) {
   assert(Number.isSafeInteger(rev) && rev > 0);
   const config = JSON.parse(
-    c.helm(["get", "values", "tradeflow", "--revision", String(rev), "-o", "json"]),
+    c.helm(["get", "values", "tradeflow", "--revision", String(rev), "-o", "json"], {
+      quiet: true,
+    }),
   );
 
   assert(
     config.mode === "helm" &&
       config.profile === c.s.profile &&
-      config.tag?.startsWith(`tf-${c.s.id}-`) &&
+      typeof config.tag === "string" &&
+      new RegExp(`^tf-${c.s.id}-[0-9a-f]{12}$`).test(config.tag) &&
       !config.paused,
     "Чужой или остановленный выпуск",
   );
@@ -414,7 +484,14 @@ export async function deploy(c) {
     assert(actual.config.tag === next.tag && !actual.config.writerTag);
     await accept(c, { ...next, revision: actual.revision }, previous, actual.config);
   } catch (error) {
-    if (c.s.transition) await recover(c);
+    if (c.s.transition) {
+      try {
+        await recover(c);
+      } catch {
+        console.error("Восстановление не подтверждено. Проверьте pnpm k8s:status перед повтором.");
+      }
+    }
+
     throw error;
   }
 
