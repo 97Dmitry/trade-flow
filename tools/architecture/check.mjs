@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aliases, inspect, matches, publicEntries, resolveImport } from "./resolve-imports.mjs";
 import { boundary, codeRule, packageRule, serverDependency } from "./rules.mjs";
-import { browserPaths, cycles } from "./graph.mjs";
+import { barrelPaths, browserPaths, cycles } from "./graph.mjs";
 import { projects, validateProjects, checkRoots } from "./projects.mjs";
 import { inspectGo } from "./go.mjs";
 
@@ -30,12 +30,27 @@ function workspaceTarget(name, version) {
   return /^workspace:(@tradeflow\/[^@]+)@/.exec(version)?.[1] ?? name;
 }
 
-function privateStorage(target, persistence) {
-  if (/\.(orm-)?entity\.ts$/.test(target)) return !persistence;
+function entityBarrel(file, body) {
+  return (
+    /\/infrastructure\/persistence\/(?:entities\/)?index\.ts$/.test(file) &&
+    body.length > 0 &&
+    body.every(
+      (node) =>
+        node.type === "ExportNamedDeclaration" &&
+        node.specifiers.length > 0 &&
+        node.specifiers.every((item) => item.type === "ExportSpecifier") &&
+        /^\.\/[^/]+\.orm-entity(?:\.[jt]s)?$/.test(node.source?.value),
+    )
+  );
+}
+
+function privateStorage({ file, path, metadata }, persistence) {
+  if (metadata || /\.(orm-)?entity\.ts$/.test(file)) return !persistence;
 
   return (
-    target.includes("/infrastructure/persistence/") ||
-    /(?:\.repository|\/persistence|\/nest)\.ts$|\/(?:entities|repositories)\//.test(target)
+    file.includes("/infrastructure/persistence/") ||
+    /(?:\.repository|\/persistence|\/nest)\.ts$|\/repositories\//.test(file) ||
+    (file.includes("/entities/") && !path.startsWith("domain/entities/"))
   );
 }
 
@@ -50,6 +65,7 @@ export function check(root = process.cwd(), registry = projects) {
   const entries = new Map();
   const configs = new Map();
   const edges = new Map();
+  const runtime = new Map();
   const packages = [];
 
   function json(path) {
@@ -135,6 +151,8 @@ export function check(root = process.cwd(), registry = projects) {
 
     try {
       result = inspect(file, readFileSync(join(root, file), "utf8"), (node, ancestors) => {
+        if (node.type === "Program") from.metadata = entityBarrel(file, node.body);
+
         const reason = codeRule(from, node, legacy, ancestors);
         if (reason) fail(file, `строка ${node.loc.start.line}`, reason);
       });
@@ -146,6 +164,8 @@ export function check(root = process.cwd(), registry = projects) {
     from.client = from.id === "web" && (result.client || /\/client\.[jt]sx?$/.test(file));
     if (!["web", "contracts"].includes(from.id)) from.server = from.json.name;
     if (/\/server\.[jt]sx?$/.test(file)) from.server = "server.ts";
+
+    runtime.set(file, []);
 
     for (const { name, line, reexport, typeOnly } of result.imports) {
       const target = resolveImport(files, entries, from.paths, file, name);
@@ -184,6 +204,7 @@ export function check(root = process.cwd(), registry = projects) {
       from.links.push(target);
       if (reexport) from.exports.push(target);
       if (from.key !== to.key) edges.get(from.key).push({ to: to.key, file, name });
+      else if (!typeOnly) runtime.get(file).push({ to: target, file, name });
     }
   }
 
@@ -195,7 +216,7 @@ export function check(root = process.cwd(), registry = projects) {
 
     for (const file of published) {
       for (const target of files.get(file).exports) {
-        if (privateStorage(target, persistence))
+        if (privateStorage(files.get(target), persistence))
           fail(
             entry,
             target,
@@ -250,6 +271,8 @@ export function check(root = process.cwd(), registry = projects) {
   }
 
   cycles(edges, fail);
+  cycles(runtime, fail);
+  barrelPaths(files, fail);
   browserPaths(files, fail);
 
   return { errors: [...errors], count: files.size, legacy, edges };

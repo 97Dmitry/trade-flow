@@ -14,4 +14,4 @@
 
 При расхождении обе реплики показывают реальный счётчик и время завершения проверки. Пропуск и ошибка чтения не делают предыдущий результат свежим. Отдельно видны время последнего чистого снимка, ошибки исполнения, длительность и причина пропуска.
 
-[Расчёт резерва](../../libs/backend/ledger/src/application/ledger-writer.ts#L77) · [Сверка](../../libs/backend/ledger/src/infrastructure/reconciliation/reconcile.ts) · [Выписка](statement.md) · [Карта сценариев](../README.md)
+[Расчёт резерва](../../libs/backend/ledger/src/application/ledger-writer.ts#L78) · [Сверка](../../libs/backend/ledger/src/infrastructure/reconciliation/reconcile.ts) · [Выписка](statement.md) · [Карта сценариев](../README.md)

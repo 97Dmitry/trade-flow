@@ -27,4 +27,4 @@
 
 **Ошибка сверки.** Если резерв указывает на другую ставку, [замена прерывается](../../tests/integration/failures/hold-mismatch.cjs#L44). Участник получает номер запроса без финансовых подробностей. Состояние до и после попытки совпадает.
 
-[Смена лидера](../auctions/place-bid/acceptance.md#bid-03) · [Проверка и замена резерва](../../libs/backend/ledger/src/application/ledger-writer.ts#L35) · [Расчёт](settlement.md) · [Карта сценариев](../README.md)
+[Смена лидера](../auctions/place-bid/acceptance.md#bid-03) · [Проверка и замена резерва](../../libs/backend/ledger/src/application/ledger-writer.ts#L36) · [Расчёт](settlement.md) · [Карта сценариев](../README.md)

@@ -10,4 +10,4 @@
 
 В [контрольном раунде](../auctions/place-bid/acceptance.md#golden) А затем возвращает лидерство. После закрытия продавец получает `SOLD`, А — `WON`, Б — `LOST`. [Тест итоговых уведомлений](../../tests/integration/reporting/reports.test.cjs#L93) повторяет отметку о прочтении и проверяет фильтр непрочитанных у каждого получателя.
 
-[Выбор получателей](../../libs/backend/notifications/src/infrastructure/recipient-projection.ts) · [Персональная отметка](../../libs/backend/notifications/src/infrastructure/pg-inbox.ts#L133) · [Карта сценариев](../README.md)
+[Выбор получателей](../../libs/backend/notifications/src/infrastructure/recipient-projection.ts) · [Персональная отметка](../../libs/backend/notifications/src/infrastructure/pg-inbox.ts#L134) · [Карта сценариев](../README.md)
