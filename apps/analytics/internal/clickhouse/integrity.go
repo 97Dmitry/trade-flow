@@ -4,6 +4,8 @@ import (
 	"context"
 	_ "embed"
 	"time"
+
+	"tradeflow.local/analytics/internal/analytics"
 )
 
 //go:embed queries/integrity.sql
@@ -11,11 +13,34 @@ var integritySQL string
 
 type Integrity struct {
 	Conflicts, Gaps, MissingDeadline uint64
+	undated                          uint64
+	settled                          []int64
+	sellers                          []string
+}
+
+func (h *Integrity) fields() []any {
+	return []any{&h.Conflicts, &h.Gaps, &h.MissingDeadline, &h.undated, &h.settled, &h.sellers}
+}
+
+// This immutable, bounded list belongs to the generation and its revision.
+// The result for a particular company and interval is never cached.
+func (c Check) Covers(org string, p analytics.Period) bool {
+	if !c.Known || c.Conflicts != 0 || c.undated != 0 || len(c.settled) > 4096 ||
+		len(c.settled) != len(c.sellers) || (c.Gaps > 0 && len(c.settled) == 0) {
+		return false
+	}
+	for i, ms := range c.settled {
+		at := time.UnixMilli(ms)
+		if !at.Before(p.From) && at.Before(p.To) && c.sellers[i] != org {
+			return false
+		}
+	}
+	return true
 }
 
 func (r Reader) Health(ctx context.Context) (Integrity, error) {
 	var h Integrity
-	err := r.DB.QueryRow(ctx, integritySQL).Scan(&h.Conflicts, &h.Gaps, &h.MissingDeadline)
+	err := r.DB.QueryRow(ctx, integritySQL).Scan(h.fields()...)
 	return h, err
 }
 
@@ -84,4 +109,18 @@ func (m *Monitor) Unchanged(ctx context.Context, before Check) bool {
 	}
 	v, err := m.reader.revision(ctx)
 	return err == nil && v == before.version
+}
+
+// A busy event stream may change between the two metadata reads. Recompute
+// once using the same MergeTree snapshot for every reference to events. The
+// three independent baseline tables must stay unchanged throughout.
+func (m *Monitor) RetrySummary(ctx context.Context, before Check, org string, p analytics.Period) (analytics.Summary, Check, error) {
+	var current Check
+	s, err := m.reader.summary(ctx, org, p, false, &current.Integrity)
+	if err == nil {
+		v, readErr := m.reader.revision(ctx)
+		current.Known = before.Known && readErr == nil && v[1] == before.version[1] &&
+			v[2] == before.version[2] && v[3] == before.version[3]
+	}
+	return s, current, err
 }

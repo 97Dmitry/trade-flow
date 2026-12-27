@@ -374,13 +374,17 @@ const meta = obj({
 const analytics = (data) => obj({ data, meta });
 const analyticSchemas = {
   AnalyticsSummary: analytics(
-    obj({
-      sales: total,
-      purchases: total,
-      wonLots: count,
-      participatedSoldLots: count,
-      winRatePercent: ratio,
-    }),
+    obj(
+      {
+        sales: total,
+        purchases: total,
+        wonLots: count,
+        participatedSoldLots: count,
+        winRatePercent: ratio,
+        winRateStatus: enumeration("confirmed", "none", "incomplete"),
+      },
+      ["sales", "purchases", "wonLots", "participatedSoldLots", "winRatePercent"],
+    ),
   ),
   Turnover: analytics(
     obj({

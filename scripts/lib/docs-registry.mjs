@@ -361,6 +361,7 @@ export const registry = [
     "apps/analytics/migrations/0002_canonical_views.sql",
     "line:CREATE VIEW IF NOT EXISTS deal_groups AS",
     ["tests/integration/analytics/analytics.test.cjs", "conflicts", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "scoped", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "integrity", "pnpm test:analytics"],
     [
       "apps/analytics/internal/recovery/client_test.go",
@@ -380,6 +381,7 @@ export const registry = [
     "AN-05",
     "apps/api/src/http/analytics/analytics.controller.ts",
     "AnalyticsController.checked",
+    ["tests/integration/analytics/http.test.cjs", "scoped", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "reports", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "revoke", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "outage", "pnpm test:analytics"],
