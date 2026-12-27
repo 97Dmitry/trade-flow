@@ -1,13 +1,31 @@
 "use client";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import type { Schema } from "@/shared/api";
 import { useAudit } from "@/entities/audit";
 import { useSession } from "@/entities/session";
 import { Loading, NextPage, Period, Input } from "@/shared/ui";
 import { readPeriod } from "@/shared/lib";
 import { useDateFormatter } from "@/shared/lib/client";
 
+const AuditDetails = dynamic(() => import("./audit-details"));
+
+function Entry({ event, date }: { event: Schema["Audit"]; date: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <details className="list-item" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer break-words">
+        <time>{date}</time> · {event.action}
+      </summary>
+      {open && <AuditDetails event={event} />}
+    </details>
+  );
+}
+
 export function AuditView({ query }: { query: string }) {
   const date = useDateFormatter();
-  const { api, user, org, href } = useSession();
+  const { api, user, org } = useSession();
   const p = new URLSearchParams(query);
   const filters = {
     ...readPeriod(p),
@@ -31,20 +49,7 @@ export function AuditView({ query }: { query: string }) {
         <section className="panel">
           {!q.data.items.length && <p>Нет событий за этот период</p>}
           {q.data.items.map((e) => (
-            <details className="list-item" key={e.id}>
-              <summary className="cursor-pointer break-words">
-                <time>{date(e.createdAt)}</time> · {e.action}
-              </summary>
-              <p>Инициатор: {e.actorId ?? "Система"}</p>
-              {e.entityType === "auction" ? (
-                <a href={href("/auctions/" + e.entityId)}>Лот №{e.entityId.slice(0, 8)}</a>
-              ) : (
-                <p>
-                  {e.entityType}: {e.entityId}
-                </p>
-              )}
-              <pre className="overflow-auto text-sm">{JSON.stringify(e.changes, null, 2)}</pre>
-            </details>
+            <Entry key={e.id} event={e} date={date(e.createdAt)} />
           ))}
           <NextPage cursor={q.data.nextCursor} query={query} />
         </section>
