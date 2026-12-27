@@ -98,5 +98,6 @@ Next.js получает данные через API. Доступа к БД и 
 - [0005 · Организация при SSR](decisions/0005-organization-ssr.md) — как выбрать разные компании в двух вкладках одного сеанса.
 - [0006 · Плановая сверка](decisions/0006-ledger-schedule.md) — как ограничить число полных обходов при нескольких worker.
 - [0007 · История торгов](decisions/0007-integration-log.md) — почему у [сигнала и факта](architecture/event-catalog.md) разный состав данных и разные подтверждения.
+- [0008 · Доставка через Kafka](decisions/0008-kafka-delivery.md) — аренда, порядок ключей и окно повтора после ACK.
 
 [Карта сценариев](../specs/README.md) · [План рефакторинга A–H](../specs/refactor.md) · [Матрица приёмки](TRACEABILITY.md) · [Методика проверки](TESTING.md)

@@ -48,6 +48,18 @@ export const metrics = {
     buckets,
   }),
   pending: new Gauge({ registers, name: "tf_outbox_pending", help: "Unpublished events" }),
+  consumerRetries: new Counter({
+    registers,
+    name: "tf_consumer_retries_total",
+    help: "Consumer partition retries",
+    labelNames: ["consumer"],
+  }),
+  quarantine: new Counter({
+    registers,
+    name: "tf_quarantined_total",
+    help: "Durably quarantined incidents",
+    labelNames: ["consumer", "reason"],
+  }),
   kafkaPending: new Gauge({
     registers,
     name: "tf_kafka_pending",

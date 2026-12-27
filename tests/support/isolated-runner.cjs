@@ -138,6 +138,17 @@ async function main() {
   }
 
   node("tests/support/database.cjs");
+
+  if (extension === "--archive") {
+    const legacy = { ...env, NOTIFICATION_TRANSPORT: "redis" };
+    for (const name of Object.keys(legacy)) if (name.endsWith("_DB_PASSWORD")) delete legacy[name];
+    execFileSync(process.execPath, ["tests/support/legacy-trades.cjs"], {
+      cwd: root,
+      env: legacy,
+      stdio: "inherit",
+    });
+  }
+
   node(entry, "db:migrate");
   node(entry, "db:migrate");
   if (process.argv.includes("--migrations")) return;

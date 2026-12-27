@@ -2,9 +2,9 @@
 
 [Сценарии](../specs/README.md) · [Критерии](../specs/acceptance.md) · [Как подтвердить прогон](../specs/evidence.md) · [История](PROGRESS.md)
 
-Версия исходного дерева: `sha256:87b78b46f1e2b6ed73017df9484209bcfcc9e0af39f5db8d9f62e6041711921b`.
+Версия исходного дерева: `sha256:b10959ec7356fe5db057c0df437654dd066f992a738400c8ceea3865ba61efe0`.
 
-Подтверждено по журналу: **0 из 48**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
+Подтверждено по журналу: **0 из 51**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
 
 ## Ядро · 0 из 34
 
@@ -58,7 +58,7 @@
 | <a id="base-07"></a>[BASE-07](../specs/acceptance.md#base-07) | [matrix](../scripts/lib/docs-matrix.mjs#L263) | [BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима](../tests/architecture/docs.test.mjs#L69) · `pnpm arch:check`<br>[BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста](../tests/architecture/docs.test.mjs#L112) · `pnpm arch:check`<br>[BASE-07: метод Go, receiver и подтест разрешаются по AST](../tests/architecture/docs.test.mjs#L148) · `pnpm arch:check`<br>[BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста](../tests/architecture/docs-evidence.test.mjs#L56) · `pnpm arch:check`<br>[BASE-07: события обычного и race-прогона Go различают pass, skip и fail](../tests/architecture/docs-evidence.test.mjs#L13) · `pnpm arch:check`<br>[BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон](../tests/architecture/evidence.test.mjs#L79) · `pnpm arch:check` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 | <a id="base-08"></a>[BASE-08](../specs/acceptance.md#base-08) | [verifyBaseline](../scripts/load.mjs#L140) | [BASE-08: версия, профиль и обязательные команды проверяются до старта стенда](../tests/architecture/platform.test.mjs#L6) · `pnpm arch:check`<br>[load.mjs › verifyBaseline](../scripts/load.mjs#L140) · `pnpm test:load`<br>[demo-proof.cjs › main](../tests/demo/demo-proof.cjs#L11) · `pnpm demo:proof`<br>[golden.test.cjs › main](../tests/integration/auctions/golden.test.cjs#L161) · `pnpm test:integration`<br>[races.test.cjs › wallets](../tests/integration/auctions/races.test.cjs#L13) · `pnpm test:integration`<br>[reconciliation.test.cjs › main](../tests/integration/ledger/reconciliation.test.cjs#L19) · `pnpm test:integration`<br>[restore.mjs › verifyRestore](../scripts/restore.mjs#L4) · `pnpm test:smoke` | Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено<br>Не подтверждено |
 
-## v3.0 · 0 из 6
+## v3.0 · 0 из 9
 
 | Правило | Реализация | Именованный тест и команда профиля | Результат и среда |
 | --- | --- | --- | --- |
@@ -67,7 +67,10 @@
 | <a id="ev-03"></a>[EV-03](../specs/acceptance.md#ev-03) | [KafkaRelay.flush](../libs/backend/platform/src/messaging/kafka/relay.ts#L158) | [events.test.cjs › brokerOutage](../tests/integration/events/events.test.cjs#L73) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-04"></a>[EV-04](../specs/acceptance.md#ev-04) | [KafkaRelay.confirm](../libs/backend/platform/src/messaging/kafka/relay.ts#L75) | [events.test.cjs › ackCrash](../tests/integration/events/events.test.cjs#L106) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-05"></a>[EV-05](../specs/acceptance.md#ev-05) | [KafkaRelay.claim](../libs/backend/platform/src/messaging/kafka/relay.ts#L49) | [events.test.cjs › ordering](../tests/integration/events/events.test.cjs#L140) · `pnpm test:events` | Не подтверждено |
+| <a id="ev-06"></a>[EV-06](../specs/acceptance.md#ev-06) | [redrive](../libs/backend/platform/src/messaging/kafka/quarantine.ts#L66) | [recovery.cjs › quarantine](../tests/integration/events/recovery.cjs#L21) · `pnpm test:events` | Не подтверждено |
 | <a id="ev-07"></a>[EV-07](../specs/acceptance.md#ev-07) | [Decode](../apps/analytics/internal/contracts/event.go#L105) | [EV-07: канонические суммы, версии, закрытый документ и совместимый читатель](../tests/contracts/events/events.test.mjs#L9) · `pnpm events:check`<br>[TestCompatibility](../apps/analytics/internal/contracts/compatibility_test.go#L21) · `pnpm test:go:contracts`<br>[TestCompatibility](../apps/analytics/internal/contracts/compatibility_test.go#L21) · `pnpm test:go:race` | Не подтверждено<br>Не подтверждено<br>Не подтверждено |
+| <a id="ev-08"></a>[EV-08](../specs/acceptance.md#ev-08) | [exportArchive](../libs/backend/platform/src/messaging/archive/export.ts#L49) | [archive.test.cjs › upgrade](../tests/integration/events/archive.test.cjs#L11) · `pnpm test:events` | Не подтверждено |
+| <a id="ev-09"></a>[EV-09](../specs/acceptance.md#ev-09) | [validateVector](../libs/backend/platform/src/messaging/kafka/positions.ts#L51) | [recovery.cjs › lostRange](../tests/integration/events/recovery.cjs#L135) · `pnpm test:events` | Не подтверждено |
 
 ## Регрессии интерфейса
 

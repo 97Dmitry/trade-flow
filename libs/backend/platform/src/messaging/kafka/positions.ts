@@ -1,0 +1,109 @@
+import type { Admin } from "@platformatic/kafka";
+
+export type Position = {
+  topic: string;
+  id: string;
+  partition: number;
+  first: string;
+  offset: string;
+};
+
+export async function partitionVector(admin: Admin, names: string[]): Promise<Position[]> {
+  if (!names.length || names.length !== new Set(names).size) throw Error("Invalid stream list");
+
+  const metadata = await admin.metadata({ topics: names, forceUpdate: true });
+  const list = (timestamp: bigint) =>
+    admin.listOffsets({
+      topics: names.map((name) => {
+        const info = metadata.topics.get(name);
+        if (!info?.id || !info.partitionsCount) throw Error("TOPIC_UNAVAILABLE");
+
+        return {
+          name,
+          partitions: info.partitions.map((_, partitionIndex) => ({ partitionIndex, timestamp })),
+        };
+      }),
+    });
+  const [earliest, latest] = await Promise.all([list(-2n), list(-1n)]);
+  const after = await admin.metadata({ topics: names, forceUpdate: true });
+
+  return names.flatMap((topic) => {
+    const info = metadata.topics.get(topic)!;
+    if (after.topics.get(topic)?.id !== info.id) throw Error("TOPIC_RECREATED");
+    if (after.topics.get(topic)?.partitionsCount !== info.partitionsCount)
+      throw Error("PARTITIONS_CHANGED");
+
+    return info.partitions.map((_, partition) => {
+      function lookup(vector: typeof latest) {
+        const entry = vector
+          .find((t) => t.name === topic)
+          ?.partitions.find((p) => p.partitionIndex === partition);
+        if (!entry || entry.offset < 0n) throw Error("MISSING_OFFSET");
+
+        return String(entry.offset);
+      }
+
+      return { topic, id: info.id, partition, first: lookup(earliest), offset: lookup(latest) };
+    });
+  });
+}
+
+export function validateVector(start: Position[], live: Position[]) {
+  if (!start.length || start.length !== live.length) throw Error("PARTITIONS_CHANGED");
+
+  const remaining = new Map(live.map((p) => [`${p.topic}:${p.partition}`, p]));
+
+  for (const saved of start) {
+    const key = `${saved.topic}:${saved.partition}`;
+    const p = remaining.get(key);
+    if (!p) throw Error("PARTITIONS_CHANGED");
+    remaining.delete(key);
+    if (!p.id || p.id !== saved.id) throw Error("TOPIC_RECREATED");
+    if (
+      !/^(0|[1-9]\d*)$/.test(saved.offset) ||
+      BigInt(saved.offset) < BigInt(p.first) ||
+      BigInt(saved.offset) > BigInt(p.offset)
+    )
+      throw Error("RANGE_LOST");
+  }
+}
+
+export async function groupLag(admin: Admin, groupId: string, target: Position[]) {
+  const groups = await admin.listConsumerGroupOffsets({ groups: [groupId] });
+  const topics = groups.find((g) => g.groupId === groupId)?.topics;
+
+  return target.map((p) => {
+    const offset = topics
+      ?.find((t) => t.name === p.topic)
+      ?.partitions.find((part) => part.partitionIndex === p.partition)?.committedOffset;
+    const value = offset !== undefined && offset >= 0n ? offset : null;
+
+    return {
+      ...p,
+      committed: value?.toString() ?? null,
+      lag:
+        value === null ? null : String(value >= BigInt(p.offset) ? 0n : BigInt(p.offset) - value),
+    };
+  });
+}
+
+// Никогда не устанавливаем позиции существующей группы. Для отката сохраняется
+// её прежняя позиция и прежнее имя.
+export async function startGeneration(admin: Admin, groupId: string, saved: Position[]) {
+  const names = [...new Set(saved.map((p) => p.topic))];
+
+  validateVector(saved, await partitionVector(admin, names));
+  if ((await groupLag(admin, groupId, saved)).some((p) => p.committed !== null))
+    throw Error("GROUP_IN_USE");
+  await admin.alterConsumerGroupOffsets({
+    groupId,
+    topics: names.map((name) => ({
+      name,
+      partitionOffsets: saved
+        .filter((p) => p.topic === name)
+        .map((p) => ({ partition: p.partition, offset: BigInt(p.offset) })),
+    })),
+  });
+  if ((await groupLag(admin, groupId, saved)).some((p) => p.committed !== p.offset))
+    throw Error("INCOMPLETE_START_VECTOR");
+}

@@ -20,3 +20,12 @@ GRANT USAGE ON SCHEMA public TO tf_relay,tf_operator,tf_analytics,tf_notificatio
 GRANT SELECT ON integration_events,event_deliveries TO tf_relay,tf_operator;
 GRANT UPDATE(status,lease_token,lease_until,attempts,next_attempt_at,last_error_code,
              published_at,kafka_partition,kafka_offset) ON event_deliveries TO tf_relay;
+GRANT SELECT ON categories,auctions,organizations,bids,deals,event_sequences,schema_migrations TO tf_operator;
+GRANT SELECT (stream,aggregate_id,version,occurred_at,payload) ON outbox TO tf_operator;
+GRANT SELECT,INSERT,UPDATE ON projection_runs TO tf_operator;
+GRANT SELECT,UPDATE(sent_at,reconciled_at) ON quarantine_cases TO tf_operator;
+GRANT SELECT,INSERT ON quarantine_audit TO tf_operator;
+GRANT SELECT ON projection_runs TO tf_analytics,tf_notifications,tf_search;
+GRANT SELECT,INSERT(case_id,consumer,group_name,topic,topic_id,partition_no,record_offset,
+                   event_id,raw_key,raw_value,raw_headers,digest,reason),
+      UPDATE(dlq_at,applied_at) ON quarantine_cases TO tf_analytics,tf_notifications,tf_search;

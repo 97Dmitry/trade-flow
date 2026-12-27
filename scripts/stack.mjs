@@ -1,4 +1,5 @@
 import { stack } from "./lib/stack.mjs";
+import { events } from "./events.mjs";
 
 const [command, profile, ...flags] = process.argv.slice(2);
 if (
@@ -16,4 +17,5 @@ if (command === "up") {
   s.compose(["up", "-d", "--wait", "--build", "--wait-timeout", "180"]);
 } else if (command === "status") {
   s.compose(["ps", "-a"]);
+  events(s, "status", []);
 } else s.compose(["down", "--timeout", "30"]);

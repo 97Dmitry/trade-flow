@@ -274,6 +274,12 @@ export const registry = [
     ["tests/integration/events/events.test.cjs", "ordering", "pnpm test:events"],
   ],
   [
+    "EV-06",
+    `${backend}/platform/src/messaging/kafka/quarantine.ts`,
+    "redrive",
+    ["tests/integration/events/recovery.cjs", "quarantine", "pnpm test:events"],
+  ],
+  [
     "EV-07",
     "apps/analytics/internal/contracts/event.go",
     "Decode",
@@ -288,6 +294,18 @@ export const registry = [
       `pnpm test:go:${suite}`,
       "tradeflow.local/analytics/internal/contracts",
     ]),
+  ],
+  [
+    "EV-08",
+    `${backend}/platform/src/messaging/archive/export.ts`,
+    "exportArchive",
+    ["tests/integration/events/archive.test.cjs", "upgrade", "pnpm test:events"],
+  ],
+  [
+    "EV-09",
+    `${backend}/platform/src/messaging/kafka/positions.ts`,
+    "validateVector",
+    ["tests/integration/events/recovery.cjs", "lostRange", "pnpm test:events"],
   ],
 ];
 

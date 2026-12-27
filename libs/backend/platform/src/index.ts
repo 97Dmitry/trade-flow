@@ -13,5 +13,13 @@ export { PgIdempotencyStore } from "./idempotency/pg-idempotency-store";
 export { fingerprint } from "./idempotency/fingerprint";
 export { appendIntegration } from "./messaging/integration-log";
 export * from "./messaging/kafka/client";
+export { ProjectionReader, type EventSource } from "./messaging/kafka/reader";
+export { ProjectionConflict } from "./messaging/kafka/quarantine";
+export {
+  groupLag,
+  partitionVector,
+  validateVector,
+  type Position,
+} from "./messaging/kafka/positions";
 export { KafkaRelay, queueSelection } from "./messaging/kafka/relay";
 export type { IntegrationEvent, NotificationRecorded, Snapshot } from "@tradeflow/contracts/events";

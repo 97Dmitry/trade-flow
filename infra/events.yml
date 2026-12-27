@@ -1,3 +1,15 @@
+x-tools: &tools
+  image: ${COMPOSE_PROJECT_NAME}-cli:latest
+  pull_policy: never
+  init: true
+  profiles: [tools]
+x-operator: &operator
+  OPERATOR_DATABASE_URL: postgresql://tf_operator:${OPERATOR_DB_PASSWORD:?}@postgres:5432/tradeflow
+  KAFKA_BROKERS: kafka:9092
+x-archives: &archives
+  <<: *tools
+  volumes:
+    - event-archives:/archives
 services:
   migrate:
     environment:
@@ -38,3 +50,37 @@ services:
   worker:
     image: ${COMPOSE_PROJECT_NAME}-worker:latest
     pull_policy: never
+  events-status:
+    <<: *tools
+    environment:
+      <<: *operator
+      KAFKA_USERNAME: inspector
+      KAFKA_PASSWORD: ${TF_INSPECTOR_PASSWORD:?}
+  events-redrive:
+    <<: *tools
+    environment:
+      <<: *operator
+      KAFKA_USERNAME: operator
+      KAFKA_PASSWORD: ${TF_OPERATOR_PASSWORD:?}
+  events-analytics:
+    <<: *archives
+    environment:
+      <<: *operator
+      KAFKA_USERNAME: analytics
+      KAFKA_PASSWORD: ${TF_ANALYTICS_PASSWORD:?}
+    volumes:
+      - event-archives:/archives
+      - analytics-import:/outgoing/analytics
+  events-search:
+    <<: *archives
+    environment:
+      <<: *operator
+      KAFKA_USERNAME: search
+      KAFKA_PASSWORD: ${TF_SEARCH_PASSWORD:?}
+    volumes:
+      - event-archives:/archives
+      - search-import:/outgoing/search
+volumes:
+  event-archives:
+  analytics-import:
+  search-import:

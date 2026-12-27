@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-[Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
+[Доставка и импорт](#r24) · [Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -238,4 +238,24 @@ TF-RUN | sha256:3bdf8706f66baa337a6ac28cbc384183b6951c796127cf47be341322b47e422d
 ```text
 TF-RUN | sha256:da069d7de94bd94301fe4f3363feb47f941ed62adbb213823e509ef01b2652df | pnpm test:integration | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | EV-01 EV-02 | ["tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/events/recipients.test.cjs#recipients","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/publisher-crash.test.cjs#outage"]
 TF-RUN | sha256:da069d7de94bd94301fe4f3363feb47f941ed62adbb213823e509ef01b2652df | pnpm test:smoke | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | OPS-01 | ["scripts/restore.mjs#verifyRestore"]
+```
+
+<a id="r24"></a>
+
+## R24 · 26.12.2026 · 3.0-B, Kafka и обновление с v2
+
+EV-01…09 прошли на одной ревизии. Без Kafka ставка вернула HTTP 201. После остановки relay между ACK и отметкой в PostgreSQL физический повтор получил другой offset, `eventId` сохранился. В проверке девять записей журнала и одна сделка `4acfe2d5-49de-4176-a4f8-1d6dd5297625`. Ошибка DLQ удержала позицию до записи указателя. При утрате диапазона выполнен новый экспорт и запуск отдельной группы. Эффект потребителя в этой проверке сравнивался в памяти. Отдельные хранилища проверяются на следующих этапах.
+
+На схеме `0013` в [тестовом процессе](../tests/support/legacy-trades.cjs) создано четыре лота. Обновление и повторный импорт сохранили продление, действующий резерв и ID обеих сделок. Подмена архива отвергнута. [Версии и ограничения](evidence/compatibility.md) · [План SQL и окно повтора](decisions/0008-kafka-delivery.md).
+
+Для пяти команд ниже использован префикс `env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 NX_SKIP_NX_CACHE=true TF_RACE_SEED=454 TMPDIR=/tmp/opencode node scripts/evidence.mjs 'Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5'`. Также прошли `pnpm check:go`, `pnpm lint`, `node tools/architecture/check.mjs`, `node --test tests/architecture/*.test.*`, `node tests/support/broker.cjs` и `node tests/support/broker.cjs 3`. Внешний CI не запускался.
+
+`TF_STACK=gateb PROXY_PORT=28091 pnpm stack:up events`, затем с тем же `TF_STACK`: `pnpm stack:status`, `pnpm events:bootstrap`, `pnpm events:verify`, `pnpm events:export --consumer analytics`, `pnpm events:bootstrap-data --consumer analytics --generation g001 --archive <archive> --hash <hash>` и `pnpm stack:down`. Создано 12 топиков; на пустом стенде снимок подготовлен (`staged`, 0 частей), тома сохранены. Следующий шаг — передать обезличенный сигнал ленты отдельному процессу и проверить откат.
+
+```text
+TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:events | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-03 EV-04 EV-05 EV-06 EV-08 EV-09 | ["tests/integration/events/events.test.cjs#brokerOutage","tests/integration/events/events.test.cjs#ackCrash","tests/integration/events/events.test.cjs#ordering","tests/integration/events/recovery.cjs#quarantine","tests/integration/events/archive.test.cjs#upgrade","tests/integration/events/recovery.cjs#lostRange"]
+TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm events:check | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tests/contracts/events/events.test.mjs#EV-07: канонические суммы, версии, закрытый документ и совместимый читатель"]
+TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:go:contracts | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
+TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:go:race | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
+TF-RUN | sha256:36f4099f48377ba5c7eb2bdedfd05366dad7908dcbe8f81b1cdede5f659e2af6 | pnpm test:integration | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5 | pass | EV-01 EV-02 | ["tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/events/recipients.test.cjs#recipients","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/publisher-crash.test.cjs#outage"]
 ```

@@ -8,7 +8,7 @@ const { cli, api } = require("../../support/apps.cjs");
 const { broker } = require("../../support/broker.cjs");
 
 const { bootstrapTopics } = cli("@tradeflow/platform/cli");
-const { kafkaAdmin, kafkaProducer, kafkaConsumer, KafkaRelay, TimeService } =
+const { kafkaAdmin, kafkaProducer, kafkaConsumer, KafkaRelay, TimeService, queueSelection } =
   api("@tradeflow/platform");
 const { createApp } = api("./dist/main.js");
 const { fixture } = require("../../support/auction-fixture.cjs");
@@ -86,7 +86,7 @@ async function brokerOutage(b) {
 
       assert.equal(report.retry, 1);
       const { pending } = await f.one(
-        "SELECT count(*)::int pending FROM event_deliveries WHERE status='pending'",
+        "SELECT count(*)::int pending FROM event_deliveries WHERE status = 'pending'",
       );
 
       assert.equal(pending, 9);
@@ -126,7 +126,7 @@ async function ackCrash(b, f) {
       }),
     ]);
     assert.equal(
-      (await f.one("SELECT status FROM event_deliveries WHERE event_id=$1", [record.id])).status,
+      (await f.one("SELECT status FROM event_deliveries WHERE event_id = $1", [record.id])).status,
       "leased",
     );
   } finally {
@@ -138,6 +138,13 @@ async function ackCrash(b, f) {
 }
 
 async function ordering(b, f, record) {
+  const plan = (await f.rows(`EXPLAIN (COSTS OFF) ${queueSelection}`, [100]))
+    .map((row) => row["QUERY PLAN"])
+    .join("\n");
+
+  assert.match(plan, /LockRows/);
+  assert.match(plan, /Anti Join|SubPlan/);
+  console.log(plan);
   const relays = [
     new KafkaRelay(url("relay"), b.auth("relay")),
     new KafkaRelay(url("relay"), b.auth("relay")),
@@ -173,7 +180,12 @@ async function ordering(b, f, record) {
     }
 
     const rows = await f.rows(
-      `SELECT e.*,d.status,d.kafka_partition,d.kafka_offset FROM integration_events e JOIN event_deliveries d USING(event_id) ORDER BY stream,partition_key,stream_seq`,
+      `
+        SELECT e.*, d.status, d.kafka_partition, d.kafka_offset
+        FROM integration_events e
+        JOIN event_deliveries d USING (event_id)
+        ORDER BY stream, partition_key, stream_seq
+      `,
     );
 
     assert.equal(rows.length, 9);
@@ -240,6 +252,9 @@ async function main() {
       );
       for (const test of ["brokerOutage", "ackCrash", "ordering"])
         console.log("TF-CHECK tests/integration/events/events.test.cjs#" + test);
+      const { quarantine, lostRange } = require("./recovery.cjs");
+      await quarantine(b, f, rows, url);
+      await lostRange(b, f, url);
     } finally {
       await f.end();
     }
