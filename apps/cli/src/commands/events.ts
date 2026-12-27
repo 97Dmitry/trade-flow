@@ -119,6 +119,7 @@ export async function runEvents(command: string, args: string[]) {
         const r = spawnSync("/usr/local/bin/control", ["reconcile"], {
           input: JSON.stringify(expected),
           encoding: "utf8",
+          maxBuffer: 32 << 20,
           timeout: 300000,
           env: {
             CH_GENERATION: g,
@@ -128,7 +129,7 @@ export async function runEvents(command: string, args: string[]) {
           },
         });
 
-        if (r.status !== 0) {
+        if (r.error || r.status !== 0) {
           const msg = r.stderr?.trim() ?? "";
           if (
             /^control: MISMATCH conflicts=\d+ gaps=\d+(?: (?:bid|lot|deal|report):[0-9a-f-]{36}(?:,(?:bid|lot|deal|report):[0-9a-f-]{36}){0,7})?$/.test(

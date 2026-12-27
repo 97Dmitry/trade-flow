@@ -88,6 +88,79 @@ async function dimensions(ch, f, db, auth, active) {
 
   console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#dimensions");
   await closingAtBoundary(ch, db, auth, active, events);
+  await bidirectional(ch, f, db, auth, active, events);
+}
+
+function turnover(ch, gen, f) {
+  return ch.control(gen, "summary", [
+    f.accounts[0].orgId,
+    new Date(f.start).toISOString(),
+    new Date(f.start + 600000).toISOString(),
+  ]).sales.sumMinor;
+}
+
+async function bidirectional(ch, f, db, auth, active, events) {
+  const ids = new Map();
+  const duplicate = JSON.parse(JSON.stringify(events), (key, value) => {
+    if (!value || !["eventId", "auctionId", "bidId", "dealId", "winningBidId"].includes(key))
+      return value;
+    if (!ids.has(value)) ids.set(value, randomUUID());
+
+    return ids.get(value);
+  });
+  const extra = duplicate.find((e) => e.eventType === "BidAccepted");
+  const changes = [
+    (copy) => copy.push(...duplicate),
+    (copy) => copy.push(extra),
+    (copy) => copy.push({ ...copy[0], eventId: randomUUID(), aggregateVersion: "999" }),
+    (copy) => {
+      copy[0].eventId = randomUUID();
+    },
+    (_, deal) => {
+      deal.data.amountMinor = "11000001";
+    },
+    (_, deal) => {
+      deal.data.winningBidId = extra.data.bidId;
+    },
+    (_, deal) => {
+      deal.occurredAt = deal.data.settledAt = "2025-02-01T00:00:00.000Z";
+    },
+  ];
+
+  for (const [i, mutate] of changes.entries()) {
+    const isolated = `g012${i}`;
+    const copy = structuredClone(events);
+
+    mutate(
+      copy,
+      copy.find((e) => e.eventType === "DealSettled"),
+    );
+    ch.control(isolated, "migrate");
+    ch.control(isolated, "import", [], { events: copy });
+
+    if (i === 0) {
+      assert.deepEqual(await f.rows("SELECT sum(amount_minor)::text AS total FROM deals"), [
+        { total: "11000000" },
+      ]);
+      assert.equal(turnover(ch, isolated, f), "22000000");
+    }
+
+    await assert.rejects(
+      verifyAnalytics(
+        db,
+        auth,
+        "g0002",
+        async (expected) => ch.control(isolated, "reconcile", [], expected),
+        true,
+        true,
+      ),
+      /MISMATCH|ANALYTICS_/,
+    );
+    assert.deepEqual(await active(), ["g0001"]);
+    assert.equal(process.env.ANALYTICS_GENERATION, "g0001");
+  }
+
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#bidirectional");
 }
 
 // Те же идентификаторы событий, ставки и сделка. Меняем только закрытие:
@@ -141,6 +214,34 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
     const started = Date.now();
     const open = f.start + 200000 * (i + 1);
 
+    if (i === 1) {
+      for (const corrupt of [
+        (result) => delete result.proof,
+        (result) => result.proof.observed++,
+        (result) => result.proof.version++,
+        (result) => delete result.proof.additional,
+      ]) {
+        await assert.rejects(
+          verifyAnalytics(
+            db,
+            auth,
+            gen,
+            async (expected) => {
+              const result = ch.control(gen, "reconcile", [], expected);
+
+              corrupt(result);
+
+              return result;
+            },
+            true,
+            true,
+          ),
+          /ANALYTICS_/,
+        );
+        assert.deepEqual(await active(), ["g0002"]);
+      }
+    }
+
     f.clock(open);
     const { id } = await f.request(
       0,
@@ -182,14 +283,20 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
             assert(expected.eventIds.includes(pending.id));
             assert.equal(expected.lots.find((l) => l.id === id).status, "PUBLISHED");
             await f.request(1, `/auctions/${id}/bids`, "POST", { amountMinor: "10500" }, 201);
-            await f.request(2, `/auctions/${id}/bids`, "POST", { amountMinor: "11000" }, 201);
+            await f.request(
+              2,
+              `/auctions/${id}/bids`,
+              "POST",
+              { amountMinor: i === 0 ? "11000000" : "11000" },
+              201,
+            );
             f.clock(open + 121000);
             const sale = await f.closeNext();
 
             assert.deepEqual([sale.auctionId, sale.outcome], [id, "SOLD"]);
             const rows = await f.rows(
               `
-        SELECT event_id AS id
+        SELECT event_id AS id, payload
         FROM integration_events
         WHERE stream IN ('auctions','settlements')
           AND aggregate_id = $1
@@ -205,6 +312,13 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
             const current = ch.control(gen, "inspect");
 
             assert.equal(current.deals.length, expected.deals.length + 1);
+
+            if (!i) {
+              assert.equal(turnover(ch, gen, f), "22000000");
+              ch.control(gen, "import", [], { events: rows.map((r) => r.payload) });
+              assert.equal(turnover(ch, gen, f), "22000000");
+            }
+
             const ddl = kafkaAdmin(k.auth("ddl"));
 
             try {
@@ -233,6 +347,11 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
     );
 
     assert.equal(checked.deals, i + 1);
+    assert.equal(checked.batches, 1);
+    assert.equal(checked.additional, 4);
+    console.log(
+      `AN-06 ${gen}: additional=${checked.additional} batches=${checked.batches} elapsedMs=${Date.now() - started}`,
+    );
     assert.deepEqual(await active(), [gen]);
     assert.ok(Date.now() - started < 90000);
   }

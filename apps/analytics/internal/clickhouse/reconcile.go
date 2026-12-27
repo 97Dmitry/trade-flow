@@ -9,15 +9,17 @@ import (
 	"time"
 
 	"tradeflow.local/analytics/internal/analytics"
+	"tradeflow.local/analytics/internal/contracts"
 )
 
 type Reference struct {
-	Live     bool      `json:"live"`
-	EventIDs []string  `json:"eventIds"`
-	Bids     []Bid     `json:"bids"`
-	Deals    []Deal    `json:"deals"`
-	Lots     []Lot     `json:"lots"`
-	Controls []Control `json:"controls"`
+	Events   []contracts.Event `json:"events"`
+	Live     bool              `json:"live"`
+	EventIDs []string          `json:"eventIds"`
+	Bids     []Bid             `json:"bids"`
+	Deals    []Deal            `json:"deals"`
+	Lots     []Lot             `json:"lots"`
+	Controls []Control         `json:"controls"`
 	Reports  []struct {
 		ID      string            `json:"id"`
 		Summary analytics.Summary `json:"summary"`
@@ -51,18 +53,30 @@ func compare[T comparable](bad []string, kind string, expected, actual []T, key 
 
 // Reconcile runs in an offline tool. The serving process never accepts an
 // organization list, nor can it query the transactional database.
-func (r Reader) Reconcile(ctx context.Context, expected Reference) (map[string]int, error) {
-	if expected.Bids == nil || expected.Deals == nil || expected.Lots == nil || expected.Reports == nil || expected.Controls == nil || expected.Live != (expected.EventIDs != nil) {
+func (r Reader) Reconcile(ctx context.Context, expected Reference) (*Reconciliation, error) {
+	if expected.Events == nil || expected.Bids == nil || expected.Deals == nil || expected.Lots == nil || expected.Reports == nil || expected.Controls == nil || expected.Live != (expected.EventIDs != nil) {
 		return nil, errors.New("INCOMPLETE_REFERENCE")
 	}
-	s, err := r.Inspect(ctx)
+	before, err := r.revision(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if expected.Live {
-		if err := r.atSnapshot(ctx, expected, &s); err != nil {
+	// Неполный архив (есть baseline без событий) не допускается к переключению.
+	if before[1]|before[2]|before[3] != 0 {
+		return nil, errors.New("UNPROVEN_BASELINE")
+	}
+	s, proof, err := r.atSnapshot(ctx, expected)
+	if err != nil {
+		return nil, err
+	}
+	if !expected.Live {
+		actual, err := r.Inspect(ctx)
+		if err != nil {
 			return nil, err
 		}
+		actual.Gaps += s.Gaps + uint64(len(proof.Additional))
+		actual.Conflicts += s.Conflicts
+		s = actual
 	}
 	var bad []string
 	bad = compare(bad, "bid", expected.Bids, s.Bids, func(v Bid) string { return v.ID })
@@ -94,5 +108,9 @@ func (r Reader) Reconcile(ctx context.Context, expected Reference) (map[string]i
 	if len(bad) > 0 || s.Gaps+s.Conflicts > 0 {
 		return nil, fmt.Errorf("MISMATCH conflicts=%d gaps=%d %s", s.Conflicts, s.Gaps, strings.Join(bad, ","))
 	}
-	return map[string]int{"bids": len(s.Bids), "deals": len(s.Deals), "lots": len(s.Lots), "reports": len(expected.Reports), "controls": len(controls)}, nil
+	after, err := r.revision(ctx)
+	if err != nil || after[1]|after[2]|after[3] != 0 || !expected.Live && before != after {
+		return nil, errors.New("UNSTABLE_PROJECTION")
+	}
+	return &Reconciliation{Counts: map[string]int{"events": len(expected.Events), "bids": len(s.Bids), "deals": len(s.Deals), "lots": len(s.Lots), "reports": len(expected.Reports), "controls": len(controls)}, Proof: proof}, nil
 }

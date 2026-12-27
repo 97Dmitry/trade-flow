@@ -84,12 +84,13 @@ func run(ctx context.Context, args []string) (any, error) {
 			return nil, err
 		}
 		var expected store.Reference
-		decoder := json.NewDecoder(os.Stdin)
+		input := &io.LimitedReader{R: os.Stdin, N: (32 << 20) + 1}
+		decoder := json.NewDecoder(input)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&expected); err != nil {
 			return nil, err
 		}
-		if decoder.Decode(&struct{}{}) != io.EOF {
+		if decoder.Decode(&struct{}{}) != io.EOF || input.N == 0 {
 			return nil, errors.New("BAD_REFERENCE")
 		}
 		return r.Reconcile(ctx, expected)

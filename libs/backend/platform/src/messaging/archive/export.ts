@@ -277,10 +277,14 @@ export async function bootstrapData(
 
     try {
       const pending: string[] = [];
+      const archived: string[] = [];
 
       for await (const part of readArchive(path, digest)) {
         await apply(part);
         for (const id of part.pending) pending.push(id);
+        if (consumer === "analytics")
+          for (const event of part.events)
+            if (event.eventId[14] === "5") archived.push(event.eventId);
       }
 
       if (manifest.incomplete) throw Error("INCOMPLETE_HISTORY");
@@ -301,10 +305,10 @@ export async function bootstrapData(
         `
           UPDATE projection_runs
           SET state = 'catching_up', updated_at = clock_timestamp(),
-            pending_events = $2, staged_digest = $3
+            pending_events = $2, staged_digest = $3, archived_events = $4
           WHERE group_name = $1
         `,
-        [group, pending, staged],
+        [group, pending, staged, archived],
       );
       await db.query("COMMIT");
     } catch (error) {
