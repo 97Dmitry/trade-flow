@@ -36,7 +36,10 @@ const stages = new Map([
   ],
   ["3.1", ["test:analytics"]],
   ["3.2", ["test:search", "search:evaluate"]],
-  ["4.0", ["k8s:check", "k8s:test:core", "k8s:test:gitops", "k8s:test:profiles"]],
+  [
+    "4.0",
+    ["k8s:check", "k8s:test:headlamp", "k8s:test:core", "k8s:test:gitops", "k8s:test:profiles"],
+  ],
 ]);
 export const profiles = new Map([
   ["core", "demo:proof"],

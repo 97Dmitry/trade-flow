@@ -645,3 +645,43 @@ TF-RUN | sha256:30fef67409f0502c9c462c56f61fc628fdafefe42cd55cd5ba3b196e71b993e0
 TF-RUN | sha256:30fef67409f0502c9c462c56f61fc628fdafefe42cd55cd5ba3b196e71b993e0 | pnpm k8s:test:gitops | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8, OpenSearch 3.5.0, Chromium, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Argo CD 3.6.7 | pass | KUBE-09 | ["deploy/tests/gitops.mjs#gitopsRound","deploy/tests/gitops.mjs#resumeOperation"]
 TF-RUN | sha256:30fef67409f0502c9c462c56f61fc628fdafefe42cd55cd5ba3b196e71b993e0 | pnpm k8s:test:profiles | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, Go 1.27.5, ClickHouse 26.8, OpenSearch 3.5.0, Chromium, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Argo CD 3.6.7 | pass | KUBE-10 | ["deploy/tests/profiles.mjs#profileRounds","deploy/tests/projection-rollback.mjs#projectionRollback"]
 ```
+
+<a id="r36"></a>
+
+## R36 · 27.12.2026 · Headlamp для оператора стенда
+
+**Целевая проверка KUBE-01 и KUBE-11**, 20:14:21–20:19:24 UTC, `sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1`. `pnpm k8s:headlamp` открывает порт только на `127.0.0.1`. Для [удалённого входа](../deploy/README.md#headlamp) оператор отдельно открывает SSH-туннель. Сервер и оператор используют разные учётные записи. [Права оператора](../deploy/scripts/headlamp.mjs) ограничены пространством имён стенда. Для логов и удаления разрешены только имена Pod приложений, проверенные при входе по образу и цепочке владельцев.
+
+В первом запуске Chromium за 30 секунд не дождался события `load`. Проверка теперь ждёт готовности формы входа и появления конкретной реплики. На отдельном временном стенде проверены вход, восемь обновлений панели за 39 секунд и завершение команды через `Ctrl+C`.
+
+На новом одноразовом стенде `core` с Helm прошёл [headlampSession](../deploy/tests/headlamp.mjs): вход через форму в Chromium, события, CPU и память, логи и доступность кнопок `Show Logs` и `Delete`. Удаление `web` через API Headlamp в том же сеансе привело к замене Pod без изменения ревизии Helm. Для новой реплики доступ к логам и удалению закрыт до следующего входа. Запросы Secret, Pod чужого пространства имён и логов PostgreSQL получили HTTP 403. Проверка полномочий отклонила `exec`, чтение логов служебного Pod, удаление PostgreSQL, изменение Deployment и выдачу ролей. После выхода закрыт порт, удалены Job, файл токена с правами `0600`, учётная запись оператора, роль и её привязка.
+
+Пройдены 29 тестов развёртывания, включая `operatorPolicy`, и 202 архитектурных теста. В [матрице](TRACEABILITY.md) для этой версии полностью подтверждены **5 из 82 критериев**: BASE-01, BASE-06, BASE-07, KUBE-01 и KUBE-11. Для BASE-08 выполнена только архитектурная проверка. Полная приёмка [R35](#r35) с 81 из 81 критерия относится к версии до добавления Headlamp.
+
+```sh
+environment='Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0'
+pnpm k8s:budget --profile core --headlamp
+pnpm lint
+pnpm format:check
+node scripts/evidence.mjs "$environment" pnpm k8s:check
+node scripts/evidence.mjs "$environment" pnpm arch:check
+flock -n artifacts env -u TF_KIND -u TF_STACK -u KUBECONFIG -u DATABASE_URL -u REDIS_URL CI=true NX_NO_CLOUD=true NX_DAEMON=false NEXT_TELEMETRY_DISABLED=1 node scripts/evidence.mjs "$environment" pnpm k8s:test:headlamp
+node scripts/evidence.mjs --report arch:check=BASE-01,BASE-06,BASE-07,BASE-08 k8s:check=KUBE-01,KUBE-11 k8s:test:headlamp=KUBE-11 > artifacts/headlamp-report.md
+pnpm docs:generate
+cp -n docs/TRACEABILITY.md artifacts/traceability-r36.md
+pnpm docs:generate
+cmp artifacts/traceability-r36.md docs/TRACEABILITY.md
+sha256sum docs/TRACEABILITY.md
+pnpm docs:check
+git diff --check HEAD
+```
+
+Удалены три одноразовых стенда и 12 тегов тестовых сборок. Сохранены 39 прежних записей образов, 10 прежних томов и официальный образ Headlamp. `TF_KIND=gate40 pnpm k8s:status` до и после очистки подтвердил паузу и прежний выпуск.
+
+**Ограничения и следующий шаг.** При единственной реплике удаление Pod может прервать обслуживание: операция обходит PodDisruptionBudget. После принудительной остановки процесса может остаться локальный файл токена. Отдельно проверить SSH-туннель, вход на стенде Argo CD и отзыв доступа по истечении 30 минут при аварийном выходе. Полный прогон и нагрузочные профили отложены до отдельного запроса.
+
+```text
+TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm arch:check | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | BASE-01 BASE-06 BASE-07 BASE-08 | ["tests/architecture/delivery.test.mjs#BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub","tests/architecture/nx-graph.test.mjs#BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера","tests/architecture/go-project.test.mjs#BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета","tests/architecture/nx-graph.test.mjs#свежий граф Nx: все проекты, теги и зависимости, включая web → contracts","tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs.test.mjs#BASE-07: из README доступны путь ставки, full, проверка отказа и измерения","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон","tests/architecture/platform.test.mjs#BASE-08: версия, профиль и обязательные команды проверяются до старта стенда"]
+TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm k8s:check | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | KUBE-01 KUBE-11 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles","deploy/tests/headlamp.test.mjs#operatorPolicy"]
+TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm k8s:test:headlamp | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | KUBE-11 | ["deploy/tests/headlamp.mjs#headlampSession"]
+```

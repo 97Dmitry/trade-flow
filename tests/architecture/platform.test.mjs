@@ -35,8 +35,9 @@ test("v4.0: Helm, GitOps и отдельные профили требуют с�
   const commands = plan("4.0");
   const checks = requireChecks("4.0", commands);
 
-  assert.deepEqual(commands.slice(0, -4), plan("3.2"));
-  assert.deepEqual([...checks.get("k8s:check")], ["KUBE-01"]);
+  assert.deepEqual(commands.slice(0, -5), plan("3.2"));
+  assert.deepEqual([...checks.get("k8s:check")], ["KUBE-01", "KUBE-11"]);
+  assert.deepEqual([...checks.get("k8s:test:headlamp")], ["KUBE-11"]);
   assert.equal(checks.get("k8s:test:core").size, 7);
   assert.deepEqual([...checks.get("k8s:test:gitops")], ["KUBE-09"]);
   assert.deepEqual([...checks.get("k8s:test:profiles")], ["KUBE-10"]);

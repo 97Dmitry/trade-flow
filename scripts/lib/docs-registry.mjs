@@ -556,6 +556,13 @@ export const registry = [
     ["deploy/tests/profiles.mjs", "profileRounds", "pnpm k8s:test:profiles"],
     ["deploy/tests/projection-rollback.mjs", "projectionRollback", "pnpm k8s:test:profiles"],
   ],
+  [
+    "KUBE-11",
+    "deploy/scripts/headlamp.mjs",
+    "operatorAccess",
+    ["deploy/tests/headlamp.test.mjs", "operatorPolicy", "pnpm k8s:check"],
+    ["deploy/tests/headlamp.mjs", "headlampSession", "pnpm k8s:test:headlamp"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

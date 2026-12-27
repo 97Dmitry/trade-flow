@@ -3,6 +3,7 @@ import { candidate, deploy, down, estimate, rollback, smoke, status, up } from "
 import { application, gitops, pauseGit, revertGit, stateOf, updateGit } from "./gitops.mjs";
 import { verifiedBackup } from "./backup.mjs";
 import { report } from "./report.mjs";
+import { withHeadlamp } from "./headlamp-session.mjs";
 
 const opts = parseArgs(process.argv.slice(2));
 
@@ -15,6 +16,9 @@ else {
 
   try {
     switch (opts.command) {
+      case "headlamp":
+        await withHeadlamp(c, opts.port);
+        break;
       case "gitops":
         await gitops(c);
         report(c, "startup");

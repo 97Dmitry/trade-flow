@@ -119,6 +119,8 @@ TF_STACK=demo pnpm stack:status
 
 Начните с `pnpm k8s:check` и `pnpm k8s:budget --profile core`. Команда `TF_KIND=demo pnpm k8s:up --profile core` создаёт стенд Helm на `http://127.0.0.1:18091`. Вместо `core` можно выбрать `events`, `analytics`, `search` или `full`. Для отдельного стенда под управлением Argo CD выполните `TF_KIND=gitdemo pnpm k8s:gitops --port 18092`. Указывайте `TF_KIND` нужного стенда при каждом вызове. [Требования, профили и остановка](deploy/README.md) · [Откат выпуска](docs/runbooks/cluster-rollback.md).
 
+На работающем стенде `TF_KIND=demo pnpm k8s:headlamp` открывает [панель оператора](deploy/README.md#headlamp) на 30 минут. В ней можно посмотреть загрузку Pod, прочитать логи приложения и заменить реплику. Вход с хоста или через SSH-туннель.
+
 ## Границы демо
 
 Стенд рассчитан на локальную работу. Рубли виртуальные, платёжного провайдера и подтверждения почты нет. Не открывайте стенд для внешнего доступа. Для заполнения каталога другими лотами есть `docker compose run --rm --no-deps tools demo:catalog`.

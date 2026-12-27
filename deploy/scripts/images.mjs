@@ -3,6 +3,18 @@ import { version } from "../../scripts/lib/docs-version.mjs";
 import { load } from "./addons.mjs";
 import { docker, random, run } from "./local.mjs";
 
+export function applicationImages(profile) {
+  const images = { api: "api", web: "web", worker: "worker" };
+  if (profile !== "core")
+    Object.assign(images, { relay: "worker", "notifications-delivery": "notifications-delivery" });
+  if (["analytics", "full"].includes(profile))
+    Object.assign(images, { "analytics-api": "analytics", "analytics-consumer": "analytics" });
+  if (["search", "full"].includes(profile))
+    Object.assign(images, { search: "search-reader", "search-indexer": "search-indexer" });
+
+  return images;
+}
+
 export function targets(profile) {
   const services = ["api", "worker", "cli", "web"];
   if (profile !== "core") services.push("notifications-delivery");

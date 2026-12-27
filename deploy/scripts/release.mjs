@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { statfsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { build, verifyLocalImages } from "./images.mjs";
+import { applicationImages, build, verifyLocalImages } from "./images.mjs";
 import { prepare } from "./addons.mjs";
 import { budget, values } from "./render.mjs";
 import { checkDocker, docker, random } from "./local.mjs";
@@ -185,13 +185,8 @@ export function revision(c) {
 
 export function checkImages(c, release, writer = release) {
   const apps = c.get("deployments", "-l", "tradeflow.local/tier=application").items;
-  const images = { api: "api", web: "web", worker: "worker" };
-  if (c.s.profile !== "core")
-    Object.assign(images, { relay: "worker", "notifications-delivery": "notifications-delivery" });
-  if (["analytics", "full"].includes(c.s.profile))
-    Object.assign(images, { "analytics-api": "analytics", "analytics-consumer": "analytics" });
-  if (["search", "full"].includes(c.s.profile))
-    Object.assign(images, { search: "search-reader", "search-indexer": "search-indexer" });
+  const images = applicationImages(c.s.profile);
+
   assert.deepEqual(
     apps.map((a) => a.metadata.name).sort(),
     Object.keys(images).sort(),

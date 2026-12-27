@@ -5,6 +5,11 @@ import { run } from "./local.mjs";
 
 export { profiles };
 
+export const headlampResources = {
+  requests: { cpu: "100m", memory: "128Mi" },
+  limits: { cpu: "500m", memory: "384Mi" },
+};
+
 export function values(
   chart,
   {
@@ -143,6 +148,12 @@ export function budget(opts = {}, host) {
     reserve.system.cpuMilli += 1000;
     reserve.system.memoryMiB += 2048;
     reserve.imagesMiB += 3072;
+  }
+
+  if (opts.headlamp) {
+    add(peak, headlampResources.requests, 1);
+    add(peakLimits, headlampResources.limits, 1);
+    reserve.imagesMiB += 512;
   }
 
   const required = {
