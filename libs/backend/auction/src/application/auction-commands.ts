@@ -54,7 +54,11 @@ export class AuctionCommands {
           entityId: auction.id,
           changes: { ...command.body },
         });
-        if (auction.event) await tx.outbox.append(auction.event);
+
+        if (auction.event) {
+          await tx.outbox.append(auction.event);
+          await tx.integration.append(auction);
+        }
 
         return project(auction.state, new Date(now));
       },

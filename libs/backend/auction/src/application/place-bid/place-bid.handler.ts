@@ -72,8 +72,16 @@ export class PlaceBidHandler {
       changes: { bidId, amountMinor, ordinal },
     });
     const eventId = await tx.outbox.append(auction.event, wallets);
+
+    await tx.integration.append(auction, decision.accepted);
     if (release)
-      await tx.notifications.record({ kind: "OUTBID", auctionId, orgId: release.orgId, eventId });
+      await tx.notifications.record({
+        kind: "OUTBID",
+        auctionId,
+        orgId: release.orgId,
+        eventId,
+        version: auction.state.version,
+      });
 
     return {
       auctionId,

@@ -36,11 +36,126 @@ async function state() {
     "notifications",
     "deals",
     "auction_participants",
+    "integration_events",
+    "event_deliveries",
+    "event_sequences",
   ]) {
-    result[name] = await db.query(`SELECT * FROM ${name} ORDER BY 1`);
+    result[name] = await db.query(`SELECT * FROM ${name} ORDER BY 1, 2`);
   }
 
   return result;
+}
+
+async function facts(s, lot) {
+  const rows = s.integration_events.filter((e) => e.aggregate_id === lot.id);
+  const stream = (name) =>
+    rows
+      .filter((e) => e.stream === name)
+      .sort((a, b) => Number(a.stream_seq) - Number(b.stream_seq));
+  const auction = stream("auctions");
+  const search = stream("search-documents");
+
+  assert.equal(auction.length, lot.bid_count + 1 + Number(lot.status !== "PUBLISHED"));
+  assert.equal(search.length, auction.length);
+  assert.equal(stream("settlements").length, Number(lot.status === "SOLD"));
+  const [info] = await db.query(
+    `
+      SELECT c.code, o.name
+      FROM categories c, organizations o
+      WHERE c.id = $1
+        AND o.id = $2
+    `,
+    [lot.category_id, lot.seller_org_id],
+  );
+
+  for (const row of rows) {
+    const event = row.payload;
+
+    assert.equal(row.event_id, event.eventId);
+    assert.equal(row.partition_key, lot.id);
+    assert.equal(event.occurredAt, row.occurred_at.toISOString());
+    assert.equal(event.aggregateVersion, row.aggregate_version);
+    assert.equal(event.auctionId, lot.id);
+    assert.equal(
+      s.event_deliveries.filter((d) => d.event_id === row.event_id && d.status === "pending")
+        .length,
+      1,
+    );
+  }
+
+  for (const [i, row] of auction.entries()) {
+    assert.equal(row.stream_seq, String(i + 1));
+    assert.equal(search[i].stream_seq, String(i + 1));
+    const { snapshot, ...data } = row.payload.data;
+
+    assert.equal(snapshot.categoryCode, info.code);
+    assert.equal(snapshot.sellerOrgId, lot.seller_org_id);
+    assert.equal(row.aggregate_version, String(i + 2));
+    assert.equal(search[i].aggregate_version, row.aggregate_version);
+    const doc = search[i].payload.data;
+    if (snapshot.status === "PUBLISHED") {
+      assert.deepEqual(doc, {
+        visible: true,
+        document: {
+          title: lot.title,
+          description: lot.description,
+          sellerName: info.name,
+          publishedAt: lot.published_at.toISOString(),
+          categoryCode: info.code,
+          city: lot.city,
+          status: snapshot.status,
+          startsAt: snapshot.startsAt,
+          endsAt: snapshot.endsAt,
+          startMinor: lot.start_minor,
+          currentMinor: snapshot.currentMinor,
+          bidCount: i,
+        },
+      });
+    } else assert.deepEqual(doc, { visible: false });
+
+    if (!i) {
+      assert.equal(row.event_type, "AuctionPublished");
+      assert.equal(snapshot.currentMinor, null);
+      assert.equal(snapshot.bidCount, 0);
+      assert.equal(row.payload.occurredAt, lot.published_at.toISOString());
+    } else if (i <= lot.bid_count) {
+      const bid = s.bids.find((b) => b.auction_id === lot.id && b.ordinal === i);
+
+      assert.equal(row.event_type, "BidAccepted");
+      assert.equal(row.business_ref, bid.id);
+      assert.equal(snapshot.endsAt, bid.new_ends_at.toISOString());
+      assert.equal(snapshot.currentMinor, bid.amount_minor);
+      assert.deepEqual(data, {
+        bidId: bid.id,
+        bidderOrgId: bid.bidder_org_id,
+        ordinal: i,
+        amountMinor: bid.amount_minor,
+        acceptedAt: bid.accepted_at.toISOString(),
+        previousEndsAt: bid.previous_ends_at.toISOString(),
+      });
+    } else if (lot.status === "CANCELLED") assert.equal(row.event_type, "AuctionCancelled");
+    else {
+      assert.equal(row.event_type, "AuctionClosed");
+      assert.equal(data.closedAt, lot.settled_at.toISOString());
+      assert.equal(data.winningBidId, lot.leading_bid_id);
+    }
+  }
+
+  if (lot.status === "SOLD") {
+    const deal = s.deals.find((d) => d.auction_id === lot.id);
+    const [settled] = stream("settlements");
+
+    assert.equal(settled.business_ref, deal.id);
+    assert.deepEqual(settled.payload.data, {
+      dealId: deal.id,
+      winningBidId: deal.winning_bid_id,
+      sellerOrgId: deal.seller_org_id,
+      buyerOrgId: deal.buyer_org_id,
+      amountMinor: deal.amount_minor,
+      settledAt: deal.settled_at.toISOString(),
+    });
+    assert.equal(settled.payload.occurredAt, deal.settled_at.toISOString());
+  }
 }
 
 async function main() {
@@ -158,6 +273,7 @@ async function main() {
       const s = await state();
       const lot = s.auctions.find((x) => x.id === auctionId);
 
+      await facts(s, lot);
       assert.equal(lot.status, e.status);
       assert.equal(+lot.ends_at - start, e.endsAtMs);
       assert.equal(lot.bid_count, e.bidCount);
@@ -234,6 +350,11 @@ async function main() {
       ).body;
 
       noDeal.push(id);
+      assert.equal(
+        (await db.query("SELECT event_id FROM integration_events WHERE aggregate_id = $1", [id]))
+          .length,
+        0,
+      );
       assert.equal((await command("PUBLISH_AUCTION", { expectedVersion: 1 }, id)).status, 200);
 
       if (cancel)
@@ -261,8 +382,15 @@ async function main() {
       });
 
       assert.equal(details.status, cancel ? "CANCELLED" : "UNSOLD");
+      const checked = await state();
+
+      await facts(
+        checked,
+        checked.auctions.find((a) => a.id === id),
+      );
     }
 
+    console.log("EV-02: 20 копий команды, один BidAccepted; ID, цены и времена сверены с БД");
     await require("../reporting/reports.test.cjs").reports(round, noDeal);
     await db.initialize();
     const { id } = (await command("CREATE_AUCTION", { title: "Новый лот" })).body;

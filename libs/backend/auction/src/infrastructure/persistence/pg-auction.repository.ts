@@ -21,7 +21,12 @@ export class PgAuctionRepository implements AuctionRepository {
 
     try {
       const [row] = await this.manager.query<AuctionEntity[]>(
-        "SELECT * FROM auctions WHERE id=$1 FOR UPDATE",
+        `
+          SELECT *
+          FROM auctions
+          WHERE id = $1
+          FOR UPDATE
+        `,
         [id],
       );
 
@@ -34,18 +39,27 @@ export class PgAuctionRepository implements AuctionRepository {
   }
 
   async lockNextDue() {
-    const [row] = await this.manager.query<
-      AuctionEntity[]
-    >(`SELECT * FROM auctions WHERE status='PUBLISHED'
-      AND ends_at<=statement_timestamp() AND (next_retry_at IS NULL OR next_retry_at<=statement_timestamp())
-      ORDER BY ends_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`);
+    const [row] = await this.manager.query<AuctionEntity[]>(`
+      SELECT *
+      FROM auctions
+      WHERE status = 'PUBLISHED'
+        AND ends_at <= statement_timestamp()
+        AND (
+          next_retry_at IS NULL
+          OR next_retry_at <= statement_timestamp()
+        )
+      ORDER BY ends_at, id
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    `);
 
     return row ? AuctionAggregate.restore(auctionState(row)) : null;
   }
 
   async hasCategory(categoryId: string) {
     return (
-      (await this.manager.query("SELECT 1 FROM categories WHERE id=$1", [categoryId])).length === 1
+      (await this.manager.query("SELECT 1 FROM categories WHERE id = $1", [categoryId])).length ===
+      1
     );
   }
 
@@ -53,7 +67,12 @@ export class PgAuctionRepository implements AuctionRepository {
     if (!auction.state.leadingBidId) return null;
 
     const [row] = await this.manager.query<BidEntity[]>(
-      `SELECT id,bidder_org_id,amount_minor,ordinal FROM bids WHERE id=$1 AND auction_id=$2`,
+      `
+        SELECT id, bidder_org_id, amount_minor, ordinal
+        FROM bids
+        WHERE id = $1
+          AND auction_id = $2
+      `,
       [auction.state.leadingBidId, auction.id],
     );
     if (!row) throw new HoldInvariantError("missing leader");
@@ -126,8 +145,20 @@ export class PgAuctionRepository implements AuctionRepository {
     const { auction, accepted, acceptedAt, previousEndsAt, endsAt } = result;
 
     await this.manager.query(
-      `INSERT INTO bids(id,auction_id,bidder_org_id,actor_id,amount_minor,ordinal,accepted_at,previous_ends_at,new_ends_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      `
+        INSERT INTO bids (
+          id,
+          auction_id,
+          bidder_org_id,
+          actor_id,
+          amount_minor,
+          ordinal,
+          accepted_at,
+          previous_ends_at,
+          new_ends_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `,
       [
         accepted.bidId,
         auction.id,
@@ -141,17 +172,32 @@ export class PgAuctionRepository implements AuctionRepository {
       ],
     );
     await this.manager.query(
-      `INSERT INTO auction_participants(auction_id,org_id,alias_no) VALUES($1,$2,$3)
-       ON CONFLICT (auction_id,org_id) DO NOTHING`,
+      `
+        INSERT INTO auction_participants (auction_id, org_id, alias_no)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (auction_id, org_id) DO NOTHING
+      `,
       [auction.id, accepted.orgId, accepted.ordinal],
     );
   }
 
   async recordDeal({ auction, winner, settledAt }: Settlement, transactionId: string) {
     if (!winner) throw new Error("FIN-04: missing winner");
-    await this.manager.query(
-      `INSERT INTO deals(auction_id,winning_bid_id,seller_org_id,buyer_org_id,amount_minor,journal_transaction_id,settled_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7)`,
+
+    const rows = await this.manager.query<{ id: string; settled_at: Date; amount_minor: string }[]>(
+      `
+        INSERT INTO deals (
+          auction_id,
+          winning_bid_id,
+          seller_org_id,
+          buyer_org_id,
+          amount_minor,
+          journal_transaction_id,
+          settled_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING id, settled_at, amount_minor
+      `,
       [
         auction.id,
         winner.bidId,
@@ -162,12 +208,33 @@ export class PgAuctionRepository implements AuctionRepository {
         new Date(settledAt),
       ],
     );
+    const [deal] = rows;
+    if (
+      rows.length !== 1 ||
+      !deal ||
+      deal.settled_at.getTime() !== settledAt ||
+      deal.amount_minor !== winner.price.toString()
+    )
+      throw new Error("FIN-04: inconsistent deal");
+
+    return {
+      dealId: deal.id,
+      settledAt: deal.settled_at.getTime(),
+      amountMinor: deal.amount_minor,
+    };
   }
 
   async retry(id: string, reason: string, delayMs: number) {
     await this.manager.query(
-      `UPDATE auctions SET next_retry_at=clock_timestamp()+$3::integer * interval '1 millisecond',last_close_error=$2
-       WHERE id=$1 AND status='PUBLISHED' AND ends_at<=statement_timestamp()`,
+      `
+        UPDATE auctions
+        SET
+          next_retry_at = clock_timestamp() + $3::integer * interval '1 millisecond',
+          last_close_error = $2
+        WHERE id = $1
+          AND status = 'PUBLISHED'
+          AND ends_at <= statement_timestamp()
+      `,
       [id, reason, delayMs],
     );
   }

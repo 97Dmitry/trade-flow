@@ -18,4 +18,4 @@
 
 Возобновить закрытие двумя обработчиками. После фиксации с другого подключения видны `SOLD`, победитель А, одна сделка и [один расчёт](../ledger/settlement.md). Повторное закрытие ничего не меняет. Повторить с лотом без ставок: `UNSOLD`, нет сделки и `SETTLE`. Момент окончания и момент расчёта могут различаться.
 
-[Срок и продление](lifecycle.md#deadline) · [Обработчик закрытия](../../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L17) · [Конкурентное закрытие](../../tests/integration/auctions/races.test.cjs#L231) · [Карта сценариев](../README.md)
+[Срок и продление](lifecycle.md#deadline) · [Обработчик закрытия](../../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L19) · [Конкурентное закрытие](../../tests/integration/auctions/races.test.cjs#L231) · [Карта сценариев](../README.md)

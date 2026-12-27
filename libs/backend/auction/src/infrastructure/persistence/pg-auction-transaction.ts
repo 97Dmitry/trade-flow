@@ -19,6 +19,7 @@ import {
   type AuctionAction,
 } from "../../application/ports/auction-transaction.port";
 import { publishChanges } from "../events/auction-outbox.mapper";
+import { appendTransition } from "../events/integration.mapper";
 import { PgAuctionRepository } from "./pg-auction.repository";
 import { commandKey } from "./command-receipt";
 import type { AuctionFailure } from "../../application/ports/auction-transaction.port";
@@ -51,7 +52,8 @@ export class PgAuctionTransactions extends AuctionTransactions {
       outbox: { append: (event, wallets) => publishChanges(m, this.outbox, event, wallets) },
       audit: { append: (entry) => this.audit.log({ ...entry, entityType: "auction" }, m) },
       lockAndCheckMembership: (actor, org) => isActiveMember(m, actor, org),
-      notifications: { record: (notice) => notifyParticipants(m, notice) },
+      notifications: { record: (...notices) => notifyParticipants(m, ...notices) },
+      integration: { append: (lot, bid, deal) => appendTransition(m, lot, bid, deal) },
     };
   }
 

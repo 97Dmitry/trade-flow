@@ -29,7 +29,7 @@ Idempotency-Key: <UUID намерения>
 {"amountMinor":"10500000"}
 ```
 
-При успехе `201` возвращает [квитанцию](../libs/backend/auction/src/application/place-bid/place-bid.handler.ts#L78). В этом примере шаг равен 5 000 ₽, до окончания остаётся 80 секунд.
+При успехе `201` возвращает [квитанцию](../libs/backend/auction/src/application/place-bid/place-bid.handler.ts#L86). В этом примере шаг равен 5 000 ₽, до окончания остаётся 80 секунд.
 
 ```json
 {

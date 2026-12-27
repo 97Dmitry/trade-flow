@@ -1,8 +1,8 @@
 import type { LedgerOperations } from "@tradeflow/ledger";
 import type { ParticipantNotice } from "@tradeflow/notifications";
 import type { CommandReceipt } from "@tradeflow/platform";
-import type { AuctionChanged } from "../../domain";
-import type { AuctionRepository } from "./auction-repository.port";
+import type { AuctionChanged, AuctionAggregate, Leader } from "../../domain";
+import type { AuctionRepository, RecordedDeal } from "./auction-repository.port";
 
 export interface AuctionAudit {
   actorId: string | null;
@@ -20,7 +20,10 @@ export interface AuctionTransaction {
   newId(): string;
   lockAndCheckMembership(actorId: string, orgId: string): Promise<boolean>;
   audit: { append(entry: AuctionAudit): Promise<void> };
-  notifications: { record(event: ParticipantNotice): Promise<void> };
+  notifications: { record(...events: ParticipantNotice[]): Promise<void> };
+  integration: {
+    append(auction: AuctionAggregate, bid?: Leader, deal?: RecordedDeal): Promise<void>;
+  };
   outbox: {
     append(
       event: AuctionChanged | null,

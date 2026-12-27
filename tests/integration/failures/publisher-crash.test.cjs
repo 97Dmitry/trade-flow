@@ -87,8 +87,13 @@ async function outage() {
 
     assert.ok(correlation);
     const [context] = await db.query(
-      `SELECT count(*)::int events FROM outbox o JOIN audit_log a
-      ON a.request_id=o.correlation_id WHERE a.action='BID_ACCEPTED' AND a.request_id=$1`,
+      `
+        SELECT count(*)::int events
+        FROM outbox o
+        JOIN audit_log a ON a.request_id = o.correlation_id
+        WHERE a.action = 'BID_ACCEPTED'
+          AND a.request_id = $1
+      `,
       [correlation],
     );
 
@@ -98,23 +103,46 @@ async function outage() {
     );
     const snapshot = async () =>
       db.query(
-        `SELECT a.status,a.version,h.status hold,
-      (SELECT count(*)::int FROM deals WHERE auction_id=a.id) deals,
-      (SELECT count(*)::int FROM journal_transactions WHERE kind='SETTLE' AND auction_id=a.id) settlements
-      FROM auctions a JOIN holds h ON h.auction_id=a.id WHERE a.id=$1`,
+        `
+          SELECT
+            a.status,
+            a.version,
+            h.status hold,
+            (
+              SELECT count(*)::int
+              FROM deals
+              WHERE auction_id = a.id
+            ) deals,
+            (
+              SELECT count(*)::int
+              FROM integration_events
+              WHERE aggregate_id = a.id
+            ) facts,
+            (
+              SELECT count(*)::int
+              FROM journal_transactions
+              WHERE kind = 'SETTLE'
+                AND auction_id = a.id
+            ) settlements
+          FROM auctions a
+          JOIN holds h ON h.auction_id = a.id
+          WHERE a.id = $1
+        `,
         [auctionId],
       );
     const before = await snapshot();
 
     assert.deepEqual(before, [
-      { status: "PUBLISHED", version: 3, hold: "ACTIVE", deals: 0, settlements: 0 },
+      { status: "PUBLISHED", version: 3, hold: "ACTIVE", deals: 0, settlements: 0, facts: 4 },
     ]);
     await interrupt("settle");
+    assert.deepEqual(await snapshot(), before);
+    await interrupt("deal");
     assert.deepEqual(await snapshot(), before);
     assert.ok((await reconcile()).ok);
     await interrupt("committed");
     assert.deepEqual(await snapshot(), [
-      { status: "SOLD", version: 4, hold: "CAPTURED", deals: 1, settlements: 1 },
+      { status: "SOLD", version: 4, hold: "CAPTURED", deals: 1, settlements: 1, facts: 7 },
     ]);
     assert.ok((await reconcile()).ok);
     const publisher = new OutboxPublisher(app.get(OutboxService));
@@ -127,12 +155,14 @@ async function outage() {
       publisher.onModuleDestroy();
     }
 
-    const delayed = await db.query(`SELECT * FROM outbox WHERE aggregate_id=$1`, [auctionId]);
+    const delayed = await db.query(`SELECT * FROM outbox WHERE aggregate_id = $1`, [auctionId]);
 
     assert.equal(delayed.length, 3);
     assert.ok(delayed.every((e) => !e.published_at));
     assert.ok(delayed.some((e) => e.last_error === "BROKER_UNAVAILABLE"));
-    console.log("FAIL-04: два SIGKILL, откат внутри SETTLE и единственный расчёт после commit");
+    console.log(
+      "FAIL-04: три SIGKILL, откат внутри SETTLE и после сделки, единственный расчёт после commit",
+    );
     console.log("TF-CHECK tests/integration/failures/publisher-crash.test.cjs#outage");
   } finally {
     await app.close();
@@ -146,12 +176,24 @@ async function recover() {
 
   try {
     const [sold] = await db.query(
-      `SELECT * FROM outbox WHERE stream='auction' AND payload->>'reason'='SOLD' AND published_at IS NULL`,
+      `
+        SELECT *
+        FROM outbox
+        WHERE stream = 'auction'
+          AND payload ->> 'reason' = 'SOLD'
+          AND published_at IS NULL
+      `,
     );
     const results = () =>
-      db.query(`SELECT id FROM notifications WHERE source_event_id=$1 ORDER BY id`, [
-        sold.event_id,
-      ]);
+      db.query(
+        `
+          SELECT id
+          FROM notifications
+          WHERE source_event_id = $1
+          ORDER BY id
+        `,
+        [sold.event_id],
+      );
     const before = await results();
 
     assert.equal(before.length, 2);
@@ -163,7 +205,7 @@ async function recover() {
     await observer.subscribe("stream:auction");
     await interrupt("published", sold.event_id);
     assert.equal(deliveries, 1);
-    const [leased] = await db.query("SELECT * FROM outbox WHERE event_id=$1", [sold.event_id]);
+    const [leased] = await db.query("SELECT * FROM outbox WHERE event_id = $1", [sold.event_id]);
 
     assert.ok(!leased.published_at && leased.lease_token);
     publisher = new OutboxPublisher(new OutboxService(new TimeService()));
@@ -176,7 +218,14 @@ async function recover() {
       assert.ok(Date.now() < end, "Outbox recovery timed out");
     } while (
       deliveries < 2 ||
-      (await db.query(`SELECT 1 FROM outbox WHERE published_at IS NULL LIMIT 1`)).length
+      (
+        await db.query(`
+          SELECT 1
+          FROM outbox
+          WHERE published_at IS NULL
+          LIMIT 1
+        `)
+      ).length
     );
 
     assert.equal(deliveries, 2);

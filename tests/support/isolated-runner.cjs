@@ -140,6 +140,9 @@ async function main() {
 
   if (process.argv.includes("--race")) return node("tests/integration/auctions/races.test.cjs");
   if (process.argv.includes("--proof")) return node("tests/demo/demo-proof.cjs");
+  if (process.argv.includes("--recipients"))
+    return node("tests/integration/events/recipients.test.cjs");
+  if (process.argv.includes("--facts")) return node("tests/integration/auctions/golden.test.cjs");
   if (process.argv.includes("--schedule"))
     return node("tests/integration/ledger/schedule.test.cjs");
   node("tests/integration/auctions/idempotency.test.cjs");
@@ -174,6 +177,7 @@ async function main() {
   node("tests/integration/failures/publisher-crash.test.cjs", "recover");
   node("tests/integration/auctions/races.test.cjs");
   node("tests/integration/failures/transaction-rollback.test.cjs");
+  node("tests/integration/events/recipients.test.cjs");
   node("tests/integration/ledger/reconciliation.test.cjs");
 }
 

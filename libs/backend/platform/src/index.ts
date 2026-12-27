@@ -11,3 +11,5 @@ export * from "./telemetry";
 export * from "./idempotency/command-receipt";
 export { PgIdempotencyStore } from "./idempotency/pg-idempotency-store";
 export { fingerprint } from "./idempotency/fingerprint";
+export { appendIntegration } from "./messaging/integration-log";
+export type { IntegrationEvent, NotificationRecorded, Snapshot } from "@tradeflow/contracts/events";

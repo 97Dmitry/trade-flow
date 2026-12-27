@@ -67,8 +67,8 @@ TradeFlow — модульный монолит с одной схемой Postg
 
 ## Закрытие лота и расчёт
 
-1. Worker [выбирает один лот](../libs/backend/auction/src/infrastructure/persistence/pg-auction.repository.ts#L36) в порядке `ends_at, id` через `LIMIT 1 FOR UPDATE SKIP LOCKED`. Занятые строки и отложенные повторы пропускаются. После успешного закрытия [цикл](../apps/worker/src/runtime/poll.ts) сразу ищет следующий лот, иначе ждёт 500 мс. Каждый экземпляр обрабатывает один лот за транзакцию.
-2. [CloseAuctionHandler](../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L17) читает лидера, блокирует кошельки продавца и победителя по UUID, проверяет резерв и заново сверяет срок с временем БД. Продлённый лот остаётся открытым. Без ставок фиксируется `UNSOLD`.
+1. Worker [выбирает один лот](../libs/backend/auction/src/infrastructure/persistence/pg-auction.repository.ts#L41) в порядке `ends_at, id` через `LIMIT 1 FOR UPDATE SKIP LOCKED`. Занятые строки и отложенные повторы пропускаются. После успешного закрытия [цикл](../apps/worker/src/runtime/poll.ts) сразу ищет следующий лот, иначе ждёт 500 мс. Каждый экземпляр обрабатывает один лот за транзакцию.
+2. [CloseAuctionHandler](../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L19) читает лидера, блокирует кошельки продавца и победителя по UUID, проверяет резерв и заново сверяет срок с временем БД. Продлённый лот остаётся открытым. Без ставок фиксируется `UNSOLD`.
 3. При продаже журнал переводит резерв в `CAPTURED` и проводит `SETTLE` со ссылкой на лот. Контекст `auction` записывает ID операции в сделку. Итог, версия, аудит, персональные уведомления и событие outbox фиксируются вместе.
 
 До фиксации исхода просроченный лот виден в фазе `SETTLING`. При ошибке транзакция откатывается, резерв сохраняется. [Задание worker](../apps/worker/src/jobs/close-due-auctions.job.ts) отдельно записывает причину и откладывает повтор на пять секунд. Другие лоты продолжают закрываться. Задержку `settledAt − endsAt` измеряют только после успешной фиксации.

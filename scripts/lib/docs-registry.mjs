@@ -242,6 +242,20 @@ export const registry = [
     ["scripts/restore.mjs", "verifyRestore", "pnpm test:smoke"],
   ],
   [
+    "EV-01",
+    `${backend}/platform/src/messaging/integration-log.ts`,
+    "appendIntegration",
+    rollback,
+    integration("events/recipients", "recipients"),
+  ],
+  [
+    "EV-02",
+    `${backend}/auction/src/infrastructure/events/integration.mapper.ts`,
+    "appendTransition",
+    golden,
+    integration("failures/publisher-crash", "outage"),
+  ],
+  [
     "EV-07",
     "apps/analytics/internal/contracts/event.go",
     "Decode",

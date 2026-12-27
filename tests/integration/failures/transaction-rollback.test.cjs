@@ -32,12 +32,52 @@ async function rollback(f, point) {
   const failAtBoundary = async (m) => {
     // Проверяем фактическую точку сбоя на соединении команды, пока транзакция открыта.
     const [pending] = await m.query(
-      `SELECT pg_backend_pid() pid,
-         (SELECT http_status FROM idempotency_keys WHERE key=$2) receipt,
-         (SELECT count(*)::int FROM journal_transactions WHERE auction_id=$1 AND kind='RELEASE') releases,
-         (SELECT count(*)::int FROM journal_transactions WHERE auction_id=$1 AND kind='HOLD') holds,
-         (SELECT count(*)::int FROM outbox WHERE aggregate_id=$1 AND stream='auction' AND version=4) events,
-         (SELECT count(*)::int FROM audit_log WHERE entity_id=$1 AND action='BID_ACCEPTED') audits`,
+      `
+        SELECT
+          pg_backend_pid() pid,
+          (
+            SELECT http_status
+            FROM idempotency_keys
+            WHERE key = $2
+          ) receipt,
+          (
+            SELECT count(*)::int
+            FROM journal_transactions
+            WHERE auction_id = $1
+              AND kind = 'RELEASE'
+          ) releases,
+          (
+            SELECT count(*)::int
+            FROM journal_transactions
+            WHERE auction_id = $1
+              AND kind = 'HOLD'
+          ) holds,
+          (
+            SELECT count(*)::int
+            FROM outbox
+            WHERE aggregate_id = $1
+              AND stream = 'auction'
+              AND version = 4
+          ) events,
+          (
+            SELECT count(*)::int
+            FROM integration_events
+            WHERE aggregate_id = $1
+              AND aggregate_version = 4
+          ) facts,
+          (
+            SELECT count(*)::int
+            FROM notifications
+            WHERE resource_id = $1
+              AND kind = 'OUTBID'
+          ) notices,
+          (
+            SELECT count(*)::int
+            FROM audit_log
+            WHERE entity_id = $1
+              AND action = 'BID_ACCEPTED'
+          ) audits
+      `,
       [id, key],
     );
 
@@ -46,6 +86,8 @@ async function rollback(f, point) {
     assert.equal(pending.releases, 1);
     assert.equal(pending.holds, afterRelease ? 1 : 2);
     assert.equal(pending.events, afterRelease ? 0 : 1);
+    assert.equal(pending.facts, afterRelease ? 0 : 2);
+    assert.equal(pending.notices, afterRelease ? 0 : 1);
     assert.equal(pending.audits, afterRelease ? 1 : 2);
     assert.deepEqual(await snapshot(f), before);
     throw failure;
@@ -72,7 +114,7 @@ async function rollback(f, point) {
     `TF-CHECK tests/integration/failures/transaction-rollback.test.cjs#rollback:${point}`,
   );
   console.log(
-    `FIN-03 IDEM-01: откат после ${point}, успешная повторная команда и повтор квитанции`,
+    `EV-01 FIN-03 IDEM-01: откат после ${point}, успешная повторная команда и повтор квитанции`,
   );
 }
 

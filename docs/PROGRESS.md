@@ -2,7 +2,7 @@
 
 [Порядок изменений](../specs/README.md) · [Сценарии](TRACEABILITY.md) · [Как повторить](TESTING.md)
 
-[Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
+[Журнал событий](#r23) · [Приёмка этапа 0 и B1](#r22) · [Сверка и матрица](#r21) · [Доступ и интерфейс](#r20) · [Входная проверка и B0](#r19) · [Приёмка 34 критериев v2](#r18) · [Нагрузка после рефакторинга](#r17). Результаты относятся к версиям в записях.
 
 <a id="r01"></a>
 ## R01 · Запуск
@@ -225,4 +225,17 @@ TF-RUN | sha256:3bdf8706f66baa337a6ac28cbc384183b6951c796127cf47be341322b47e422d
 TF-RUN | sha256:3bdf8706f66baa337a6ac28cbc384183b6951c796127cf47be341322b47e422d | pnpm arch:check | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | BASE-01 BASE-06 BASE-07 BASE-08 | ["tests/architecture/delivery.test.mjs#BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub","tests/architecture/nx-graph.test.mjs#BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера","tests/architecture/go-project.test.mjs#BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета","tests/architecture/nx-graph.test.mjs#свежий граф Nx: все проекты, теги и зависимости, включая web → contracts","tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон","tests/architecture/platform.test.mjs#BASE-08: версия, профиль и обязательные команды проверяются до старта стенда"]
 TF-RUN | sha256:3bdf8706f66baa337a6ac28cbc384183b6951c796127cf47be341322b47e422d | pnpm test:load | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | BASE-08 | ["scripts/load.mjs#verifyBaseline"]
 TF-RUN | sha256:3bdf8706f66baa337a6ac28cbc384183b6951c796127cf47be341322b47e422d | pnpm demo:proof | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | BASE-08 | ["tests/demo/demo-proof.cjs#main"]
+```
+
+<a id="r23"></a>
+
+## R23 · 26.12.2026 · 3.0-A. Атомарная запись событий
+
+`pnpm events:check` проверил семь схем, четыре канала и читатель TypeScript. `node tests/support/isolated-runner.cjs --facts` до миграции завершился `42P01`. После `0015` пройдены `--facts` и `--recipients`: 20 копий одной ставки оставили один `BidAccepted`, времена и ID сверены с БД. При конкуренции двух лотов за общий счётчик его номер после отката перешёл второй транзакции. Проверены все пять видов уведомлений. Ошибка в первой тестовой выборке (покупатель состоял у продавца, ожидаемый отказ 403) исправлена в составе участников.
+
+`env -u DATABASE_URL -u REDIS_URL CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 NX_SKIP_NX_CACHE=true TF_RACE_SEED=453 TMPDIR=/tmp/opencode node scripts/evidence.mjs 'Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды' pnpm test:integration` и с тем же окружением `pnpm test:smoke` прошли. Проверены три остановки процесса при расчёте, 20 серий гонок, роль приложения и восстановление базового стенда. Kafka не запускалась. Следующая проверка — доставка при отказе брокера и повторный импорт на непустом стенде.
+
+```text
+TF-RUN | sha256:da069d7de94bd94301fe4f3363feb47f941ed62adbb213823e509ef01b2652df | pnpm test:integration | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | EV-01 EV-02 | ["tests/integration/failures/transaction-rollback.test.cjs#rollback","tests/integration/events/recipients.test.cjs#recipients","tests/integration/auctions/golden.test.cjs#main","tests/integration/failures/publisher-crash.test.cjs#outage"]
+TF-RUN | sha256:da069d7de94bd94301fe4f3363feb47f941ed62adbb213823e509ef01b2652df | pnpm test:smoke | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, изолированные стенды | pass | OPS-01 | ["scripts/restore.mjs#verifyRestore"]
 ```

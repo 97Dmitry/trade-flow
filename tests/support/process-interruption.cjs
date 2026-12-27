@@ -22,6 +22,17 @@ if (mode === "settle") {
 
     return operations;
   };
+} else if (mode === "deal") {
+  const {
+    PgAuctionRepository,
+  } = require("../../libs/backend/auction/dist/infrastructure/persistence/pg-auction.repository.js");
+  const record = PgAuctionRepository.prototype.recordDeal;
+
+  PgAuctionRepository.prototype.recordDeal = async function (...args) {
+    await record.apply(this, args);
+
+    return stop("deal");
+  };
 } else if (mode === "committed") {
   const close = CloseAuctionHandler.prototype.closeNext;
 

@@ -1,5 +1,7 @@
 # Путь одной ставки
 
+[От ставки до проекций](from-bid-to-projections.md)
+
 У компаний А и Б по 150 000 ₽. А лидирует со ставкой 100 000 ₽. На 40-й секунде Б подтверждает 105 000 ₽ — ровно на один шаг выше. До окончания ещё 80 секунд.
 
 | Компания | Доступно до | Резерв до | Доступно после | Резерв после |
@@ -62,7 +64,7 @@ sequenceDiagram
 
 Из корня после `pnpm install --frozen-lockfile` при работающем Docker выполните `pnpm demo:proof`. [Демонстрация](../../tests/demo/demo-proof.cjs) использует отдельные контейнеры, конкурентные команды и сверку. Для полного сценария — `pnpm test:integration`.
 
-- [BID-03 и повтор](../../tests/integration/auctions/golden.test.cjs#L87) · [Равная цена и конкуренция за резерв](../../tests/integration/auctions/races.test.cjs#L13)
+- [BID-03 и повтор](../../tests/integration/auctions/golden.test.cjs#L202) · [Равная цена и конкуренция за резерв](../../tests/integration/auctions/races.test.cjs#L13)
 - [Откат после RELEASE и после outbox](../../tests/integration/failures/transaction-rollback.test.cjs) · [критерии приёмки](../../specs/auctions/place-bid/acceptance.md)
 - [Контракт транзакции](../ARCHITECTURE.md#bid-transaction) · [Владение резервом](../decisions/0003-auction-ledger.md) · [Доставка](../decisions/0004-event-delivery.md) · [Организация во вкладке](../decisions/0005-organization-ssr.md)
 

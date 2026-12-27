@@ -21,6 +21,12 @@ WITH signals AS (
   ON CONFLICT (recipient_user_id, org_id, source_event_id, kind)
   WHERE source_event_id IS NOT NULL DO NOTHING
   RETURNING
+    id,
+    created_at,
+    recipient_user_id,
+    org_id,
+    kind,
+    resource_id,
     source_event_id,
     'notifications' AS stream,
     recipient_user_id AS aggregate_id,

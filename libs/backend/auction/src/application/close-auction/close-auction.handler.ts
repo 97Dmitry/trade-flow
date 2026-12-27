@@ -1,4 +1,6 @@
 import { HoldInvariantError } from "@tradeflow/ledger";
+import type { ParticipantNotice } from "@tradeflow/notifications";
+import type { RecordedDeal } from "../ports/auction-repository.port";
 import type { AuctionTransactions } from "../ports/auction-transaction.port";
 import type { SettlementResult } from "./settlement-result";
 
@@ -50,6 +52,7 @@ export class CloseAuctionHandler {
 
         const { winner, auction, outcome } = result;
         const wallets = [];
+        let deal: RecordedDeal | undefined;
 
         if (winner) {
           const payment = await tx.ledger.settle({
@@ -61,13 +64,11 @@ export class CloseAuctionHandler {
           });
 
           wallets.push(...payment.wallets);
-          await store.recordDeal(result, payment.transactionId);
+          deal = await store.recordDeal(result, payment.transactionId);
         }
 
         await store.save(auction);
         const eventId = await tx.outbox.append(auction.event, wallets);
-
-        await tx.notifications.record({ auctionId, eventId, kind: outcome, orgId: sellerOrgId });
         for (const orgId of winner ? [sellerOrgId, winner.orgId] : [sellerOrgId])
           await tx.audit.append({
             actorId: null,
@@ -77,11 +78,15 @@ export class CloseAuctionHandler {
             action: outcome,
             changes: { amountMinor: winner?.price.toString() },
           });
-
-        if (winner) {
-          await tx.notifications.record({ auctionId, eventId, kind: "WON", orgId: winner.orgId });
-          await tx.notifications.record({ auctionId, eventId, kind: "LOST" });
-        }
+        await tx.integration.append(auction, winner ?? undefined, deal);
+        const transition = { auctionId, eventId, version: auction.state.version };
+        const notices: ParticipantNotice[] = [{ ...transition, kind: outcome, orgId: sellerOrgId }];
+        if (winner)
+          notices.push(
+            { ...transition, kind: "WON", orgId: winner.orgId },
+            { ...transition, kind: "LOST" },
+          );
+        await tx.notifications.record(...notices);
 
         return { auctionId, outcome, lagMs: result.lagMs };
       });

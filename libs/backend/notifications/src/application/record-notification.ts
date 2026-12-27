@@ -1,4 +1,4 @@
-export type ParticipantNotice = { auctionId: string; eventId: string } & (
+export type ParticipantNotice = { auctionId: string; eventId: string; version: number } & (
   | { kind: "OUTBID" | "SOLD" | "UNSOLD" | "WON"; orgId: string }
   | { kind: "LOST" }
 );

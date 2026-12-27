@@ -1,3 +1,5 @@
+import { prepareEvents } from "@tradeflow/contracts/events";
+
 type Env = NodeJS.ProcessEnv;
 
 function url(env: Env, key: string, protocols: string[]) {
@@ -20,6 +22,7 @@ function integer(env: Env, key: string, fallback: number, max: number) {
 
 // Проверяем до открытия соединений. Сообщения не содержат URL и их userinfo.
 export function validateRuntime(kind: "api" | "worker", env: Env = process.env) {
+  prepareEvents();
   const db = url(env, "DATABASE_URL", ["postgres:", "postgresql:"]);
   if (db.pathname.length < 2) throw new Error("Database name required");
   url(env, "REDIS_URL", ["redis:", "rediss:"]);
@@ -28,6 +31,8 @@ export function validateRuntime(kind: "api" | "worker", env: Env = process.env) 
   if (env.METRICS_TOKEN && !/^[\w.-]{12,256}$/.test(env.METRICS_TOKEN))
     throw new Error("Invalid METRICS_TOKEN");
   if (env.TYPEORM_LOGGING === "true") throw new Error("SQL logging is not allowed");
+  if (!["redis", "kafka"].includes(env.NOTIFICATION_TRANSPORT ?? "redis"))
+    throw new Error("Invalid NOTIFICATION_TRANSPORT");
 
   if (kind === "api") {
     const demo = env.TRADEFLOW_MODE === "demo";
