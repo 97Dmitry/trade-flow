@@ -134,6 +134,7 @@ async function main() {
       "--notifications",
       "--search",
       "--search-baseline",
+      "--search-pages",
       "--search-evaluate",
       "--analytics",
       "--analytics-http",
@@ -143,7 +144,10 @@ async function main() {
   );
 
   if (extension) {
-    if (["--analytics-http", "--search"].includes(extension) && process.env.CHROMIUM_PATH)
+    if (
+      ["--analytics-http", "--search", "--search-pages"].includes(extension) &&
+      process.env.CHROMIUM_PATH
+    )
       env.CHROMIUM_PATH = process.env.CHROMIUM_PATH;
     for (const name of ["RELAY", "OPERATOR", "ANALYTICS", "SEARCH", "NOTIFICATIONS"])
       env[`${name}_DB_PASSWORD`] = randomBytes(24).toString("hex");

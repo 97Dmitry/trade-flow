@@ -40,6 +40,7 @@ async function run() {
   const stop = await workerMetrics();
 
   try {
+    log.info({ code: "INDEXER_STARTED" });
     await consumer.run(async (event) => writer.write([documentOf(event)]), shutdown.signal);
   } finally {
     await Promise.all([stop(), node.close()]);

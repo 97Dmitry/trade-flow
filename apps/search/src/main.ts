@@ -2,13 +2,13 @@ import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
-import { log, ProjectionClient, workerMetrics } from "@tradeflow/platform";
+import { log, metrics, ProjectionClient, workerMetrics } from "@tradeflow/platform";
 import { validQuery } from "@tradeflow/contracts/search";
 import { SearchController } from "./api/search.controller";
 import { FindAuctions } from "./application/find-auctions";
 import { Freshness } from "./application/freshness";
 import { SearchNode } from "./infrastructure/opensearch/client";
-import { lookup } from "./infrastructure/opensearch/look-up";
+import { CatalogSnapshots } from "./infrastructure/opensearch/look-up";
 
 export async function startSearch(host: string, port: number) {
   const {
@@ -39,9 +39,14 @@ export async function startSearch(host: string, port: number) {
     "search",
     "tf.local.search.active",
   );
-  const state = new Freshness(() => control.post("status", {}));
+  const state = new Freshness(
+    () => control.post("status", {}),
+    Date.now,
+    (age) => metrics.searchLag.set(age),
+  );
   const node = new SearchNode();
-  const find = new FindAuctions(state, lookup(node));
+  const snapshots = new CatalogSnapshots(node);
+  const find = new FindAuctions(state, snapshots.lookup);
   @Module({
     controllers: [SearchController],
     providers: [{ provide: FindAuctions, useValue: find }],
@@ -60,6 +65,7 @@ export async function startSearch(host: string, port: number) {
     address: await app.getUrl(),
     async close() {
       await app.close();
+      await snapshots.close();
       await Promise.all([node.close(), stop()]);
     },
   };

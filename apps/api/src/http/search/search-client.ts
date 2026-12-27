@@ -20,11 +20,15 @@ export function restart(
   throw new ConflictException({ code, message: "Обновите список с прежними фильтрами" });
 }
 
-export async function candidates(query: SearchQuery, signal: AbortSignal) {
+export async function candidates(query: SearchQuery, signal: AbortSignal, org: string) {
   const body = JSON.stringify(query);
   if (!validQuery(JSON.parse(body))) throw new BadRequestException("Недопустимые условия поиска");
 
-  const token = await new SignJWT({ digest: createHash("sha256").update(body).digest("hex") })
+  const token = await new SignJWT({
+    org,
+    operation: "catalog",
+    digest: createHash("sha256").update(body).digest("hex"),
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer("tradeflow-api")
     .setSubject("catalog")

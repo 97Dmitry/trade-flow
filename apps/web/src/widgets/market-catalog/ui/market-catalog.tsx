@@ -10,7 +10,7 @@ type Props = {
   query: string;
   categories: Schema["Category"][];
   invalid: boolean;
-  page?: { items: Schema["Listing"][]; nextCursor: string | null };
+  page?: Schema["Catalog"];
 };
 
 export function MarketCatalog({ query, categories, invalid, page }: Props) {
@@ -20,6 +20,9 @@ export function MarketCatalog({ query, categories, invalid, page }: Props) {
   return (
     <>
       <AuctionFilters key={query} query={query} categories={categories} invalid={invalid} />
+      {page?.degradation && (
+        <p role="status">Упрощённый поиск. Результаты по моделям могут отличаться.</p>
+      )}
       {!invalid &&
         page &&
         (page.items.length ? (
@@ -57,13 +60,15 @@ export function MarketCatalog({ query, categories, invalid, page }: Props) {
                 </a>
               ))}
             </div>
-            <NextPage cursor={page.nextCursor} query={query} />
           </>
+        ) : page.nextCursor ? (
+          <p className="panel">Лоты на этой странице больше не подходят под фильтры.</p>
         ) : (
           <p className="panel">
             Открытых лотов по этим условиям нет. <a href={href("/market")}>Показать все</a>
           </p>
         ))}
+      {!invalid && page && <NextPage cursor={page.nextCursor} query={query} />}
     </>
   );
 }

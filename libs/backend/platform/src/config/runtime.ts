@@ -36,7 +36,15 @@ export function validateRuntime(kind: "api" | "worker", env: Env = process.env) 
 
   if (kind === "api") {
     const engine = env.CATALOG_ENGINE ?? "postgres";
-    if (!["postgres", "shadow"].includes(engine)) throw Error("Invalid CATALOG_ENGINE");
+    if (!["postgres", "shadow", "opensearch"].includes(engine))
+      throw Error("Invalid CATALOG_ENGINE");
+    if (
+      (engine === "opensearch" || env.SEARCH_CURSOR_KEY !== undefined) &&
+      ((env.SEARCH_CURSOR_KEY?.length ?? 0) < 32 ||
+        env.SEARCH_CURSOR_KEY === env.SEARCH_API_KEY ||
+        env.SEARCH_CURSOR_KEY === env.ANALYTICS_KEY)
+    )
+      throw Error("Invalid SEARCH_CURSOR_KEY");
 
     if (engine !== "postgres") {
       const target = url(env, "SEARCH_URL", ["https:", "http:"]);

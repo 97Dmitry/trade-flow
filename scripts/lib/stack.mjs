@@ -3,12 +3,25 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { brokerSecrets } from "./stack-config.mjs";
 import { analyticsServices } from "./analytics-services.mjs";
+import { searchServices, searchGeneration } from "./search-services.mjs";
+import { image, initialize } from "./search-node.mjs";
+import { resolve } from "node:path";
 
 const profiles = {
   events: { memory: 4, disk: 8, files: [] },
   analytics: { memory: 8, disk: 16, files: ["analytics"] },
+  search: { memory: 8, disk: 16, files: ["search"] },
+  full: { memory: 12, disk: 24, files: ["analytics", "search"] },
 };
 const additional = {
+  search: [
+    "SEARCH_ADMIN_PASSWORD",
+    "SEARCH_READER_PASSWORD",
+    "SEARCH_API_KEY",
+    "SEARCH_STATUS_KEY",
+    "SEARCH_CONTROL_KEY",
+    "SEARCH_CURSOR_KEY",
+  ],
   analytics: [
     "CH_DDL_PASSWORD",
     "CH_READER_PASSWORD",
@@ -180,9 +193,57 @@ export function stack(profile, observe = false) {
   const analytics = includes("analytics")
     ? (projections.analytics ??= { known: [], active: null })
     : null;
+  const search = includes("search")
+    ? (projections.search ??= {
+        known: [],
+        active: null,
+        previous: null,
+        sources: {},
+        engine: "postgres",
+      })
+    : null;
+  const pki = resolve(file + ".pki");
+
+  if (search) {
+    if (profile && !existsSync(pki) && !search.known.length)
+      initialize(pki, env.SEARCH_ADMIN_PASSWORD + "!Aa7");
+
+    const stat = lstatSync(pki);
+    if (!stat.isDirectory() || stat.mode & 0o077 || stat.uid !== process.getuid())
+      throw Error("Небезопасный каталог сертификатов");
+    env.TF_SEARCH_PKI = pki;
+    env.TF_SEARCH_IMAGE = image;
+  }
+
+  function writer(id) {
+    if (!search) throw Error("Требуется профиль search или full");
+
+    const key = "TF_WRITER_" + searchGeneration(id);
+
+    if (!cfg.env[key]) {
+      cfg.env[key] = random();
+      save();
+    }
+
+    env.TF_TARGET_PASSWORD = cfg.env[key];
+  }
 
   function compose(argv, read = false) {
-    const services = analytics ? analyticsServices(analytics) : {};
+    const services = {
+      ...(analytics ? analyticsServices(analytics) : {}),
+      ...(search ? searchServices(search, pki) : {}),
+    };
+
+    if (search) {
+      env.CATALOG_ENGINE = search.engine;
+
+      for (const id of search.known) {
+        const key = "TF_WRITER_" + id;
+        if (!/^[a-f0-9]{48}$/.test(cfg.env[key] ?? "")) throw Error("Нет пароля поколения");
+        env[key] = cfg.env[key];
+      }
+    }
+
     const extra = Object.keys(services).length ? ["-f", "-"] : [];
     const output = execFileSync("docker", [...args, ...extra, ...argv], {
       env,
@@ -200,6 +261,8 @@ export function stack(profile, observe = false) {
     profile: cfg.profile,
     port: env.PROXY_PORT,
     analytics,
+    search,
+    writer,
     save,
     includes,
   };

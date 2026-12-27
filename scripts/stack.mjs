@@ -1,6 +1,7 @@
 import { stack } from "./lib/stack.mjs";
 import { events } from "./events.mjs";
 import { analytics } from "./analytics.mjs";
+import { search } from "./search.mjs";
 
 const [command, profile, ...flags] = process.argv.slice(2);
 if (
@@ -8,7 +9,9 @@ if (
   flags.some((f) => f !== "--observability") ||
   Boolean(profile) !== (command === "up")
 )
-  throw Error("stack:up events|analytics [--observability] | stack:down | stack:status");
+  throw Error(
+    "stack:up events|analytics|search|full [--observability] | stack:down | stack:status",
+  );
 
 const s = stack(profile, flags.includes("--observability"));
 
@@ -17,6 +20,7 @@ if (command === "up") {
   s.compose(["config", "--quiet"]);
   if (s.analytics)
     s.compose(["--profile", "tools", "build", "analytics-migrate", "analytics-verify"]);
+  if (s.search) s.compose(["--profile", "tools", "build", "search-bootstrap", "search-verify"]);
   s.compose(["up", "-d", "--wait", "--build", "--wait-timeout", "180"]);
 
   if (s.analytics && !s.analytics.known.length) {
@@ -24,8 +28,21 @@ if (command === "up") {
 
     analytics(s, "switch", id);
   }
+
+  if (s.search && !s.search.active) {
+    const id = s.search.known[0] ?? search(s, "rebuild");
+
+    search(s, "switch", id);
+  }
 } else if (command === "status") {
   s.compose(["ps", "-a"]);
   if (s.analytics) console.log("Аналитика:", s.analytics);
+
+  if (s.search) {
+    const { engine, active, previous, known } = s.search;
+
+    console.log("Поиск:", { engine, active, previous, known });
+  }
+
   events(s, "status", []);
 } else s.compose(["down", "--timeout", "30"]);

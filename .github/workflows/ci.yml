@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [events, analytics]
+        profile: [events, analytics, search]
     env:
       CHROMIUM_PATH: /usr/bin/google-chrome
     steps:

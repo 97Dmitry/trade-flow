@@ -92,7 +92,22 @@ async function rig(action, existing) {
       });
 
       children.add(proc);
-      proc.stdout.on("data", (v) => logs.push(v.toString()));
+      let started = false;
+
+      proc.stdout.on("data", (v) => {
+        logs.push(v.toString());
+        if (v.toString().includes("INDEXER_STARTED")) started = true;
+      });
+      proc.waitStarted = () =>
+        until(
+          () => {
+            if (!children.has(proc)) throw Error("Indexer stopped during startup");
+
+            return started;
+          },
+          "indexer startup",
+          15000,
+        );
       proc.stderr.on("data", (v) => logs.push(v.toString()));
       proc.done = once(proc, "exit").then((exit) => {
         children.delete(proc);
@@ -223,7 +238,12 @@ async function rig(action, existing) {
       SEARCH_PORT: String(port),
     });
 
-    Object.assign(process.env, { SEARCH_API_KEY, SEARCH_URL: address, CATALOG_ENGINE: "shadow" });
+    Object.assign(process.env, {
+      SEARCH_API_KEY,
+      SEARCH_CURSOR_KEY: password(),
+      SEARCH_URL: address,
+      CATALOG_ENGINE: "shadow",
+    });
     await until(async () => {
       if (reader.exitCode !== null) throw Error("Search did not start");
 
@@ -238,8 +258,15 @@ async function rig(action, existing) {
     const { candidates } = api("./dist/http/search/search-client.js");
     const lookup = (query, time = f.start) =>
       candidates(
-        { cutAt: new Date(time).toISOString(), limit: 25, sort: "ending_soon", ...query },
+        {
+          cutAt: new Date(time).toISOString(),
+          limit: 25,
+          sort: "ending_soon",
+          preview: true,
+          ...query,
+        },
         AbortSignal.timeout(2500),
+        f.accounts[1].orgId,
       );
 
     await action({
@@ -255,6 +282,12 @@ async function rig(action, existing) {
       reader,
       generations,
       draft,
+    }).catch((e) => {
+      console.error(
+        "Search worker codes:",
+        logs.flatMap((s) => s.match(/"code":"[A-Z0-9_a-z]+"/g) ?? []).slice(-8),
+      );
+      throw e;
     });
     assert(
       ![

@@ -22,6 +22,7 @@ export function validQuery(input: unknown): input is SearchQuery {
 
   return (
     validators.query(input) &&
+    !(input.preview && input.continuation) &&
     (input.sort !== "relevance" || !!input.q?.trim()) &&
     !(
       input.minPriceMinor &&

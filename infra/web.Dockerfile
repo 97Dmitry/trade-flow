@@ -6,6 +6,8 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
+COPY apps/notifications-delivery/package.json apps/notifications-delivery/
+COPY apps/search/package.json apps/search/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY libs/contracts/package.json libs/contracts/

@@ -8,6 +8,11 @@ const buckets = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 1, 2, 5, 
 // Метки определяются кодом. Идентификаторы команд и ресурсов остаются в логах.
 export const metrics = {
   registry,
+  searchLag: new Gauge({
+    registers,
+    name: "tf_search_lag_seconds",
+    help: "Greatest of pending publication age and duration of observed projection lag",
+  }),
   search: new Histogram({
     registers,
     name: "tf_search_seconds",

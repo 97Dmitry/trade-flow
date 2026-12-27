@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/entities/session";
 import { Button, Loading } from "@/shared/ui";
 import { MarketCatalog } from "@/widgets/market-catalog";
-import { catalogQueries, type CatalogSnapshot } from "../model/catalog-queries";
+import { catalogQueries, restartReason, type CatalogSnapshot } from "../model/catalog-queries";
 
 type Props = { initial: CatalogSnapshot; query: string };
 
@@ -20,7 +20,7 @@ export function MarketplaceView({ initial, query }: Props) {
   });
   const lots = useQuery({
     ...requests.lots,
-    enabled: !requests.invalid && !rejected,
+    enabled: (query) => !requests.invalid && !rejected && !restartReason(query.state.error),
     initialData: seed?.lots ?? undefined,
     staleTime: 15_000,
     refetchInterval: 15_000,
@@ -29,6 +29,10 @@ export function MarketplaceView({ initial, query }: Props) {
   const params = new URLSearchParams(query);
 
   params.set("org", org.id);
+  const restart = seed?.restart ?? restartReason(lots.error);
+  const reset = new URLSearchParams(params);
+
+  reset.delete("cursor");
 
   return (
     <div className="stack">
@@ -47,8 +51,16 @@ export function MarketplaceView({ initial, query }: Props) {
         <p role="status">Нет сети. После подключения каталог обновится.</p>
       )}
       {categories.error && <Loading error={categories.error} />}
-      {lots.error && <Loading error={lots.error} />}
-      {rejected && (
+      {lots.error && !restart && <Loading error={lots.error} />}
+      {restart && (
+        <p className="panel" role="alert">
+          {restart === "SEARCH_CURSOR_EXPIRED"
+            ? "Срок просмотра страницы истёк."
+            : "Продолжить выдачу с этой страницы не удалось."}{" "}
+          <a href={`/market?${reset}`}>Обновить список</a>
+        </p>
+      )}
+      {rejected && !restart && (
         <p role="alert">
           Некорректные параметры страницы. Проверьте фильтры и примените их заново.
         </p>
@@ -57,7 +69,7 @@ export function MarketplaceView({ initial, query }: Props) {
         query={params.toString()}
         categories={categories.data?.items ?? []}
         invalid={requests.invalid}
-        page={rejected ? undefined : lots.data}
+        page={rejected || lots.error || categories.error ? undefined : lots.data}
       />
       {lots.isLoading && <Loading />}
     </div>

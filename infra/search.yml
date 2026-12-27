@@ -1,0 +1,97 @@
+x-node: &node
+  SEARCH_NODE: https://opensearch:9200
+  SEARCH_CA: /tls/ca.pem
+x-ca: &ca "${TF_SEARCH_PKI:?}/ca.pem:/tls/ca.pem:ro"
+x-job: &job
+  image: ${COMPOSE_PROJECT_NAME}-search-tools:latest
+  profiles: [tools]
+  pull_policy: never
+  init: true
+services:
+  opensearch:
+    image: ${TF_SEARCH_IMAGE:?}
+    hostname: opensearch
+    mem_limit: 2500m
+    environment:
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms768m -Xmx768m
+    volumes:
+      - search-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(curl -s --cacert config/ca.pem -o /dev/null -w '%{http_code}' https://localhost:9200/)\" = 401"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  relay:
+    environment:
+      SEARCH_CONTROL_DB: postgresql://tf_search:${SEARCH_DB_PASSWORD:?}@postgres:5432/tradeflow
+      SEARCH_CONTROL_KEY: ${SEARCH_CONTROL_KEY:?}
+      SEARCH_STATUS_KEY: ${SEARCH_STATUS_KEY:?}
+      SEARCH_KAFKA_PASSWORD: ${TF_SEARCH_PASSWORD:?}
+  api:
+    environment:
+      CATALOG_ENGINE: ${CATALOG_ENGINE:-postgres}
+      SEARCH_URL: http://search:9320
+      SEARCH_API_KEY: ${SEARCH_API_KEY:?}
+      SEARCH_CURSOR_KEY: ${SEARCH_CURSOR_KEY:?}
+  search:
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+      target: search-reader
+    init: true
+    restart: on-failure:3
+    volumes: [*ca]
+    environment:
+      <<: *node
+      SEARCH_USER: tf_reader
+      SEARCH_PASSWORD: "${SEARCH_READER_PASSWORD:?}!Aa7"
+      PROJECTION_URL: http://relay:9310
+      SEARCH_API_KEY: ${SEARCH_API_KEY:?}
+      SEARCH_STATUS_KEY: ${SEARCH_STATUS_KEY:?}
+      METRICS_TOKEN: ${METRICS_TOKEN:?}
+    depends_on:
+      opensearch: {condition: service_healthy}
+      relay: {condition: service_started}
+    healthcheck:
+      test: ["CMD","node","-e","require('node:net').connect(9320,'127.0.0.1',()=>process.exit(0))"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+  search-bootstrap:
+    <<: *job
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+      target: search-tools
+    volumes: [*ca]
+    environment:
+      <<: *node
+      SEARCH_USER: tf_provision
+      SEARCH_PASSWORD: "${SEARCH_ADMIN_PASSWORD:?}!Aa7"
+      SEARCH_READER_PASSWORD: "${SEARCH_READER_PASSWORD:?}!Aa7"
+      SEARCH_WRITER_PASSWORD: "${TF_TARGET_PASSWORD:-}!Aa7"
+    command: ["bootstrap"]
+  search-import:
+    <<: *job
+    volumes: [*ca, "search-import:/incoming:ro"]
+    environment:
+      <<: *node
+      SEARCH_PASSWORD: "${TF_TARGET_PASSWORD:-}!Aa7"
+  search-verify:
+    profiles: [tools]
+    init: true
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+      target: search-verify
+    volumes: [*ca]
+    environment:
+      <<: *node
+      OPERATOR_DATABASE_URL: postgresql://tf_operator:${OPERATOR_DB_PASSWORD:?}@postgres:5432/tradeflow
+      SEARCH_PASSWORD: "${SEARCH_ADMIN_PASSWORD:?}!Aa7"
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_USERNAME: search
+      KAFKA_PASSWORD: ${TF_SEARCH_PASSWORD:?}
+volumes:
+  search-data:

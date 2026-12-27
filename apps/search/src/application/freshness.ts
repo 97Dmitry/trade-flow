@@ -13,6 +13,7 @@ export class Freshness {
   constructor(
     private readonly load: () => Promise<unknown>,
     private readonly now = Date.now,
+    private readonly observe: (age: number) => void = () => {},
   ) {}
 
   read(): Promise<State> {
@@ -31,6 +32,9 @@ export class Freshness {
     };
     const now = this.now();
     const age = now - Date.parse(data?.measuredAt);
+    if (data?.freshness === "caught_up") this.lagSince = undefined;
+    else this.lagSince ??= now;
+    this.observe(Math.max((now - (this.lagSince ?? now)) / 1000, data?.oldestPendingSeconds ?? 0));
     if (
       !/^g\d{4,6}$/.test(data?.generation) ||
       !Number.isFinite(Date.parse(data.lastVerifiedAt)) ||
@@ -45,8 +49,6 @@ export class Freshness {
       !["caught_up", "lagging"].includes(data.freshness)
     )
       throw Error("SEARCH_STALE");
-    if (data.freshness === "caught_up") this.lagSince = undefined;
-    else this.lagSince ??= now;
 
     const remaining = Math.min(
       5000 - age,

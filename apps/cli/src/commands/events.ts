@@ -12,6 +12,7 @@ import {
   redrive,
   verifyEvents,
   verifyAnalytics,
+  verifySearch,
   waitForFence,
 } from "@tradeflow/platform/cli";
 
@@ -23,6 +24,65 @@ export async function runEvents(command: string, args: string[]) {
 
   const url = process.env.OPERATOR_DATABASE_URL;
   if (!url) throw Error("OPERATOR_REQUIRED");
+
+  if (command === "events:check-search") {
+    const {
+      values: { generation, activate },
+    } = parseArgs({
+      args,
+      options: { generation: { type: "string" }, activate: { type: "boolean" } },
+    });
+    if (!generation || !/^g\d{4,6}$/.test(generation) || !process.env.SEARCH_PASSWORD)
+      throw Error("INVALID_CONFIGURATION");
+
+    // Передаём только разрешённые поисковые документы. У дочернего процесса
+    // нет параметров подключения к основной БД, Kafka и исходному архиву.
+    function search(
+      action: "verify" | "switch" | "undo",
+      previous?: string | null,
+      documents?: unknown[],
+    ) {
+      const result = spawnSync(
+        process.execPath,
+        ["apps/search/dist/cli.js", action, previous ?? "none"],
+        {
+          encoding: "utf8",
+          timeout: 300000,
+          input: documents ? JSON.stringify(documents) : "",
+          env: {
+            SEARCH_GENERATION: generation,
+            SEARCH_NODE: process.env.SEARCH_NODE,
+            SEARCH_CA: process.env.SEARCH_CA,
+            SEARCH_USER: "tf_provision",
+            SEARCH_PASSWORD: process.env.SEARCH_PASSWORD,
+          },
+        },
+      );
+
+      if (result.status !== 0) {
+        const message = result.stderr?.trim() ?? "";
+        throw Error(/^[A-Z_0-9]{1,60}$/.test(message) ? message : "SEARCH_MISMATCH");
+      }
+
+      return JSON.parse(result.stdout);
+    }
+
+    return verifySearch(
+      url,
+      brokerAccess("search"),
+      generation,
+      async (events) => search("verify", null, events),
+      activate
+        ? async (previous) => {
+            search("switch", previous);
+
+            return async () => {
+              search("undo", previous);
+            };
+          }
+        : undefined,
+    );
+  }
 
   if (command === "events:check-analytics") {
     const { values } = parseArgs({

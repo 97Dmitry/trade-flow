@@ -318,3 +318,16 @@ SE-01…05. [Исходный замер](../specs/search/relevance.md) до и�
 ```text
 TF-RUN | sha256:f68c60b372ff3d4ecdfab043704223cd9f34ad50683f328dc518bf05fc068f7e | pnpm test:search | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет"]
 ```
+
+<a id="r29"></a>
+
+## R29 · 26.12.2026 · 3.2-B, листание и смена индекса
+
+SE-01…09. Три страницы одного снимка при ставке, отмене и публикации. Удаление PIT привело к 409, браузер сохранил фильтры при обновлении. В паузе OpenSearch открылась первая страница FTS, прошли ставка и расчёт. При повторе [сравнения](evidence/performance.md#search) на 1 000 лотов и 80 запросах nDCG@10 на контрольной половине — 0,47967 и 0,93333, p95 — 22,34 и 51,71 мс. Чтение из OpenSearch включается явно. Префикс обеих проверок как в [R28](#r28). Прошли также `pnpm lint`, `pnpm format:check`, `pnpm api:check`, `pnpm arch:check` (182 теста).
+
+`TF_STACK=gatese PROXY_PORT=18232 pnpm stack:up search`. Далее с `TF_STACK=gatese`: `pnpm search:engine opensearch`, `pnpm smoke:search`, `pnpm search:bootstrap --generation g0002`, `pnpm search:rebuild --generation g0002`, `pnpm search:verify --generation g0002`, `pnpm search:switch --generation g0002`, `pnpm search:rollback`, `pnpm search:engine postgres`, `pnpm stack:status`, `pnpm stack:up search`, `pnpm stack:down`. Лот `1ac5d241-d45e-4815-9fb4-cef69a3352de`, версия 4, уведомление получено за 10 мс, проверка каталога за 911 мс, браузер и сверка прошли. При [переключении и откате](runbooks/search-reindex.md) обе группы догнали 12 партиций. Тома сохранены. Следующий шаг — развернуть ядро в локальном kind.
+
+```text
+TF-RUN | sha256:d44ed17f287c15cc5379720929a4c049a8d62fc103a2159b2096fc6aad874c33 | pnpm test:search | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 SE-06 SE-07 SE-08 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет","tests/integration/search/pages.test.cjs#pages","tests/e2e/search.mjs#continuationBrowser","tests/integration/search/pages.test.cjs#outage","tests/integration/search/pages.test.cjs#generations"]
+TF-RUN | sha256:d44ed17f287c15cc5379720929a4c049a8d62fc103a2159b2096fc6aad874c33 | pnpm search:evaluate | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-09 | ["tests/integration/search/evaluate.test.cjs#evaluate"]
+```

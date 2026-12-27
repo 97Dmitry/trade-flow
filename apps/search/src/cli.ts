@@ -4,6 +4,44 @@ import { SearchNode } from "./infrastructure/opensearch/client";
 import { BulkWriter } from "./infrastructure/opensearch/bulk-writer";
 import { documentOf } from "./application/index-documents";
 import { physical } from "./domain/generation";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+
+async function staged(node: SearchNode, generation: string, digest: string) {
+  const base = `/incoming/${generation}/`;
+
+  const checked = async (name: string, expected: string) => {
+    const raw = await readFile(base + name);
+    if (createHash("sha256").update(raw).digest("hex") !== expected) throw Error("INVALID_DIGEST");
+
+    return raw.toString("utf8");
+  };
+
+  const manifest = JSON.parse(await checked("manifest.json", digest));
+  if (
+    manifest.consumer !== "search" ||
+    manifest.group !== `tf.local.search.${generation}` ||
+    manifest.status !== "staged" ||
+    !Array.isArray(manifest.checksums) ||
+    manifest.parts !== manifest.checksums.length
+  )
+    throw Error("INVALID_MANIFEST");
+
+  const writer = new BulkWriter(node, generation);
+  let documents = 0;
+
+  for (const [i, sum] of manifest.checksums.entries()) {
+    const text = await checked(`${i}.ndjson`, sum);
+    const docs = text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => documentOf(JSON.parse(line)));
+    for (let j = 0; j < docs.length; j += 100) await writer.write(docs.slice(j, j + 100));
+    documents += docs.length;
+  }
+
+  return { generation, documents };
+}
 
 async function input(): Promise<unknown[]> {
   let data = "";
@@ -21,8 +59,11 @@ async function run() {
   physical(generation);
   if (
     process.env.DATABASE_URL ||
+    process.env.OPERATOR_DATABASE_URL ||
     process.env.SEARCH_USER !==
-      (operation === "import" ? `tf_writer_${generation}` : "tf_provision")
+      (operation === "import" || operation === "staged"
+        ? `tf_writer_${generation}`
+        : "tf_provision")
   )
     throw Error("INVALID_OPERATOR");
 
@@ -32,6 +73,8 @@ async function run() {
     switch (operation) {
       case "bootstrap":
         return await bootstrap(node, process.env);
+      case "staged":
+        return await staged(node, generation, previous);
 
       case "import": {
         const docs = (await input()).map(documentOf);

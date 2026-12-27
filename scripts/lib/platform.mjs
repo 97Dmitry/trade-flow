@@ -35,11 +35,14 @@ const stages = new Map([
     ],
   ],
   ["3.1", ["test:analytics"]],
+  ["3.2", ["test:search", "search:evaluate"]],
 ]);
 export const profiles = new Map([
   ["core", "demo:proof"],
-  ["events", "test:notifications"],
-  ["analytics", "test:analytics"],
+  ["events", "smoke:events"],
+  ["analytics", "smoke:analytics"],
+  ["search", "smoke:search"],
+  ["full", "smoke:full"],
 ]);
 export const versions = [...stages.keys()];
 

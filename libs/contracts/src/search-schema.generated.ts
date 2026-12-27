@@ -64,6 +64,9 @@ export const schemas = {
         "pattern": "^[A-Za-z0-9_-]+$",
         "minLength": 1,
         "maxLength": 2800
+      },
+      "preview": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -151,6 +154,6 @@ export const schemas = {
     ]
   }
 };
-export type SearchQuery = { "q"?: string; "category"?: string; "city"?: string; "phase"?: "SCHEDULED" | "LIVE" | "SETTLING"; "minPriceMinor"?: string; "maxPriceMinor"?: string; "sort": "price_asc" | "price_desc" | "newest" | "ending_soon" | "relevance"; "limit": number; "cutAt": string; "continuation"?: string };
+export type SearchQuery = { "q"?: string; "category"?: string; "city"?: string; "phase"?: "SCHEDULED" | "LIVE" | "SETTLING"; "minPriceMinor"?: string; "maxPriceMinor"?: string; "sort": "price_asc" | "price_desc" | "newest" | "ending_soon" | "relevance"; "limit": number; "cutAt": string; "continuation"?: string; "preview"?: boolean };
 export type SearchResult = { "items": Array<{ "id": string; "version": string }>; "next": string | null; "measuredAt": string; "freshness": "caught_up" | "lagging" };
 export type SearchError = { "code": "SEARCH_CURSOR_EXPIRED" | "SEARCH_RESTART_REQUIRED" | "SEARCH_STALE" | "SEARCH_UNAVAILABLE" | "INVALID_SEARCH" | "ACCESS_DENIED" };

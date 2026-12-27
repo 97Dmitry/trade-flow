@@ -556,11 +556,10 @@ const internal = {
 };
 const continuation = { ...str, pattern: "^[A-Za-z0-9_-]+$", minLength: 1, maxLength: 2800 };
 const searchSchemas = {
-  SearchQuery: obj({ ...catalogFilters, limit: pageSize, cutAt: date, continuation }, [
-    "limit",
-    "sort",
-    "cutAt",
-  ]),
+  SearchQuery: obj(
+    { ...catalogFilters, limit: pageSize, cutAt: date, continuation, preview: { type: "boolean" } },
+    ["limit", "sort", "cutAt"],
+  ),
   SearchResult: obj({
     items: {
       type: "array",
@@ -588,7 +587,7 @@ const searchApi = {
     title: "Поиск лотов",
     version: "1.0.0",
     description:
-      "JWT HS256, issuer tradeflow-api, audience search, subject catalog, SHA-256 тела, срок до 20 с. Срез живёт до 60 с. Не более 3 порций и 1800 мс на страницу.",
+      "JWT HS256, issuer tradeflow-api, audience search, subject и operation catalog, org UUID, SHA-256 тела, срок до 20 с. Срез живёт до 60 с. Не более 3 порций и 1800 мс на страницу. preview без продолжения предназначен для теневого сравнения.",
   },
   paths: {
     "/internal/v1/auctions/search": {

@@ -435,6 +435,31 @@ export const registry = [
     ["tests/e2e/search.mjs", "catalogBrowser", "pnpm test:search"],
     ["tests/integration/search/search.test.cjs", "replay", "pnpm test:search"],
   ],
+  [
+    "SE-06",
+    "apps/api/src/http/search/catalog-engine.ts",
+    "CatalogEngine.indexed",
+    ["tests/integration/search/pages.test.cjs", "pages", "pnpm test:search"],
+    ["tests/e2e/search.mjs", "continuationBrowser", "pnpm test:search"],
+  ],
+  [
+    "SE-07",
+    "apps/api/src/http/search/catalog-engine.ts",
+    "CatalogEngine.list",
+    ["tests/integration/search/pages.test.cjs", "outage", "pnpm test:search"],
+  ],
+  [
+    "SE-08",
+    "libs/backend/platform/src/messaging/archive/search.ts",
+    "verifySearch",
+    ["tests/integration/search/pages.test.cjs", "generations", "pnpm test:search"],
+  ],
+  [
+    "SE-09",
+    "apps/search/src/infrastructure/opensearch/query-builder.ts",
+    "queryBody",
+    ["tests/integration/search/evaluate.test.cjs", "evaluate", "pnpm search:evaluate"],
+  ],
 ];
 
 // Номера ревью не входят в реестр приёмки и не дают статуса продуктовым ID.

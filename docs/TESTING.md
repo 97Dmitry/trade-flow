@@ -16,6 +16,14 @@
 
 `pnpm platform:check --through 3.1` добавляет проверку аналитики. Для профиля `analytics` нужны минимум 8 ГиБ памяти и 16 ГиБ диска Docker, Go с CGO и Chromium. В CI путь к браузеру передаётся через `CHROMIUM_PATH`. Проверка использует локальные контейнеры и отдельный сервер Next.js. Для ручной диагностики доступен [порядок смены поколения](runbooks/analytics-rebuild.md).
 
+`pnpm platform:check --through 3.2` добавляет поиск. Для `search` нужны 2 CPU, 8 ГиБ памяти, 16 ГиБ свободного диска Docker, OpenSSL, `vm.max_map_count` от 262144. Для `full` — 12 ГиБ памяти и 24 ГиБ диска. С `--observability` добавьте ещё 3 и 4 ГиБ соответственно. Для изолированного теста заранее получите [образ](../scripts/lib/search-node.mjs):
+
+```sh
+docker pull opensearchproject/opensearch:3.5.0@sha256:dbb01641baadae5104e18acd888bf05e8fdd9af3567fd30624a76ba3e5a31dec
+```
+
+`pnpm platform:smoke --profile full` проводит один [раунд](../scripts/lib/round.mjs) через Nginx, проверяет повтор ставки, уведомление, каталог, историю цены, браузер и финансовую сверку. Профили `events`, `analytics`, `search` ограничивают проверки поднятыми компонентами. Без `TF_STACK` команда создаёт одноразовый проект и убирает его с томами. С `TF_STACK` используйте уже работающий проект того же профиля: раунд добавит учебные данные и проверит выбранный движок. Для запуска с OpenSearch см. [инструкцию](runbooks/search-reindex.md).
+
 ## Отдельные команды
 
 Для работы только над Node используйте `pnpm test:node` и `pnpm build:node`. Полный граф включает Go: версия из [go.mod](../apps/analytics/go.mod), модули загружаются командой `go -C apps/analytics mod download`. Версии и границы проверок — [в протоколе совместимости](evidence/compatibility.md).
@@ -28,6 +36,7 @@
 | `pnpm test:events` | Обновление непустой схемы, потеря брокера, выдача аренды, повторы после ACK, карантин и восстановление диапазона | Одноразовые PostgreSQL, Redis и Kafka. Отдельно `node tests/support/broker.cjs 3` для проверки конфигурации трёх брокеров |
 | `pnpm test:notifications` | Остановка потребителя после фиксации и до ACK, отказ Redis, сохранение прочтения, возврат на прежний транспорт | Приостанавливает только Redis с меткой текущего теста. Права после отзыва проверяет `pnpm test:integration`, повторное чтение ленты в браузере — `pnpm test:e2e` |
 | `pnpm test:analytics` | [Дубли и карантин](../tests/integration/analytics/analytics.test.cjs), [ответ владельцу и отказ ClickHouse](../tests/integration/analytics/http.test.cjs), [две вкладки](../tests/e2e/analytics.mjs) и [два поколения](../tests/integration/analytics/recovery.test.cjs) | Отдельные базы и группы. Тест сравнивает конкретные сделки и сводки, масштабные сравнения проводятся отдельно |
+| `pnpm test:search`, `pnpm search:evaluate` | [Защита выдачи](../tests/integration/search/search.test.cjs), [потеря PIT, остановка и смена поколения](../tests/integration/search/pages.test.cjs), [контроль качества](../tests/integration/search/evaluate.test.cjs) | Изолированный узел с TLS, одна копия индекса. [Контрольные запросы](evidence/performance.md#search) |
 | `pnpm arch:check` | Границы контекстов и FSD, публичные экспорты, отрицательные примеры, независимая сборка графов NestJS | Без сетевых подключений со стороны графов |
 | `pnpm demo:proof` | Две равные ставки, повтор, смена лидера, две попытки закрытия, проверка сделки и остатков | Изолированные PostgreSQL и Redis, управляемое время |
 | `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm build` | Статические проверки, граф модулей, unit-тесты и производственная сборка | Без подключения к БД |
