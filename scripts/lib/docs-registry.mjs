@@ -562,6 +562,7 @@ export const registry = [
     "sync",
     ["deploy/tests/gitops.mjs", "gitopsRound", "pnpm k8s:test:gitops"],
     ["deploy/tests/gitops.mjs", "resumeOperation", "pnpm k8s:test:gitops"],
+    ["deploy/tests/gitops.mjs", "failedRelease", "pnpm k8s:test:gitops"],
   ],
   [
     "KUBE-10",

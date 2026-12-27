@@ -93,6 +93,7 @@
     "k8s:status": "node deploy/scripts/manage.mjs status",
     "k8s:headlamp": "node deploy/scripts/manage.mjs headlamp",
     "k8s:rollback": "node deploy/scripts/manage.mjs rollback",
+    "k8s:recover-git": "node deploy/scripts/manage.mjs recover-git",
     "k8s:down": "node deploy/scripts/manage.mjs down",
     "k8s:smoke": "node deploy/scripts/manage.mjs smoke",
     "arch:check": "pnpm build:server && node tools/architecture/check.mjs && node --test tests/architecture/*.test.*",

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { open } from "../scripts/cluster.mjs";
 import { head } from "../scripts/deploy-repository.mjs";
-import { run } from "../scripts/local.mjs";
+import { run, text } from "../scripts/local.mjs";
 import {
   application,
   gitops,
   pauseGit,
+  recoverGit,
+  recoveryStatus,
   refresh,
   revertGit,
   sync,
@@ -78,11 +80,19 @@ async function interrupt(action, phase) {
   const persist = c.persist;
 
   c.persist = () => {
+    if (phase === "accepted" && !c.s.pendingGit) process.exit(75);
+
+    if (phase === "prepared" && c.s.pendingGit?.phase === phase) {
+      persist();
+      process.exit(75);
+    }
+
     if (c.s.pendingGit?.phase === phase) process.exit(75);
     persist();
   };
 
-  if (action === "release") await updateGit(c, { ...c.s.release, rollout: "verified-update" });
+  if (action === "recover") await recoverGit(c);
+  else if (action === "release") await updateGit(c, { ...c.s.release, rollout: "verified-update" });
   else {
     assert.equal(action, "revert");
     await revertGit(c);
@@ -106,6 +116,13 @@ export function resumeOperation(c, action) {
       /:\s*75\b/,
     );
 
+  if (action === "recover") {
+    stop("prepared");
+    assert.equal(open(key).s.pendingGit.action, "recover");
+    assert.deepEqual(head(c), previous);
+    assert.equal(count(c), before);
+  }
+
   stop("committed");
   const published = head(c);
   const waiting = open(key).s.pendingGit;
@@ -117,23 +134,43 @@ export function resumeOperation(c, action) {
   assert.equal(count(c), before + 1);
   let completed;
 
-  if (action === "release") {
+  if (action !== "revert") {
     stop("synced");
     assert.equal(open(key).s.pendingGit.phase, "syncing");
     assert.equal(application(c).status.operationState.syncResult.revision, published.revision);
     completed = hooks(c);
   }
 
+  if (action === "recover") {
+    const id = open(key).s.pendingGit.syncId;
+
+    stop("accepted");
+    const observed = open(key).s.pendingGit;
+
+    assert.equal(observed.phase, "synced");
+    assert.equal(observed.syncId, id);
+    assert.deepEqual(hooks(c), completed);
+    assert.equal(count(c), before + 1);
+  }
+
   run(
     process.execPath,
-    ["deploy/scripts/manage.mjs", action === "release" ? "deploy" : "rollback"],
+    [
+      "deploy/scripts/manage.mjs",
+      { release: "deploy", revert: "rollback", recover: "recover-git" }[action],
+    ],
     options,
   );
   const resumed = open(key).s;
 
   assert.equal(resumed.pendingGit, undefined);
   assert.equal(resumed.release.revision, published.revision);
-  assert.equal(resumed.previous.revision, previous.revision);
+  if (action === "recover") {
+    assert.deepEqual(resumed.previous, c.s.previous);
+    assert.equal(resumed.release.tag, c.s.release.tag);
+    assert.equal(resumed.candidate, undefined);
+    assert.equal(rollout(c), c.s.release.rollout);
+  } else assert.equal(resumed.previous.revision, previous.revision);
   assert.deepEqual(head(c), published);
   assert.equal(count(c), before + 1);
   if (completed) assert.deepEqual(hooks(c), completed);
@@ -148,6 +185,73 @@ export function resumeOperation(c, action) {
   Object.assign(c.s, resumed);
 
   return c.s.release;
+}
+
+// Повреждаем только содержимое локального Git одноразового стенда. Chart
+// в рабочей копии и штатный код публикации не получают тестовых флагов.
+async function failedRelease(c, closed, financial) {
+  c.guard();
+  assert(c.s.disposable && c.s.mode === "gitops");
+  const accepted = head(c);
+  const before = count(c);
+  const template = text("deploy/charts/tradeflow/templates/jobs/schema.yaml");
+  const encode = (s) => Buffer.from(s).toString("base64");
+  const original = encode(template);
+  const broken = encode(template.replace('"db:migrate"', '"test:invalid-migration"'));
+
+  assert.notEqual(broken, original);
+  const argo = c.argo;
+
+  c.argo = (args, options) => {
+    if (options?.input?.includes(original))
+      return argo(args, { ...options, input: options.input.replace(original, broken) });
+
+    return argo(args, options);
+  };
+
+  try {
+    await assert.rejects(updateGit(c, { ...c.s.release, rollout: "broken" }), /Argo CD: Failed/);
+  } finally {
+    c.argo = argo;
+  }
+
+  const failed = head(c);
+  const firstAttempt = c.s.pendingGit.syncId;
+
+  assert.equal(failed.parent, accepted.revision);
+  assert.equal(c.s.release.revision, accepted.revision);
+  assert.equal(recoveryStatus(c).stage, "PreSync");
+  await assert.rejects(
+    updateGit(c, { ...c.s.release, rollout: "must-not-run" }),
+    /Argo CD: Failed/,
+  );
+  assert.notEqual(c.s.pendingGit.syncId, firstAttempt);
+  assert.equal(c.s.pendingGit.target.rollout, "broken");
+  assert.deepEqual(head(c), failed);
+  assert.equal(recoveryStatus(c).stage, "PreSync");
+  assert.equal(count(c), before + 1);
+  const restored = resumeOperation(c, "recover");
+
+  assert.equal(count(c), before + 2);
+  assert.equal(head(c).tree, accepted.tree);
+  assert.equal(head(c).parent, failed.revision);
+  assert.equal(restored.revision, head(c).revision);
+  preserved(closed, await history(c));
+  assert.deepEqual(await hashes(c), financial);
+  console.log(
+    "KUBE-09",
+    JSON.stringify({
+      previous: c.s.previous?.revision ?? null,
+      accepted: accepted.revision,
+      failed: failed.revision,
+      recovered: restored.revision,
+      observed: application(c).status.sync.revision,
+      tag: restored.tag,
+      settlements: closed.settlements,
+    }),
+  );
+
+  return restored;
 }
 
 // KUBE-09. Меняем только контролируемое поле в тестовом Deployment.
@@ -170,6 +274,24 @@ export async function gitopsRound(c) {
   );
   const before = await history(c);
   const sale = await smoke(c);
+  const closed = await until(
+    "Один SETTLE до неудачного выпуска",
+    async () => {
+      const h = await history(c);
+
+      return h.settlements === before.settlements + 1 && h;
+    },
+    160,
+    6000,
+  );
+
+  assert.equal(closed.bids, before.bids + 2);
+  const financial = await hashes(c);
+  const deal = await inspectDb(c, "SELECT json_build_object('id', id) FROM deals;");
+
+  assert.match(deal.id, /^[0-9a-f-]{36}$/);
+  assert(!c.s.previous);
+  const accepted = await failedRelease(c, closed, financial);
   const changed = resumeOperation(c, "release");
 
   assert.notEqual(changed.revision, first.revision);
@@ -208,23 +330,13 @@ export async function gitopsRound(c) {
   console.log("Argo CD: OutOfSync (worker)");
   await sync(c, changed.revision);
   assert.equal(worker(c).spec.revisionHistoryLimit, previous);
-  const closed = await until(
-    "Один SETTLE до revert",
-    async () => {
-      const h = await history(c);
-
-      return h.settlements === before.settlements + 1 && h;
-    },
-    160,
-    6000,
-  );
-
-  assert.equal(closed.bids, before.bids + 2);
-  const financial = await hashes(c);
+  assert.equal(c.s.previous.revision, accepted.revision);
+  await failedRelease(c, closed, financial);
+  console.log("TF-CHECK deploy/tests/gitops.mjs#failedRelease");
 
   await pauseGit(c);
   assert.equal(c.s.paused, true);
-  assert.equal(c.s.previous?.revision, first.revision);
+  assert.equal(c.s.previous?.revision, accepted.revision);
   await until(
     "Остановка PostgreSQL перед повторным запуском",
     () => !c.get("pods", "-l", "app=postgres").items.length,
@@ -234,7 +346,7 @@ export async function gitopsRound(c) {
 
   assert.notEqual(resumed.revision, changed.revision);
   assert.equal(rollout(c), "verified-update");
-  assert.equal(c.s.previous.revision, first.revision);
+  assert.equal(c.s.previous.revision, accepted.revision);
   const rolled = resumeOperation(c, "revert");
   const commits = [first.revision, changed.revision, resumed.revision, rolled.revision];
 
@@ -248,7 +360,7 @@ export async function gitopsRound(c) {
   assert.equal(rollout(c), "after-recovery");
   assert.equal(head(c).parent, rolled.revision);
   assert.equal(head(c).revision, followup.revision);
-  assert.equal(count(c), 6); // создание, обновление, пауза, запуск, возврат, новый выпуск
+  assert.equal(count(c), 10); // шесть штатных изменений и две пары отказ + возврат
   git(c, [
     "-c",
     "user.name=test",
@@ -274,6 +386,7 @@ export async function gitopsRound(c) {
   console.log(
     JSON.stringify({
       auctionId: sale.auctionId,
+      dealId: deal.id,
       commits: [...commits, followup.revision],
       drift: "OutOfSync",
       restored: "Synced",

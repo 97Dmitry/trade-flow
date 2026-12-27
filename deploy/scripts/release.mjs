@@ -232,9 +232,13 @@ function installed(c) {
   return { revision: rev, config: configuration(c, rev) };
 }
 
-async function verifyTarget(c, release) {
+export async function migrationHistory(c, release, backup) {
+  if (backup) {
+    assert.match(backup.id, /^[a-f0-9]{12}$/);
+    assert.match(backup.digest, /^[a-f0-9]{64}$/);
+  }
+
   verifyLocalImages(c, release);
-  await publishAssets(c, release);
   const schema = await job(c, "ledger", {
     tag: release.tag,
     credentials: null,
@@ -247,14 +251,23 @@ async function verifyTarget(c, release) {
   const applied = await postgresJob(
     c,
     "inventory",
-    `psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
+    `${backup ? `printf '%s  %s\\n' ${backup.digest} /backup/${backup.id}.dump | sha256sum -c - >/dev/null` : ""}
+psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN READ ONLY;
 SELECT json_agg(name ORDER BY name)
 FROM schema_migrations;
 COMMIT;
 SQL`,
+    !!backup,
   );
 
+  return { schema, applied };
+}
+
+async function verifyTarget(c, release) {
+  const { schema, applied } = await migrationHistory(c, release);
+
+  await publishAssets(c, release);
   assert(
     schema.length && schema.every((file, i) => applied[i] === file),
     "Несовместимая история миграций",

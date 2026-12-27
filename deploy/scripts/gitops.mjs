@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { documents } from "./render.mjs";
 import { random, text } from "./local.mjs";
 import { bootstrap, applyTo, edge } from "./argo-bootstrap.mjs";
 import { confirmHead, head, needsCommit, prepare, publish } from "./deploy-repository.mjs";
-import { candidate, checkImages, ready, infrastructure, data } from "./release.mjs";
+import {
+  base,
+  candidate,
+  checkImages,
+  ready,
+  infrastructure,
+  data,
+  migrationHistory,
+} from "./release.mjs";
 import { verifiedBackup } from "./backup.mjs";
 import { ledger, publishAssets } from "./jobs.mjs";
 
@@ -49,7 +58,170 @@ function selected(c, a) {
 }
 
 function identifier(operation) {
-  return operation?.info?.find((x) => x.name === "operationId")?.value;
+  const ids = operation?.info?.filter((x) => x.name === "operationId") ?? [];
+
+  assert(ids.length <= 1, "Неоднозначный ID синхронизации");
+
+  return ids[0]?.value;
+}
+
+// Только терминальный результат именно нашей операции. Таймаут, Error
+// контроллера и отсутствие наблюдений требуют сначала выяснить исход.
+function failure(op, intent) {
+  assert(op?.phase === "Failed" && Number.isFinite(Date.parse(op.finishedAt)));
+  assert.equal(identifier(op.operation), intent.syncId);
+  assert.equal(op.operation.sync?.revision, intent.revision);
+  assert.equal(op.syncResult?.revision, intent.revision);
+  const resources = op.syncResult.resources;
+
+  assert(Array.isArray(resources) && resources.length);
+  const migration = resources.find((r) => r.name === "schema-migrate" && r.hookType === "PreSync");
+  if (migration?.hookPhase === "Failed") return "PreSync";
+  assert.equal(migration?.hookPhase, "Succeeded");
+  if (
+    resources.some(
+      (r) => r.name === "check-ready" && r.hookType === "PostSync" && r.hookPhase === "Failed",
+    )
+  )
+    return "PostSync";
+  assert(resources.some((r) => r.status === "SyncFailed"));
+
+  return "rollout";
+}
+
+function inspectRecovery(c, checking = () => {}) {
+  checking("Не подтверждены стенд, режим GitOps и принятый выпуск");
+  c.guard();
+  const { mode, profile, release, paused, pendingGit: intent } = c.s;
+
+  assert(mode === "gitops" && profile === "core" && !paused && release);
+  checking("Неполный план обновления или нет подтверждённой копии A");
+  const recovering = intent?.action === "recover";
+  const failed = recovering ? intent.failed : intent;
+
+  assert(failed?.action === "release" && failed.phase === "syncing");
+  assert.match(failed.id, /^[a-f0-9]{24}$/);
+  assert.match(failed.syncId, /^[a-f0-9]{24}$/);
+  assert.match(failed.revision, /^[a-f0-9]{40}$/);
+  assert.match(failed.parent, /^[a-f0-9]{40}$/);
+  assert.match(failed.tree, /^[a-f0-9]{40}$/);
+  assert(failed.uid && failed.parent === release.revision && failed.revision !== failed.parent);
+  assert(failed.target?.tag && failed.target.rollout);
+  assert.match(failed.backup.id, /^[a-f0-9]{12}$/);
+  assert.match(failed.backup.digest, /^[a-f0-9]{64}$/);
+  assert(failed.backup.tag === release.tag && failed.backup.schema.length);
+  checking("Не удалось прочитать HEAD локального Git");
+  const current = head(c);
+
+  checking("Не подтверждены UID, источник и назначение Application");
+  const a = application(c);
+
+  selected(c, a);
+  assert.equal(a.metadata.uid, failed.uid);
+  assert(a.metadata.resourceVersion && !a.metadata.deletionTimestamp);
+  const desired = documents(
+    text("deploy/argocd/application.yaml").replace("TARGET_NAMESPACE", c.s.namespace),
+  )[0];
+
+  assert.deepEqual(a.spec.source, desired.spec.source);
+  assert.deepEqual(a.spec.destination, desired.spec.destination);
+  assert.deepEqual(a.spec.syncPolicy, desired.spec.syncPolicy);
+  assert(!a.spec.sources?.length);
+  const op = a.status?.operationState;
+
+  checking("HEAD, дерево или родитель не соответствуют сохранённому плану");
+  if (recovering) {
+    assert.deepEqual(intent.target, release);
+    assert.equal(intent.parent, failed.revision);
+    assert.equal(intent.uid, failed.uid);
+    assert(["prepared", "committed", "syncing", "synced"].includes(intent.phase));
+
+    if (current?.revision !== failed.revision) {
+      confirmHead(c, intent, current);
+
+      if (intent.syncId) {
+        checking("Не подтверждён исход собственной синхронизации возврата");
+        assert.match(intent.syncId, /^[a-f0-9]{24}$/);
+        assert.equal(intent.revision, current.revision);
+
+        if (a.operation) {
+          assert.equal(identifier(a.operation), intent.syncId);
+          assert.equal(a.operation.sync?.revision, intent.revision);
+        }
+
+        if (identifier(op?.operation) === intent.syncId) {
+          assert.equal(op.operation.sync?.revision, intent.revision);
+          assert(["Running", "Succeeded", "Failed"].includes(op.phase));
+          if (op.phase === "Failed") failure(op, intent);
+
+          return { failed, stage: "resume" };
+        }
+      }
+    } else {
+      assert.equal(intent.phase, "prepared");
+      confirmHead(c, failed, current);
+    }
+  } else confirmHead(c, failed, current);
+  checking("Есть активная или чужая синхронизация Application");
+  assert(
+    !a.operation || (recovering && intent.syncId && identifier(a.operation) === intent.syncId),
+  );
+  assert([failed.revision, current.revision].includes(a.status?.sync?.revision));
+  checking("Нет подтверждённого терминального отказа собственной синхронизации B");
+
+  return { failed, stage: failure(op, failed) };
+}
+
+export function recoveryStatus(c) {
+  const pending = c.s.pendingGit;
+  if (!["release", "recover"].includes(pending?.action))
+    return { available: false, reason: "Нет неудачного обновления принятого выпуска" };
+  if (pending.action === "release" && ["prepared", "committed"].includes(pending.phase))
+    return { available: false, reason: "Синхронизация не подтверждена, продолжите k8s:deploy" };
+
+  let reason;
+
+  try {
+    const { stage } = inspectRecovery(c, (message) => {
+      reason = message;
+    });
+
+    return { available: true, stage, reason: "Требуется проверка копии и схемы перед возвратом" };
+  } catch {
+    return { available: false, reason };
+  }
+}
+
+export function compatibleSchema(backup, required, actual) {
+  const message =
+    "Не подтверждена совместимость схемы A: сохраните копию и проверьте миграции до продолжения";
+
+  assert(Array.isArray(required) && required.length, message);
+  assert.deepEqual(required, backup.schema, message);
+  assert.deepEqual(actual, required, message);
+}
+
+export async function recoverGit(c) {
+  const { failed, stage } = inspectRecovery(c);
+  const { backup } = failed;
+  const record = JSON.parse(text(join(c.dir, `backup-${backup.id}.json`)));
+
+  assert.equal(record.cluster, c.s.id);
+  assert.equal(record.id, backup.id);
+  assert.equal(record.tag, backup.tag);
+  assert.equal(record.digest, backup.digest);
+  assert.deepEqual(record.metadata.schema, backup.schema);
+  if (c.s.pendingGit.action === "release")
+    prepare(c, "recover", c.s.release, { failed, stage, uid: failed.uid });
+
+  // До запуска проверочных Job решение уже сохранено. На повторе проверяем
+  // фактическую схему и байты исходной копии, даже если commit уже опубликован.
+  const { schema, applied } = await migrationHistory(c, c.s.release, backup);
+
+  compatibleSchema(backup, schema, applied);
+  inspectRecovery(c);
+
+  return continueGit(c, "recover");
 }
 
 function startSync(c, revision, paused, id) {
@@ -181,9 +353,29 @@ export async function sync(c, revision, { paused = false, id } = {}) {
   throw Error("Истекло время ожидания Argo CD: " + last);
 }
 
+export async function checkAssets(c) {
+  const get = (path) =>
+    fetch(base(c) + path, { signal: AbortSignal.timeout(5000), redirect: "manual" });
+  const page = await get("/login");
+
+  assert.equal(page.status, 200, "Не получена страница входа");
+  const asset = (await page.text()).match(/src="(\/_next\/static\/[^"]+\.js(?:\?[^"]*)?)"/)?.[1];
+
+  assert(asset, "Нет ссылки на клиентский JS");
+  const res = await get(asset);
+
+  assert(
+    res.ok &&
+      /javascript/i.test(res.headers.get("content-type")) &&
+      (await res.arrayBuffer()).byteLength > 0,
+    "Недоступна клиентская статика",
+  );
+}
+
 async function accept(c, release, revision, previous = c.s.previous) {
   checkImages(c, release);
   await ready(c);
+  await checkAssets(c);
   await ledger(c, "ledger", release.tag);
   if (c.s.pendingGit) confirmHead(c, c.s.pendingGit);
   else assert.equal(head(c)?.revision, revision);
@@ -200,8 +392,19 @@ async function accept(c, release, revision, previous = c.s.previous) {
       s.sync === "Synced" &&
       s.revision === revision,
   );
-  if (c.s.pendingGit)
+
+  if (c.s.pendingGit) {
     assert.equal(identifier(a.status.operationState.operation), c.s.pendingGit.syncId);
+    assert.equal(a.status.operationState.operation.sync.revision, revision);
+    assert.equal(a.status.operationState.syncResult.revision, revision);
+    for (const name of ["schema-migrate", "check-ready"])
+      assert(
+        a.status.operationState.syncResult.resources.some(
+          (r) => r.name === name && r.hookPhase === "Succeeded",
+        ),
+      );
+  }
+
   c.s.release = { ...release, revision };
   c.s.paused = false;
   c.s.previous = previous;
@@ -225,9 +428,12 @@ export async function continueGit(c, action) {
   const pending = c.s.pendingGit;
 
   assert(pending && pending.action === action, "Сначала завершите прерванную операцию GitOps");
+  if (action === "recover") inspectRecovery(c);
+
   const paused = action === "pause";
   // Собственный коммит возможен только после успешной публикации статики.
   if (!paused && needsCommit(c, pending)) await publishAssets(c, pending.target);
+  if (action === "recover") inspectRecovery(c);
 
   const revision = publish(c, pending);
   if (action === "initial" && !pending.uid) applyApplication(c);
@@ -236,14 +442,17 @@ export async function continueGit(c, action) {
 
   selected(c, a);
   const observed = a.status?.operationState;
+  if (action === "recover") inspectRecovery(c);
+
+  const retry =
+    !a.operation &&
+    pending.syncId &&
+    observed?.phase === "Failed" &&
+    identifier(observed.operation) === pending.syncId;
+  if (retry) failure(observed, pending);
 
   // Новый ID допустим только после однозначного отказа собственного sync.
-  if (
-    !pending.syncId ||
-    (!a.operation &&
-      ["Failed", "Error"].includes(observed?.phase) &&
-      identifier(observed.operation) === pending.syncId)
-  ) {
+  if (!pending.syncId || retry) {
     assert(!a.operation, "Выполняется посторонняя синхронизация");
     Object.assign(pending, {
       uid: a.metadata.uid,
@@ -310,8 +519,17 @@ export async function updateGit(c, next) {
 
   if (!c.s.pendingGit) {
     assert.equal(head(c)?.revision, c.s.release.revision, "Посторонний HEAD в Git стенда");
-    await verifiedBackup(c);
-    prepare(c, "release", next);
+    const record = await verifiedBackup(c);
+    const a = application(c);
+
+    selected(c, a);
+    assert(!a.operation && a.metadata.uid, "Активная или неизвестная синхронизация");
+    const { id, digest, tag, metadata } = record;
+
+    prepare(c, "release", next, {
+      uid: a.metadata.uid,
+      backup: { id, digest, tag, schema: metadata.schema },
+    });
   }
 
   return continueGit(c, "release");
