@@ -84,6 +84,7 @@ const pages = [
   "README.md",
   "AGENTS.md",
   "apps/web/AGENTS.md",
+  "deploy/README.md",
   ...markdown("docs").filter((file) => file !== target),
 ];
 for (const file of pages) checkLinks(file);

@@ -6,6 +6,30 @@ import { registry, regressions } from "../../scripts/lib/docs-registry.mjs";
 import { sourceInput, version } from "../../scripts/lib/docs-version.mjs";
 
 const current = `sha256:${"a".repeat(64)}`;
+
+test("BASE-07: из README доступны путь ставки, full, проверка отказа и измерения", () => {
+  const read = (file) => readFileSync(file, "utf8");
+  const links = new Set([...read("README.md").matchAll(/\]\(([^)\s]+)\)/g)].map(([, url]) => url));
+
+  for (const url of [
+    "docs/walkthroughs/from-bid-to-projections.md",
+    "docs/diagrams/containers.md#full",
+    "docs/TRACEABILITY.md#ev-03",
+    "docs/evidence/performance.md#search",
+  ]) {
+    assert(links.has(url), `Нет прямой ссылки: ${url}`);
+  }
+
+  const { scripts } = JSON.parse(read("package.json"));
+
+  for (const file of ["README.md", "deploy/README.md", "docs/evidence/performance.md"]) {
+    for (const [, command] of read(file).matchAll(/\bpnpm ([a-z][\w:-]*)/g)) {
+      if (command !== "install")
+        assert(Object.hasOwn(scripts, command), `${file}: pnpm ${command}`);
+    }
+  }
+});
+
 const history = Array.from({ length: 16 }, (_, i) => {
   const number = String(i + 1).padStart(2, "0");
 
