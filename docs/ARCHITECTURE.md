@@ -12,6 +12,14 @@ TradeFlow — модульный монолит с одной схемой Postg
 | `api` | [Контексты API](../apps/api/src/bootstrap/register-contexts.ts) | NestJS с Fastify: [доступ](../apps/api/src/http/access/route-access.ts), проверка входа, HTTP и Socket.IO |
 | `worker` | [WorkerModule](../apps/worker/src/worker.module.ts) | Расчёт, доставка из outbox и фоновые измерения без HTTP-контроллеров приложения |
 | `cli` | [Команды](../apps/cli/src/main.ts) | Одноразовые операции, отдельные права на изменение схемы |
+| `relay` | [Отправитель Kafka](../apps/worker/src/kafka-relay.main.ts) | Читает журнал интеграционных событий PostgreSQL и отмечает подтверждения брокера. Работает отдельно от расчёта лотов |
+| `notifications-delivery` | [Обработчик уведомлений](../apps/notifications-delivery/src/main.ts) | Сохраняет задание, подтверждает позицию и отправляет сигнал через Redis. Лента хранится в PostgreSQL |
+| `analytics-consumer` | [Потребитель Go](../apps/analytics/cmd/consumer/main.go) | Записывает факты лотов, ставок и сделок в ClickHouse по поколениям |
+| `analytics-api` | [HTTP на Go](../apps/analytics/cmd/api/main.go) | Отдаёт NestJS отчёты и историю цены с состоянием полноты и свежести |
+| `search-indexer` | [Индексатор](../apps/search/src/indexer.ts) | Применяет версионные документы и признаки скрытых лотов к индексу OpenSearch |
+| `search` | [Чтение каталога](../apps/search/src/main.ts) | Возвращает кандидатов по подписанному запросу. NestJS проверяет права и перечитывает карточки в PostgreSQL |
+
+Первые четыре процесса достаточны для `core`. [Карта full](diagrams/containers.md#full) разделяет доставку событий, запросы и восстановление. У внешних читателей нет права определять лидера или перемещать деньги. [Путь ставки и стоимость решений](walkthroughs/from-bid-to-projections.md).
 
 Контроллеры и шлюз передают команды прикладным обработчикам. Они не вычисляют цену и не меняют данные напрямую. Перечень полей на границе приложений задаёт [контракт OpenAPI](../libs/contracts/openapi.json). Внутренние DTO и сущности TypeORM остаются на сервере.
 
@@ -67,8 +75,8 @@ TradeFlow — модульный монолит с одной схемой Postg
 
 ## Закрытие лота и расчёт
 
-1. Worker [выбирает один лот](../libs/backend/auction/src/infrastructure/persistence/pg-auction.repository.ts#L41) в порядке `ends_at, id` через `LIMIT 1 FOR UPDATE SKIP LOCKED`. Занятые строки и отложенные повторы пропускаются. После успешного закрытия [цикл](../apps/worker/src/runtime/poll.ts) сразу ищет следующий лот, иначе ждёт 500 мс. Каждый экземпляр обрабатывает один лот за транзакцию.
-2. [CloseAuctionHandler](../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L19) читает лидера, блокирует кошельки продавца и победителя по UUID, проверяет резерв и заново сверяет срок с временем БД. Продлённый лот остаётся открытым. Без ставок фиксируется `UNSOLD`.
+1. Worker [выбирает один лот](../libs/backend/auction/src/infrastructure/persistence/pg-auction.repository.ts#L40) в порядке `ends_at, id` через `LIMIT 1 FOR UPDATE SKIP LOCKED`. Занятые строки и отложенные повторы пропускаются. После успешного закрытия [цикл](../apps/worker/src/runtime/poll.ts) сразу ищет следующий лот, иначе ждёт 500 мс. Каждый экземпляр обрабатывает один лот за транзакцию.
+2. [CloseAuctionHandler](../libs/backend/auction/src/application/close-auction/close-auction.handler.ts#L18) читает лидера, блокирует кошельки продавца и победителя по UUID, проверяет резерв и заново сверяет срок с временем БД. Продлённый лот остаётся открытым. Без ставок фиксируется `UNSOLD`.
 3. При продаже журнал переводит резерв в `CAPTURED` и проводит `SETTLE` со ссылкой на лот. Контекст `auction` записывает ID операции в сделку. Итог, версия, аудит, персональные уведомления и событие outbox фиксируются вместе.
 
 До фиксации исхода просроченный лот виден в фазе `SETTLING`. При ошибке транзакция откатывается, резерв сохраняется. [Задание worker](../apps/worker/src/jobs/close-due-auctions.job.ts) отдельно записывает причину и откладывает повтор на пять секунд. Другие лоты продолжают закрываться. Задержку `settledAt − endsAt` измеряют только после успешной фиксации.
@@ -102,5 +110,6 @@ Next.js получает данные через API. Доступа к БД и 
 - [0009 · Оборот и повторы](decisions/0009-analytics-facts.md) — отделение аналитики, проверка фактов до суммирования и условия для витрин.
 - [0010 · Поисковый индекс](decisions/0010-search.md) — допустимое отставание, право на выдачу и возврат к FTS.
 - [0011 · Поставка в kind](decisions/0011-local-release.md) — владельцы приложений, границы прав и сохранение данных при откате.
+- [0012 · Смена поколения](decisions/0012-projection-switch.md) — намерение, проверка границы и повтор при неизвестном исходе.
 
 [Карта сценариев](../specs/README.md) · [План рефакторинга A–H](../specs/refactor.md) · [Матрица приёмки](TRACEABILITY.md) · [Методика проверки](TESTING.md)

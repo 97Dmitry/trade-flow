@@ -1,7 +1,6 @@
 import { Pool } from "pg";
 import { ProjectionConflict, log, type NotificationRecorded } from "@tradeflow/platform";
-import type { Signal } from "../application/dispatch-signal";
-import type { Inbox } from "../application/record-delivery";
+import type { Signal, Inbox } from "../application";
 
 export class PgInbox implements Inbox {
   private readonly db: Pool;

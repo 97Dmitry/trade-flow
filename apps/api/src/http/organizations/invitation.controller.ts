@@ -13,16 +13,16 @@ import {
   Req,
   Headers,
 } from "@nestjs/common";
-import { CurrentOrganization } from "../access/current-organization.decorator";
-import type { AuthRequest } from "../access/auth-request";
-import { CreateInvitationDTO } from "./dto/create-invitation.dto";
-import { AcceptInvitationDTO } from "./dto/accept-invitation.dto";
-import type { CreateInvitationRDO } from "./rdo/create-invitation.rdo";
-import type { RevokeInvitationRDO } from "./rdo/revoke-invitation.rdo";
-import type { AcceptInvitationRDO } from "./rdo/accept-invitation.rdo";
+import { CurrentOrganization, type AuthRequest } from "../access";
+import { CreateInvitationDTO, AcceptInvitationDTO } from "./dto";
+import type {
+  CreateInvitationRDO,
+  RevokeInvitationRDO,
+  AcceptInvitationRDO,
+  InvitationRDO,
+} from "./rdo";
 import { OrganizationCommands, OrganizationQueries } from "@tradeflow/organization";
-import type { InvitationRDO } from "./rdo/invitation.rdo";
-import { PageDTO } from "../common/page.dto";
+import { PageDTO } from "../common";
 
 @Controller("invitations")
 export class InvitationController {

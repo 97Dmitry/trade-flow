@@ -1,14 +1,12 @@
 import { AppDataSource, page, type Page } from "@tradeflow/platform";
-import { listOrganizations } from "../application/queries/list-organizations";
-import { listMembers } from "../application/queries/list-members";
-import { listInvitations } from "../application/queries/list-invitations";
+import { listOrganizations, listMembers, listInvitations } from "../application/queries";
 import type {
   OrganizationReader,
   ActiveMembership,
   MyOrganization,
   MembershipView,
   PendingInvitation,
-} from "../application/read-models";
+} from "../application";
 
 const reader: OrganizationReader = {
   async getMembership(userId, orgId) {

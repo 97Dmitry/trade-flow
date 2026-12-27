@@ -82,7 +82,7 @@ test("KUBE-10: Prometheus читает обе службы аналитики т
 
     for (const name of ["analytics-api", "analytics-consumer"]) {
       assert.equal(
-        all.some((d) => d.kind === "Service" && d.metadata.name === `metrics-${name}`),
+        all.some((d) => d.kind === "Service" && d.metadata.name === `metrics-pods-${name}`),
         observability,
       );
     }
@@ -93,5 +93,52 @@ test("KUBE-10: Prometheus читает обе службы аналитики т
     const clients = policy.spec.podSelector.matchExpressions[0].values;
 
     assert.deepEqual(clients.sort(), observability ? ["api", "prometheus"] : ["api"]);
+  }
+});
+
+test("KUBE-05: адрес каждой реплики открывается через DNS без прав Kubernetes API", () => {
+  for (const profile of ["core", "full"]) {
+    const docs = documents(render("tradeflow", { profile, observability: true }));
+    const cm = docs.find((d) => d.kind === "ConfigMap" && d.metadata.name === "telemetry");
+    const jobs = documents(cm.data["prometheus.yml"])[0].scrape_configs;
+    const expected = docs.filter(
+      (d) =>
+        d.kind === "Deployment" &&
+        d.metadata.labels?.["tradeflow.local/tier"] === "application" &&
+        d.metadata.name !== "web",
+    );
+
+    assert(expected.length >= 2);
+    assert.deepEqual(
+      jobs.map((x) => x.job_name).sort(),
+      expected.map((x) => x.metadata.name).sort(),
+    );
+
+    for (const job of jobs) {
+      const name = job.job_name;
+
+      assert.equal(job.static_configs, undefined);
+      assert.equal(job.dns_sd_configs.length, 1);
+      const [dns] = job.dns_sd_configs;
+
+      assert.equal(dns.type, "A");
+      assert.equal(
+        dns.port,
+        { api: 3001, "analytics-api": 8090, "analytics-consumer": 9320 }[name] ?? 9091,
+      );
+      const service = docs.find(
+        (d) => d.kind === "Service" && d.metadata.name === `metrics-pods-${name}`,
+      );
+
+      assert.equal(service.spec.clusterIP, "None");
+      assert.equal(service.spec.selector.app, name);
+      assert.equal(service.spec.ports[0].port, dns.port);
+      assert.deepEqual(dns.names, [`${service.metadata.name}.tf-render.svc.cluster.local.`]);
+      assert.equal(job.metrics_path, name === "api" ? "/api/v1/metrics" : "/metrics");
+      assert.equal(
+        job.authorization?.credentials_file,
+        name.startsWith("analytics-") ? undefined : "/auth/token",
+      );
+    }
   }
 });

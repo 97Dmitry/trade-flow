@@ -15,10 +15,8 @@ const { AuctionCommands, AuctionQueries, CloseAuctionHandler, PlaceBidHandler } 
 const { AuctionSettlementModule } = api("@tradeflow/auction/nest");
 const { LedgerWriter, reconcile } = api("@tradeflow/ledger");
 const checkCatalogPhase = require("./catalog-phase.test.cjs");
-const {
-  PgAuctionReader,
-} = require("../../../libs/backend/auction/dist/infrastructure/queries/pg-auction-reader.js");
-const { phaseAt } = require("../../../libs/backend/auction/dist/domain/index.js");
+const { PgAuctionReader } = require("../../../libs/backend/auction/dist/infrastructure/queries");
+const { phaseAt } = require("../../../libs/backend/auction/dist/domain");
 const { checkNotificationPlan } = require("../delivery/notification-plan.test.cjs");
 const fixture = require("../../../fixtures/auction-golden.json");
 

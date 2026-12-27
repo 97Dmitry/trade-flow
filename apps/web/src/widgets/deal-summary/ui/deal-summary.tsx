@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/entities/session";
-import { useDateFormatter } from "@/shared/lib/date";
+import { useDateFormatter } from "@/shared/lib/client";
 import { Loading } from "@/shared/ui";
 
 export function DealSummary({ id }: { id: string }) {

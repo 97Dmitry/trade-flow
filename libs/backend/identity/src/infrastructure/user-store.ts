@@ -1,6 +1,6 @@
 import { AppDataSource } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import { type NewUser, type UserProfile, type Users } from "../application/ports";
+import type { NewUser, UserProfile, Users } from "../application";
 
 const profile = `id, email_normalized AS email, display_name AS "displayName", status`;
 

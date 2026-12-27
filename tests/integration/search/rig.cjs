@@ -15,12 +15,12 @@ const { bootstrapTopics, capture, bootstrapData, waitForFence, verifySearch, pro
   cli("@tradeflow/platform/cli");
 const { projectionControl, ProjectionClient, kafkaAdmin, partitionVector, groupLag } =
   api("@tradeflow/platform");
-const { SearchNode } = search("./dist/infrastructure/opensearch/client.js");
-const { bootstrap, switchAlias } = search("./dist/infrastructure/opensearch/aliases.js");
-const { reconcile } = search("./dist/infrastructure/opensearch/reconcile.js");
-const { physical } = search("./dist/domain/generation.js");
-const { documentOf } = search("./dist/application/index-documents.js");
-const { BulkWriter } = search("./dist/infrastructure/opensearch/bulk-writer.js");
+const { SearchNode, BulkWriter } = search("./dist/infrastructure/opensearch/writer");
+const { bootstrap, currentAlias, switchAlias, reconcile, confirmDocuments } = search(
+  "./dist/infrastructure/opensearch/cli",
+);
+const { physical } = search("./dist/domain");
+const { documentOf } = search("./dist/application");
 const { seed } = require("./corpus.cjs");
 
 const password = () => randomUUID() + randomUUID();
@@ -28,7 +28,7 @@ const password = () => randomUUID() + randomUUID();
 // RequestGuard captures the allowed origins when the first API is imported.
 process.env.ALLOWED_ORIGINS = `http://127.0.0.1:${randomInt(34000, 37000)}`;
 
-async function rig(action, existing) {
+async function rig(action, existing, documents) {
   const resources = [];
   const clean = (fn) => resources.push(fn);
 
@@ -87,7 +87,11 @@ async function rig(action, existing) {
           PROJECTION_URL: control.address,
           ...env,
         },
-        execArgv: crash ? ["--require", require.resolve("./crash.cjs")] : [],
+        execArgv: crash
+          ? ["--require", require.resolve("./crash.cjs")]
+          : entry === "main"
+            ? ["--require", require.resolve("./count-pits.cjs")]
+            : [],
         silent: true,
       });
 
@@ -166,19 +170,19 @@ async function rig(action, existing) {
           },
           crash,
         );
-      const verify = (activate = false, transform = (v) => v) =>
+      const verify = (activate = false, transform = (v) => v, live = false) =>
         verifySearch(
           db,
           auth,
           gen,
-          (events) => reconcile(admin, gen, transform(events)),
+          async (events) => reconcile(admin, gen, await transform(events), live),
           activate
-            ? async (previous) => {
-                await switchAlias(admin, gen, previous ? physical(previous) : null);
-
-                return () => switchAlias(admin, previous, index);
+            ? {
+                read: () => currentAlias(admin),
+                move: (previous) => switchAlias(admin, gen, previous ? physical(previous) : null),
               }
             : undefined,
+          live ? async (pairs) => confirmDocuments(pairs) : undefined,
         );
       const result = {
         index,
@@ -218,7 +222,7 @@ async function rig(action, existing) {
       201,
     );
 
-    await seed(f);
+    await seed(f, documents);
     const publish = () => flush(k);
 
     await publish();
@@ -274,6 +278,23 @@ async function rig(action, existing) {
       first,
       lookup,
       status,
+      operator: { db, auth },
+      async expireRange({ topic, partition, offset, committed }) {
+        assert(!existing && projectionTopics("search").includes(topic));
+        assert(committed !== null && BigInt(committed) < BigInt(offset));
+        const ddl = kafkaAdmin(k.auth("ddl"));
+
+        try {
+          await ddl.deleteRecords({
+            topics: [{ name: topic, partitions: [{ partition, offset: BigInt(offset) }] }],
+          });
+          const positions = await partitionVector(ddl, [topic]);
+
+          assert.equal(positions.find((p) => p.partition === partition).first, offset);
+        } finally {
+          await ddl.close();
+        }
+      },
       os,
       build,
       admin,

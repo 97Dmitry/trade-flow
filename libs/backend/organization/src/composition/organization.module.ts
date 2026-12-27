@@ -5,8 +5,7 @@ import { LedgerWriter } from "@tradeflow/ledger";
 import { LedgerModule } from "@tradeflow/ledger/nest";
 import { OutboxService, PgIdempotencyStore, UnitOfWork } from "@tradeflow/platform";
 import { PlatformModule } from "@tradeflow/platform/nest";
-import { OrganizationCommands } from "../infrastructure/organization-commands";
-import { OrganizationQueries } from "../infrastructure/organization-queries";
+import { OrganizationCommands, OrganizationQueries } from "../infrastructure";
 
 @Module({
   imports: [PlatformModule, LedgerModule, AuditModule],

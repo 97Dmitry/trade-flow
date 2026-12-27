@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useSession } from "@/entities/session";
 import { ChartState, ReportFreshness, scale, usePrices } from "@/entities/report";
 import { Button } from "@/shared/ui";
-import { money } from "@/shared/lib/money";
-import { useDateFormatter } from "@/shared/lib/date";
+import { money } from "@/shared/lib";
+import { useDateFormatter } from "@/shared/lib/client";
 
 export function PriceHistory({ id }: { id: string }) {
   const [pages, setPages] = useState<string[]>([]);

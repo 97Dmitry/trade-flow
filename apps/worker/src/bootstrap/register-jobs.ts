@@ -1,10 +1,8 @@
 import type { INestApplicationContext } from "@nestjs/common";
 import { CloseAuctionHandler } from "@tradeflow/auction";
 import { OutboxPublisher, OutboxService } from "@tradeflow/platform";
-import { closeDueAuction } from "../jobs/close-due-auctions.job";
-import { measureOutbox } from "../jobs/publish-outbox.job";
-import { observeLedger } from "../jobs/reconcile-ledger.job";
-import { poll } from "../runtime/poll";
+import { closeDueAuction, measureOutbox, observeLedger } from "../jobs";
+import { poll } from "../runtime";
 
 export async function runJobs(app: INestApplicationContext, signal: AbortSignal) {
   const settlement = app.get(CloseAuctionHandler);

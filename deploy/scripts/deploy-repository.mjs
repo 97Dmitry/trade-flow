@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { text } from "./local.mjs";
+import { random, text } from "./local.mjs";
 
 // Копируем только перечисленные материалы выпуска. Контекст сборки приложений,
 // локальное состояние, Helm history и каталоги .git в этот список не входят.
@@ -60,22 +60,16 @@ function exec(c, input) {
 
   return c.argo(["exec", "-i", "deployment/deploy-git", "--", "sh", "-eu"], {
     input: `cd /repo/tradeflow.git
-git config user.name tradeflow-local
-git config user.email release@localhost
-${input}
-git rev-parse HEAD\n`,
+test "$(git symbolic-ref HEAD)" = refs/heads/main
+test -z "$(git status --porcelain)"
+${input}\n`,
     quiet: true,
   });
 }
 
-export function commit(c, release) {
+function writeFiles(c, release) {
   const files = releaseFiles(c.s, release, false);
   const operations = [];
-
-  if (c.s.release) {
-    assert.match(c.s.release.revision, oid);
-    operations.push(`test "$(git rev-parse HEAD)" = '${c.s.release.revision}'`);
-  }
 
   for (const [path, data] of files) {
     assert.match(path, /^deploy\/[a-zA-Z0-9/_.-]+$/);
@@ -85,62 +79,144 @@ export function commit(c, release) {
     );
   }
 
-  const result = exec(
-    c,
-    `${operations.join("\n")}
+  return `${operations.join("\n")}
 git add -- ${[...files.keys()].join(" ")}
-if ! git diff --cached --quiet; then git commit -q -m 'Apply ${release.rollout}'; fi
-git ls-tree -r --name-only HEAD`,
-  ).split("\n");
-  const hash = result.pop();
-
-  assert.match(hash, oid);
-  assert.deepEqual(result, [...files.keys()].sort(), "В репозиторий попал посторонний файл");
-
-  return hash;
-}
-
-// Пауза меняет только состояние уже применённого окружения. Исходники
-// следующего выпуска могут отличаться от живого chart на момент остановки.
-export function commitPause(c, revision) {
-  assert.match(revision, oid);
-  const hash = exec(
-    c,
-    `test "$(git rev-parse HEAD)" = '${revision}'
-test -z "$(git status --porcelain)"
-sed -i 's/^  "paused": false$/  "paused": true/' '${environment}'
-git commit -q -m 'Pause' -- '${environment}'`,
-  );
-
-  assert.match(hash, oid);
-  assert.notEqual(hash, revision);
-
-  return hash;
+test "$(git ls-files)" = '${[...files.keys()].sort().join("\n")}'`;
 }
 
 export function revert(c, revision, target) {
   assert.match(revision, oid);
   assert.match(target, oid);
   assert.notEqual(target, revision);
-  // Между выпусками могли быть паузы и возобновления. До создания
-  // обратного коммита проверяем всё дерево предыдущего выпуска.
-  const hash = exec(
+  assert.equal(c.s.mode, "gitops");
+
+  return `git merge-base --is-ancestor '${target}' '${revision}'
+git revert --no-commit '${target}..${revision}' >/dev/null
+git diff --cached --quiet '${target}' --`;
+}
+
+export function head(c) {
+  const line = exec(
     c,
-    `test -z "$(git status --porcelain)"
-if test "$(git rev-parse HEAD)" = '${revision}'; then
-  git merge-base --is-ancestor '${target}' '${revision}'
-  git revert --no-commit '${target}..${revision}' >/dev/null
-  git diff --cached --quiet '${target}' --
-  git commit -q -m 'Revert to ${target}'
-else
-  # Повтор после сбоя синхронизации уже созданного обратного коммита.
-  test "$(git rev-parse HEAD^)" = '${revision}'
-  git diff --quiet '${target}' HEAD --
-fi`,
+    `if git rev-parse --verify HEAD >/dev/null 2>&1; then git show -s --format='%H %T %P %s' HEAD; fi`,
+  );
+  if (!line) return null;
+
+  const [revision, tree, parent, ...message] = line.split(" ");
+
+  assert.match(revision, oid);
+  assert.match(tree, oid);
+
+  return { revision, tree, parent: parent || null, message: message.join(" ") };
+}
+
+// Подготовка и git revert происходят в частной копии в том же Pod. До
+// записи намерения исходный HEAD, рабочая копия и индекс не меняются.
+function stage(c, { action, parent, target }) {
+  if (parent !== null) assert.match(parent, oid);
+
+  const change =
+    action === "pause"
+      ? `sed -i 's/^  "paused": false$/  "paused": true/' '${environment}'
+git add -- '${environment}'`
+      : action === "revert" || action === "resume"
+        ? revert(c, parent, target.revision)
+        : writeFiles(c, target);
+
+  return `source_dir=$PWD
+tmp=$(mktemp -d /repo/prepare.XXXXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+${
+  parent
+    ? `git clone -q --no-hardlinks . "$tmp"
+cd "$tmp"
+test "$(git rev-parse HEAD)" = '${parent}'`
+    : `cd "$tmp"
+git init -q --initial-branch=main`
+}
+git config user.name tradeflow-local
+git config user.email release@localhost
+${change}
+${parent ? "if git diff --cached --quiet; then exit 1; fi" : ""}`;
+}
+
+export function prepare(c, action, target) {
+  c.guard();
+  assert(["initial", "release", "revert", "pause", "resume"].includes(action));
+  const parent = c.s.pauseRevision ?? c.s.release?.revision ?? null;
+  const current = head(c);
+
+  assert.equal(current?.revision ?? null, parent, "Посторонний HEAD в Git стенда");
+  const id = random(12);
+  const intent = { id, action, target, parent, phase: "prepared" };
+
+  intent.tree = exec(
+    c,
+    `${stage(c, intent)}
+git write-tree`,
+  );
+  assert.match(intent.tree, oid);
+  c.s.pendingGit = intent;
+  c.persist();
+
+  return intent;
+}
+
+export function confirmHead(c, intent, current = head(c)) {
+  assert(
+    current &&
+      current.tree === intent.tree &&
+      current.parent === intent.parent &&
+      current.message === `TradeFlow ${intent.action} ${intent.id}` &&
+      (!intent.revision || current.revision === intent.revision),
+    "Посторонний HEAD: сохраните состояние и проверьте родителя, дерево и ID операции",
   );
 
-  assert.match(hash, oid);
-  assert.notEqual(hash, revision);
+  return current.revision;
+}
 
-  return hash;
+export function needsCommit(c, intent) {
+  const current = head(c);
+
+  if ((current?.revision ?? null) === intent.parent) {
+    assert.equal(intent.phase, "prepared", "Ветка вернулась к родителю после публикации");
+
+    return true;
+  }
+
+  confirmHead(c, intent, current);
+
+  return false;
+}
+
+export function publish(c, intent) {
+  const { parent, action, id, tree } = intent;
+
+  assert.match(id, /^[a-f0-9]{24}$/);
+  assert.match(tree, oid);
+  assert(["initial", "release", "revert", "pause", "resume"].includes(action));
+
+  if (needsCommit(c, intent)) {
+    exec(
+      c,
+      `${stage(c, intent)}
+test "$(git write-tree)" = '${tree}'
+git commit -q -m 'TradeFlow ${action} ${id}'
+next=$(git rev-parse HEAD)
+cd "$source_dir"
+test -z "$(git status --porcelain)"
+test "$(git rev-parse --verify -q HEAD || :)" = '${parent ?? ""}'
+git fetch -q --no-tags --no-write-fetch-head "$tmp" "$next"
+git merge -q --ff-only "$next" >/dev/null`,
+    );
+  }
+
+  const revision = confirmHead(c, intent);
+
+  if (!intent.revision) {
+    Object.assign(intent, { revision, phase: "committed" });
+    c.persist();
+  }
+
+  return revision;
 }

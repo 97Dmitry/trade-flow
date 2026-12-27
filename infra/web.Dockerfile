@@ -29,6 +29,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY apps/web apps/web
 COPY libs/contracts libs/contracts
 COPY nx.json tsconfig.base.json tsconfig.server.json ./
+ARG WEB_BUILD=local
+ENV NEXT_PUBLIC_WEB_BUILD=$WEB_BUILD
 RUN NX_DAEMON=false NX_NO_CLOUD=true pnpm exec nx run-many -t build -p web
 
 # Stage 3: run — standalone output only, no build tools
@@ -38,7 +40,9 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=builder /app/apps/web/.next/standalone /app
 COPY --from=builder /app/apps/web/.next/static /app/apps/web/.next/static
+COPY infra/web-assets.mjs infra/web-server.mjs /app/
+RUN mkdir /assets && chown node:node /assets
 ENV PORT=3000
-EXPOSE 3000
+EXPOSE 3000 3002
 USER node
 CMD ["node", "/app/apps/web/server.js"]

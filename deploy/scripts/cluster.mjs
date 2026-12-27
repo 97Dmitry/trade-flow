@@ -22,13 +22,23 @@ function checkMode(options) {
 
 export function parseArgs([command, ...args]) {
   assert(
-    ["up", "deploy", "budget", "status", "smoke", "rollback", "down", "gitops", "backup"].includes(
-      command,
-    ),
+    [
+      "up",
+      "deploy",
+      "budget",
+      "status",
+      "smoke",
+      "rollback",
+      "down",
+      "gitops",
+      "backup",
+      "headlamp",
+    ].includes(command),
     "Неизвестная команда",
   );
   const result = { command, disposable: false, staging: false, observability: false };
   if (command === "gitops") result.mode = "gitops";
+  if (command === "headlamp") result.port = 4466;
 
   const seen = new Set();
 
@@ -40,16 +50,17 @@ export function parseArgs([command, ...args]) {
     if (opt === "--disposable" && ["up", "down", "gitops"].includes(command))
       result.disposable = true;
     else if (command === "budget" && opt === "--gitops") result.mode = "gitops";
-    else if (["up", "budget", "gitops"].includes(command)) {
+    else if (command === "budget" && opt === "--headlamp") result.headlamp = true;
+    else if (opt === "--port" && ["up", "budget", "gitops", "headlamp"].includes(command)) {
+      result.port = Number(args.shift());
+      assert(Number.isInteger(result.port) && result.port >= 1024 && result.port <= 65535);
+    } else if (["up", "budget", "gitops"].includes(command)) {
       if (opt === "--profile") {
         result.profile = args.shift();
         assert(profiles.includes(result.profile), "Неизвестный профиль");
       } else if (opt === "--staging") result.staging = true;
       else if (opt === "--observability") result.observability = true;
-      else if (opt === "--port") {
-        result.port = Number(args.shift());
-        assert(Number.isInteger(result.port) && result.port >= 1024 && result.port <= 65535);
-      } else throw Error("Недопустимый параметр: " + opt);
+      else throw Error("Недопустимый параметр: " + opt);
     } else throw Error("Недопустимый параметр: " + opt);
   }
 

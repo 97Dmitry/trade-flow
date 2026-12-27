@@ -44,10 +44,17 @@ RUN node service-packages.mjs
 FROM service AS search-build
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm --filter @tradeflow/search --prod deploy --legacy /prod/search
-FROM search-build AS search-reader-build
-RUN rm -rf /prod/search/index /prod/search/dist/cli.* /prod/search/dist/indexer.* /prod/search/dist/infrastructure/opensearch/aliases.* /prod/search/dist/infrastructure/opensearch/bulk-writer.* /prod/search/dist/infrastructure/opensearch/reconcile.*
-FROM search-build AS search-writer-build
-RUN rm -rf /prod/search/index /prod/search/dist/cli.* /prod/search/dist/main.* /prod/search/dist/api /prod/search/dist/infrastructure/opensearch/aliases.* /prod/search/dist/infrastructure/opensearch/reconcile.*
+FROM search-build AS search-service
+RUN rm -rf /prod/search/index /prod/search/dist/cli.* \
+    /prod/search/dist/infrastructure/opensearch/cli.* \
+    /prod/search/dist/infrastructure/opensearch/aliases.* \
+    /prod/search/dist/infrastructure/opensearch/reconcile.*
+FROM search-service AS search-reader-build
+RUN rm -rf /prod/search/dist/indexer.* \
+    /prod/search/dist/infrastructure/opensearch/writer.* \
+    /prod/search/dist/infrastructure/opensearch/bulk-writer.*
+FROM search-service AS search-writer-build
+RUN rm -rf /prod/search/dist/main.* /prod/search/dist/api
 FROM service AS deployed
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm --filter @tradeflow/api --prod deploy --legacy /prod/api && \

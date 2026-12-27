@@ -58,7 +58,6 @@ function fsd(from, to, name) {
   }
 
   if (a === b && a !== "shared") return "соседние слайсы: свяжите их в вышестоящем слое";
-  if (b === "shared" && target === "lib" && rest.length === 1) return;
   if (!/^(index|server|client)\.[tj]sx?$/.test(rest.join("/")))
     return `приватный файл: используйте @/${b}/${target}`;
 }

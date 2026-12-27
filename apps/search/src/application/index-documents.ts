@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { validateEvent } from "@tradeflow/contracts/events";
 import { stringify } from "lossless-json";
-import { modelKeys } from "../domain/normalize-model";
+import { modelKeys } from "../domain";
 
 function withHash<T extends object>(fields: T) {
   return {

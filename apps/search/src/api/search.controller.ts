@@ -5,7 +5,7 @@ import { isUUID } from "class-validator";
 import { log } from "@tradeflow/platform";
 import type { FastifyRequest } from "fastify";
 import { validQuery, validResult, type SearchError } from "@tradeflow/contracts/search";
-import { FindAuctions } from "../application/find-auctions";
+import { FindAuctions } from "../application";
 
 function failure(status: number, code: SearchError["code"]): never {
   throw new HttpException({ code }, status);

@@ -74,7 +74,7 @@ async function golden(ch, f, a, b, first) {
   );
   const sale = await f.one(
     `
-      SELECT id, winning_bid_id, seller_org_id, buyer_org_id, amount_minor
+      SELECT id, winning_bid_id, seller_org_id, buyer_org_id, amount_minor, settled_at
       FROM deals
       WHERE auction_id = $1
     `,
@@ -89,6 +89,7 @@ async function golden(ch, f, a, b, first) {
       sellerOrgId: sale.seller_org_id,
       buyerOrgId: sale.buyer_org_id,
       amountMinor: sale.amount_minor,
+      settledAt: String(sale.settled_at.getTime()),
     },
   ]);
   assert.equal(state.deals[0].id, deal.data.dealId);
@@ -119,6 +120,9 @@ async function restart(ch, k, first) {
   }
 
   assert.deepEqual(await crash.end, [null, "SIGKILL"]);
+  const interrupted = ch.control("g0001", "inspect");
+
+  assert(interrupted.rows > 0, "До аварии не записан ни один факт");
   const c = ch.consumer(k, "g0001");
 
   try {
@@ -143,7 +147,7 @@ async function restart(ch, k, first) {
   }
 }
 
-function reorder(ch, first) {
+function reorder(ch, first, second, buyer) {
   const { deal, events, bids, lot } = first;
   const put = (part) => ch.control("g0002", "import", [], part);
 
@@ -171,8 +175,34 @@ function reorder(ch, first) {
   assert.equal(after.gaps, 0);
   assert.equal(after.bids.length, 3);
   assert.equal(after.deals.length, 1);
-  assert.deepEqual(after.lots, [{ id: lot, status: "SOLD", version: closed.aggregateVersion }]);
-  console.log("AN-04: settlement before bids, baseline overlap and late versions");
+  assert.deepEqual(after.lots, [
+    {
+      id: lot,
+      status: "SOLD",
+      version: closed.aggregateVersion,
+      categoryCode: closed.data.snapshot.categoryCode,
+    },
+  ]);
+
+  const check = (expected) => {
+    const report = summary(ch, buyer, "g0002");
+
+    assert.deepEqual(report.purchases, { count: 2, sumMinor: "22000000" });
+    assert.equal(report.winRatePercent, expected);
+  };
+
+  put({ events: [second.deal] });
+  check(null);
+  // Доля формально 2/2, но пропущено участие проигравшей компании.
+  put({ events: second.events.filter((e) => e !== second.bids[1]) });
+  assert.ok(ch.control("g0002", "inspect").gaps > 0);
+  check(null);
+  put({ events: [second.bids[1]] });
+  check(100);
+  put({ events: second.events, baseline: [baseline] });
+  check(100);
+  assert.equal(ch.control("g0002", "inspect").gaps, 0);
+  console.log("AN-04: two settlements, missing bid, recovery and replay");
 }
 
 function conflicts(ch, first, second, seller) {
@@ -280,9 +310,9 @@ async function main() {
         await restart(ch, k, first);
         await golden(ch, f, a, b, first);
         await incident(ch, k, f, first);
-        reorder(ch, first);
         const second = await trade(f, a, b);
 
+        reorder(ch, first, second, a);
         conflicts(ch, first, second, f.seller);
       } finally {
         await f.end();

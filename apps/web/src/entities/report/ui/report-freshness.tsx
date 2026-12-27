@@ -1,4 +1,4 @@
-import { useDateFormatter } from "@/shared/lib/date";
+import { useDateFormatter } from "@/shared/lib/client";
 import { message } from "@/shared/ui";
 import { status, type ReportMeta } from "../model/freshness";
 

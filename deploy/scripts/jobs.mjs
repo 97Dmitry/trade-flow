@@ -104,6 +104,21 @@ export async function job(c, role, options = {}) {
   }
 }
 
+// Единственный контейнер с правом записи в том статики. Образ тот же,
+// который затем запустит web, секреты приложения ему не нужны.
+export async function publishAssets(c, { tag }) {
+  const { count } = await job(c, "web-assets", {
+    image: "web",
+    tag,
+    credentials: null,
+    command: ["node", "/app/web-assets.mjs"],
+    volumes: [{ name: "web-assets", persistentVolumeClaim: { claimName: "web-assets" } }],
+    mounts: [{ name: "web-assets", mountPath: "/assets" }],
+  });
+
+  assert(Number.isSafeInteger(count) && count > 0, "Не подтверждена публикация статики");
+}
+
 export async function demo(c) {
   const password = random(),
     id = "demo-" + random(5);
@@ -129,8 +144,8 @@ export async function demo(c) {
   }
 }
 
-export async function ledger(c, credentials = "ledger") {
-  const check = await job(c, "ledger", { credentials, args: ["ledger:check"] });
+export async function ledger(c, credentials = "ledger", tag = c.s.release?.tag) {
+  const check = await job(c, "ledger", { credentials, tag, args: ["ledger:check"] });
 
   assert(check.ok === true, "Сверка не прошла");
 

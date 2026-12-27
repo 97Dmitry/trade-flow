@@ -4,7 +4,7 @@ import type {
   WorkspaceLot,
   WorkspaceReader,
   WorkspaceResult,
-} from "../queries/workspace-lots";
+} from "../queries";
 
 type LotRow = Omit<WorkspaceLot, "endsAt"> & { endsAt: Date | null };
 

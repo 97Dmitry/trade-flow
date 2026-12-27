@@ -1,9 +1,9 @@
-export { NotificationService } from "./application/notification-service";
+export {
+  NotificationService,
+  type ParticipantNotice,
+  type MarkReadRDO,
+  type ListNotificationsRDO,
+  type NotificationItem,
+  type NotificationsQuery,
+} from "./application";
 export { notifyParticipants } from "./infrastructure/pg-inbox";
-export type { ParticipantNotice } from "./application/record-notification";
-export type { MarkReadRDO } from "./application/mark-read";
-export type {
-  ListNotificationsRDO,
-  NotificationItem,
-  NotificationsQuery,
-} from "./application/list-notifications";

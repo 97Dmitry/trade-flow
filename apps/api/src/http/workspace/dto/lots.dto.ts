@@ -1,5 +1,5 @@
 import { IsOptional, IsIn } from "class-validator";
-import { PageDTO } from "../../common/page.dto";
+import { PageDTO } from "../../common";
 
 export class LotsDTO extends PageDTO {
   @IsOptional()

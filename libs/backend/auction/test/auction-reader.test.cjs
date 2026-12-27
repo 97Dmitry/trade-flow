@@ -1,8 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { AuctionNotFound } = require("../dist/application/ports/auction-transaction.port");
-const { AuctionQueries } = require("../dist/application/queries/auction.queries");
-const { project } = require("../dist/application/queries/auction-card");
+const { AuctionNotFound } = require("../dist/application/ports");
+const { AuctionQueries, project } = require("../dist/application/queries");
 const { Price } = require("../dist/domain");
 
 const org = { id: "buyer", role: "TRADER" };

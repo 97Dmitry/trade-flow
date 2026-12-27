@@ -4,8 +4,7 @@ const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const { fingerprint } = require("@tradeflow/platform");
 const { OrganizationCommands, OrganizationError } = require("../dist");
-const { listMembers } = require("../dist/application/queries/list-members");
-const { listInvitations } = require("../dist/application/queries/list-invitations");
+const { listMembers, listInvitations } = require("../dist/application/queries");
 
 const org = { id: "org", name: "Компания", status: "active" };
 const member = { id: "member", userId: "trader", role: "TRADER", status: "active" };

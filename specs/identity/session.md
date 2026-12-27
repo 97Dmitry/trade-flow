@@ -10,7 +10,7 @@
 
 При входе сервер выдаёт новый случайный токен и отзывает предыдущий. В [хранилище сеансов](../../libs/backend/identity/src/infrastructure/session-store.ts) остаётся только хеш токена. Сеанс действует 12 часов. [Cookie](../../apps/api/src/http/auth/cookie.ts) ограничена текущим хостом: `Path=/`, `HttpOnly`, `SameSite=Lax`, без `Domain`. Для HTTPS обязателен `Secure`. Исключение действует только в режиме `demo`, когда все разрешённые адреса используют HTTP и хост `localhost` или `127.0.0.1`.
 
-Вход и регистрация принимают JSON с разрешённым `Origin`. Для изменений в открытом сеансе [API проверяет](../../apps/api/src/http/access/request.guard.ts#L47) также `X-CSRF-Token` из этого сеанса. Пустой и посторонний `Origin` запрещены. [Настройки CORS для HTTP и Socket.IO](../../apps/api/src/bootstrap/configure-http.ts#L36) ограничивают запросы с cookie списком `ALLOWED_ORIGINS`. Токены входа и приглашений не попадают в логи. Ограничения частоты и формат отказа описаны в [HTTP API](../../docs/API.md#http).
+Вход и регистрация принимают JSON с разрешённым `Origin`. Для изменений в открытом сеансе [API проверяет](../../apps/api/src/http/access/request.guard.ts#L47) также `X-CSRF-Token` из этого сеанса. Пустой и посторонний `Origin` запрещены. [Настройки CORS для HTTP и Socket.IO](../../apps/api/src/bootstrap/configure-http.ts#L35) ограничивают запросы с cookie списком `ALLOWED_ORIGINS`. Токены входа и приглашений не попадают в логи. Ограничения частоты и формат отказа описаны в [HTTP API](../../docs/API.md#http).
 
 ## Проверка двух вкладок
 

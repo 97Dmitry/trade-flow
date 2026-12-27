@@ -5,10 +5,8 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 import { log, metrics, ProjectionClient, workerMetrics } from "@tradeflow/platform";
 import { validQuery } from "@tradeflow/contracts/search";
 import { SearchController } from "./api/search.controller";
-import { FindAuctions } from "./application/find-auctions";
-import { Freshness } from "./application/freshness";
-import { SearchNode } from "./infrastructure/opensearch/client";
-import { CatalogSnapshots } from "./infrastructure/opensearch/look-up";
+import { FindAuctions, Freshness } from "./application";
+import { SearchNode, CatalogSnapshots } from "./infrastructure/opensearch";
 
 export async function startSearch(host: string, port: number) {
   const {
@@ -46,7 +44,9 @@ export async function startSearch(host: string, port: number) {
   );
   const node = new SearchNode();
   const snapshots = new CatalogSnapshots(node);
-  const find = new FindAuctions(state, snapshots.lookup);
+  const find = new FindAuctions(state, snapshots.lookup, () =>
+    control.post("status", { gate: true }),
+  );
   @Module({
     controllers: [SearchController],
     providers: [{ provide: FindAuctions, useValue: find }],

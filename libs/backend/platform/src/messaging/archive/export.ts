@@ -5,14 +5,17 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { validateEvent } from "@tradeflow/contracts/events";
 import { readPage, type ArchivePart } from "./legacy";
-import { kafkaAdmin, type BrokerAccess, channels } from "../kafka/client";
 import {
+  kafkaAdmin,
+  type BrokerAccess,
+  channels,
   partitionVector,
   validateVector,
   groupLag,
-  startGeneration,
   type Position,
-} from "../kafka/positions";
+} from "../kafka";
+import { startGeneration } from "../kafka/cli";
+import { streams } from "./live";
 
 const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
 interface Manifest {
@@ -296,15 +299,16 @@ export async function waitForFence(
           rows: [row],
         } = await db.query(
           `
-            SELECT count(*)::int delivered
-            FROM event_deliveries
-            WHERE event_id = ANY ($1)
-              AND destination = 'kafka'
-              AND status = 'published'
+            SELECT count(*)::int AS found,
+              count(*) FILTER (WHERE e.stream = ANY ($2) AND d.status <> 'published')::int AS waiting
+            FROM integration_events e
+            JOIN event_deliveries d ON d.event_id = e.event_id AND d.destination = 'kafka'
+            WHERE e.event_id = ANY ($1)
           `,
-          [part.pending],
+          [part.pending, streams(consumer)],
         );
-        if (row.delivered === part.pending.length) break;
+        if (row.found !== part.pending.length) throw Error("MISSING_DELIVERY");
+        if (row.waiting === 0) break;
         await wait();
       }
     }

@@ -3,6 +3,8 @@ const { clickhouse } = require("../../support/clickhouse.cjs");
 const { api } = require("../../support/apps.cjs");
 const assert = require("node:assert/strict");
 const { randomUUID, randomInt } = require("node:crypto");
+const { createServer } = require("node:http");
+const { once } = require("node:events");
 
 const iso = (t) => new Date(t).toISOString();
 const period = (a, b) => new URLSearchParams({ from: iso(a), to: iso(b) }).toString();
@@ -207,7 +209,7 @@ async function outage(f, ch) {
 }
 
 async function revoke(f) {
-  const { AnalyticsClient } = api("./dist/http/analytics/analytics.client.js");
+  const { AnalyticsClient } = api("./dist/http");
   const client = f.app.get(AnalyticsClient);
   const original = client.read.bind(client);
   let hits = 0;
@@ -242,15 +244,161 @@ async function revoke(f) {
   console.log("AN-05: role changed before delivery, 403 and no second service call");
 }
 
+// Контролируем только сигнал доставки: запросы проходят через настоящие NestJS,
+// Go и ClickHouse. До явного put недостающие сообщения доставиться не могут.
+async function integrity(f, ch, events, signal, { convergence, rates }) {
+  const settled = Date.parse(events.find((e) => e.eventType === "DealSettled").data.settledAt);
+  const q = period(settled, settled + 1);
+  const path = "/analytics/summary?" + q;
+  const put = (part) => ch.control("g0001", "import", [], { events: part });
+  const read = () => f.request(1, path);
+
+  const check = async (rate, freshness) => {
+    const { data, meta } = await read();
+
+    assert.deepEqual(data.purchases, { count: 2, sumMinor: "22000000" });
+    assert.equal(data.winRatePercent, rate);
+    assert.equal(meta.freshness, freshness);
+
+    return meta;
+  };
+
+  const duplicateLot = (reverse) => {
+    const ids = new Map();
+
+    const id = (v) => {
+      if (!ids.has(v)) ids.set(v, randomUUID());
+
+      return ids.get(v);
+    };
+
+    const [a, b] = f.accounts.slice(1, 3).map((x) => x.orgId);
+
+    return JSON.parse(JSON.stringify(events), (key, v) => {
+      if (["eventId", "auctionId", "bidId", "dealId", "winningBidId"].includes(key) && v)
+        return id(v);
+      if (reverse && ["bidderOrgId", "buyerOrgId"].includes(key)) return v === a ? b : a;
+
+      return v;
+    });
+  };
+
+  signal.enabled = true;
+  const second = duplicateLot(false);
+  const deal = second.find((e) => e.eventType === "DealSettled");
+
+  assert.equal((await f.request(0, path)).meta.freshness, "caught_up");
+  assert.equal((await f.request(0, path)).data.winRatePercent, null);
+  put([deal]);
+  assert.ok((await check(null, "incomplete")).gaps.includes("INCOMPLETE_HISTORY"));
+  await convergence(false);
+  const delayed = second.filter((e) => e.eventType === "BidAccepted")[1];
+
+  put(second.filter((e) => e !== delayed));
+  await check(null, "incomplete");
+  put([delayed]);
+  await check(100, "caught_up");
+  put([...events, ...second]);
+  await check(100, "caught_up");
+  await convergence(true);
+
+  signal.generation = "g0002";
+  await check(100, "unknown");
+  signal.generation = "g0001";
+  signal.lag = "3";
+  await check(100, "lagging");
+  signal.lag = "0";
+  put(duplicateLot(true));
+
+  for (const [who, won, participated, percent] of [
+    [1, 2, 3, 66.67],
+    [2, 1, 3, 33.33],
+    [0, 0, 0, null],
+  ]) {
+    const { data, meta } = await f.request(who, path);
+
+    assert.equal(meta.freshness, "caught_up");
+    assert.deepEqual(
+      [data.wonLots, data.participatedSoldLots, data.winRatePercent],
+      [won, participated, percent],
+    );
+  }
+
+  await rates();
+
+  const conflict = structuredClone(deal);
+
+  conflict.eventId = randomUUID();
+  conflict.data.amountMinor = "12000000";
+  put([conflict]);
+
+  for (const uri of [
+    path,
+    "/analytics/turnover?" + q + "&bucket=day&side=buy",
+    "/analytics/activity?" + q,
+    `/analytics/auctions/${f.auctionId}/price-history`,
+  ]) {
+    const { data, meta } = await f.request(1, uri);
+
+    assert.equal(meta.freshness, "incomplete");
+    assert.ok(meta.gaps.includes("PROJECTION_MISMATCH"));
+    assert.equal(new Set(meta.gaps).size, meta.gaps.length);
+    if (uri === path) assert.deepEqual(data.purchases, { count: 1, sumMinor: "11000000" });
+  }
+
+  signal.enabled = false;
+  const { meta } = await read();
+
+  assert.equal(meta.freshness, "incomplete");
+  assert.ok(meta.gaps.includes("TELEMETRY_UNAVAILABLE"));
+  assert.throws(() => ch.control("g0001", "verify"));
+  // Две проигранные продажи и прежняя подтверждённая покупка в чистом поколении.
+  ch.control("g0002", "migrate");
+  ch.control("g0002", "import", [], {
+    events: [...events, ...duplicateLot(true), ...duplicateLot(true)],
+  });
+  const third = ch.control("g0002", "summary", [
+    f.accounts[1].orgId,
+    iso(settled),
+    iso(settled + 1),
+  ]);
+
+  assert.deepEqual(
+    [third.wonLots, third.participatedSoldLots, third.winRatePercent],
+    [1, 3, 33.33],
+  );
+  console.log("AN-03/04: partial 2 × 11000000, restored 100%, conflict excluded, clean 1/3");
+}
+
 async function main() {
   const ch = await clickhouse(process.env.TF_RUN);
   let server, f;
+  const signal = { enabled: false, generation: "g0001", lag: "0" };
+  const control = createServer((req, res) => {
+    req.resume();
+    if (!signal.enabled || req.url !== "/analytics/status") return res.writeHead(503).end();
+    res.end(
+      JSON.stringify({
+        generation: signal.generation,
+        measuredAt: iso(Date.now()),
+        lastVerifiedAt: null,
+        lagRecords: signal.lag,
+        gaps: [],
+        freshness: signal.lag === "0" ? "caught_up" : "lagging",
+      }),
+    );
+  });
 
   try {
+    control.listen(0, "127.0.0.1");
+    await once(control, "listening");
     ch.control("g0001", "migrate");
     const key = randomUUID() + randomUUID();
 
-    server = await ch.serve("g0001", key);
+    server = await ch.serve("g0001", key, {
+      PROJECTION_URL: `http://127.0.0.1:${control.address().port}`,
+      PROJECTION_KEY: randomUUID() + randomUUID(),
+    });
     Object.assign(process.env, {
       ANALYTICS_ENABLED: "true",
       ANALYTICS_KEY: key,
@@ -268,10 +416,15 @@ async function main() {
     await outage(f, ch);
     const { browser } = await import("../../e2e/analytics.mjs");
 
-    await browser(f, () => revoke(f));
-    for (const name of ["reports", "partial", "activity", "outage", "revoke"])
+    await browser(
+      f,
+      () => revoke(f),
+      (screen) => integrity(f, ch, events, signal, screen),
+    );
+    for (const name of ["reports", "partial", "activity", "outage", "revoke", "integrity"])
       console.log("TF-CHECK tests/integration/analytics/http.test.cjs#" + name);
   } finally {
+    control.close();
     await f?.close();
     await server?.close();
     ch.close();

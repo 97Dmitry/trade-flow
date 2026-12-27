@@ -4,6 +4,7 @@ import { base } from "../scripts/release.mjs";
 import { demo } from "../scripts/jobs.mjs";
 import { report } from "../scripts/report.mjs";
 import { until } from "./support.mjs";
+import { independentSeries, targetsForPods } from "./network.mjs";
 
 const roles = ["api", "web"];
 
@@ -73,6 +74,7 @@ export async function scale(c, session) {
       4500,
     );
   const initial = await observe(1, "HPA на нижней границе");
+  const original = await targetsForPods(c, 1);
   const hits = { web: 0, api: 0 };
   const usage = { web: 0, api: 0 };
   let stop = false;
@@ -100,7 +102,7 @@ export async function scale(c, session) {
       stop = true;
     }),
   );
-  let high;
+  let high, peak;
 
   try {
     high = await until(
@@ -117,6 +119,8 @@ export async function scale(c, session) {
       3000,
     );
     assert(roles.every((r) => hits[r] > 0 && usage[r] > 65));
+    peak = await targetsForPods(c, 2);
+    await independentSeries(c, peak.api);
     console.log(
       JSON.stringify({
         initial,
@@ -135,6 +139,26 @@ export async function scale(c, session) {
   report(c, "scaled");
   const cooldown = performance.now();
   const low = await observe(1, "HPA после снятия нагрузки");
+  const remaining = await targetsForPods(c, 1);
+
+  assert(peak.api.some((x) => x.uid === remaining.api[0].uid));
+  const old = remaining.api[0];
+
+  c.kube(["delete", "pod", old.name, "--wait=false"]);
+  await until(
+    "Новая реплика API",
+    () => !c.get("pods", "-l", "app=api").items.some((p) => p.metadata.uid === old.uid),
+    65,
+  );
+  const replacement = await targetsForPods(c, 1);
+
+  assert.notEqual(replacement.api[0].uid, old.uid);
+  console.log(
+    JSON.stringify({
+      apiTargets: [original, peak, remaining, replacement].map((x) => x.api.length),
+      replaced: true,
+    }),
+  );
 
   console.log(
     JSON.stringify({ low, cooldownSeconds: Math.round((performance.now() - cooldown) / 1000) }),

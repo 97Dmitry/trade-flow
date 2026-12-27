@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { EntityManager } from "typeorm";
-import type { Invitation, InvitationRole } from "../../domain/invitation.policy";
+import type { Invitation, InvitationRole } from "../../domain";
 
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 

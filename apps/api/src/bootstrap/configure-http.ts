@@ -1,14 +1,13 @@
 import { NestFactory, Reflector } from "@nestjs/core";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
-import { RequestGuard } from "../http/access/request.guard";
+import { RequestGuard } from "../http/access";
 import { allowedOrigins } from "../http/auth/cookie";
 import { randomUUID } from "node:crypto";
 import { AppModule } from "../app.module";
 import { ValidationPipe, ClassSerializerInterceptor } from "@nestjs/common";
 import { observeHttp } from "./observe-http";
 import { startTracing, metrics } from "@tradeflow/platform";
-import { HttpExceptionFilter } from "../http/common/http-exception.filter";
-
+import { HttpExceptionFilter } from "../http";
 import { Server as IOServer } from "socket.io";
 import { AuctionGateway } from "../realtime";
 

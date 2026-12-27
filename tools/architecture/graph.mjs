@@ -17,6 +17,30 @@ export function cycles(edges, fail) {
   for (const id of edges.keys()) visit(id, [id]);
 }
 
+// Внутренний index.ts задаёт вход только для опубликованных модулей.
+// У соседних служебных файлов (например, cli.ts) может быть отдельный граф загрузки.
+export function barrelPaths(files, fail) {
+  const entries = new Map();
+
+  for (const [file, info] of files) {
+    if (info.id === "web" || !info.path.endsWith("/index.ts")) continue;
+
+    const dir = file.slice(0, -"index.ts".length);
+
+    for (const target of info.exports) {
+      if (target.startsWith(dir)) entries.set(target, { dir, file });
+    }
+  }
+
+  for (const [file, info] of files) {
+    for (const target of info.links) {
+      const entry = entries.get(target);
+      if (entry && info.id === files.get(target).id && !file.startsWith(entry.dir))
+        fail(file, target, `импорт в обход публичного входа: используйте ${entry.file}`);
+    }
+  }
+}
+
 // Идём от реальных клиентских входов, включая импорты через несколько barrel-файлов.
 export function browserPaths(files, fail) {
   const queue = [];

@@ -1,5 +1,4 @@
-import type { JournalKind } from "../domain/posting";
-import type { Money } from "../domain/money";
+import type { JournalKind, Money } from "../domain";
 
 export type GetWalletRDO = {
   currency: Money["currency"];

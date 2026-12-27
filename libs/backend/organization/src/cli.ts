@@ -1,7 +1,7 @@
 import type { EntityManager } from "typeorm";
 import type { LedgerWriter } from "@tradeflow/ledger";
-import { provisionOrganization } from "./application/create-organization";
-import { provisioning } from "./infrastructure/organization-commands";
+import { provisionOrganization } from "./application";
+import { provisioning } from "./infrastructure";
 import { PgMembershipRepository } from "./infrastructure/persistence/pg-membership.repository";
 
 export async function createDemoOrganization(

@@ -12,15 +12,11 @@ import {
 } from "@nestjs/common";
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { RegisterUser, SignIn, SignOut } from "@tradeflow/identity";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { cookie, sessionToken } from "./cookie";
 
-import { RegisterDTO } from "./dto/register.dto";
-import { LoginDTO } from "./dto/login.dto";
-import type { RegisterRDO } from "./rdo/register.rdo";
-import type { LoginRDO } from "./rdo/login.rdo";
-import type { LogoutRDO } from "./rdo/logout.rdo";
-import type { MeRDO } from "./rdo/me.rdo";
+import { RegisterDTO, LoginDTO } from "./dto";
+import type { RegisterRDO, LoginRDO, LogoutRDO, MeRDO } from "./rdo";
 
 @Controller()
 export class AuthController {

@@ -1,10 +1,7 @@
 import type { EntityManager } from "typeorm";
-import type { WalletRepository } from "../../application/ports";
-import type { ActiveHold } from "../../domain/hold";
-import { Money } from "../../domain/money";
-import type { Reservation } from "../../domain/posting";
-import { HoldEntity } from "./entities/hold.orm-entity";
-import { WalletEntity } from "./entities/wallet.orm-entity";
+import type { WalletRepository } from "../../application";
+import { type ActiveHold, Money, type Reservation } from "../../domain";
+import { HoldEntity, WalletEntity } from "./entities";
 import { requireTransaction } from "./transaction";
 
 export class PgWalletRepository implements WalletRepository {

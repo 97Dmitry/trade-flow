@@ -1,4 +1,4 @@
-import { minor, money } from "@/shared/lib/money";
+import { minor, money } from "@/shared/lib";
 import type { Fields } from "../model/draft-fields";
 
 export function LotPreview({ fields }: { fields: Fields }) {

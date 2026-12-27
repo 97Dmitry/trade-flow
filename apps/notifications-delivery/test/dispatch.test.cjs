@@ -1,7 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { dispatchSignal } = require("../dist/application/dispatch-signal.js");
-const { recordDelivery } = require("../dist/application/record-delivery.js");
+const { dispatchSignal, recordDelivery } = require("../dist/application");
 
 const row = {
   event_id: "evt",

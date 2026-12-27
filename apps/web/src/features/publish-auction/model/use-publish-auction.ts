@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useSession } from "@/entities/session";
-import { useCommandResponse, type CommandSnapshot } from "@/shared/lib/use-command-response";
+import { useCommandResponse, type CommandSnapshot } from "@/shared/lib/client";
 import { publishAuction } from "../api/publish-auction";
 
 export function usePublishAuction(id: string, snapshot: CommandSnapshot) {

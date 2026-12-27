@@ -88,6 +88,7 @@ export function report(c, stage) {
     mode: c.s.mode,
     release: c.s.release?.tag,
     images: c.s.release?.images,
+    configs: c.s.release?.configs,
     pods,
     incidents,
   };

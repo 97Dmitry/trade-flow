@@ -1,5 +1,5 @@
 import { Module } from "@nestjs/common";
-import { PgInbox } from "./infrastructure/pg-inbox";
+import { PgInbox } from "./infrastructure";
 
 @Module({})
 export class DeliveryModule {

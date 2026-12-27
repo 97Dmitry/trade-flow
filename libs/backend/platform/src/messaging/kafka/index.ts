@@ -1,0 +1,20 @@
+export {
+  brokerAccess,
+  channels,
+  consumers,
+  kafkaAdmin,
+  kafkaConsumer,
+  kafkaProducer,
+  type BrokerAccess,
+} from "./client";
+export { projectionControl, ProjectionClient, type ControlAccess } from "./control";
+export {
+  groupLag,
+  pendingRecords,
+  partitionVector,
+  validateVector,
+  type Position,
+} from "./positions";
+export { ProjectionConflict } from "./quarantine";
+export { ProjectionReader, type EventSource } from "./reader";
+export { KafkaRelay, queueSelection } from "./relay";

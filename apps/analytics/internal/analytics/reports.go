@@ -33,7 +33,7 @@ type Summary struct {
 
 // Percent rounds a non-negative rational to hundredths (half up).
 func Percent(n, d uint64) *float64 {
-	if d == 0 {
+	if d == 0 || n > d {
 		return nil
 	}
 	x, y := new(big.Int).SetUint64(n), new(big.Int).SetUint64(d)

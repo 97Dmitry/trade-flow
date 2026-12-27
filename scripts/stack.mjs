@@ -29,8 +29,8 @@ if (command === "up") {
     analytics(s, "switch", id);
   }
 
-  if (s.search && !s.search.active) {
-    const id = s.search.known[0] ?? search(s, "rebuild");
+  if (s.search && (!s.search.active || s.search.pending)) {
+    const id = s.search.pending?.to ?? s.search.known[0] ?? search(s, "rebuild");
 
     search(s, "switch", id);
   }

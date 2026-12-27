@@ -87,32 +87,31 @@ async function invitedSeller(context, seller, password, token, org) {
   await page.close();
 }
 
+// Next может нормализовать RSC URL под заголовки запроса. Проверяем и
+// конечный ответ, иначе вместо изоляции данных можно проверить пустой 307.
+export async function serverResponse(context, target, rsc) {
+  const options = { headers: rsc ? { RSC: "1" } : {}, maxRedirects: 0 };
+  const response = await context.request.get(target, options);
+  if (!rsc || response.status() !== 307) return response;
+
+  const original = new URL(response.url());
+  const location = new URL(response.headers().location, original);
+
+  assert.ok(location.searchParams.has("_rsc"), "Отсутствует ключ варианта RSC");
+  const normalized = new URL(location);
+
+  normalized.searchParams.delete("_rsc");
+  assert.equal(normalized.href, original.href);
+
+  return context.request.get(location.href, options);
+}
+
 // Читаем исходные байты, включая встроенные Flight-данные. В ошибки не попадают тела.
 export async function serverPages({ buyer, guest, org, foreign, lot, title, user }) {
   for (const path of ["/market", lot]) {
     for (const rsc of [false, true]) {
-      const options = { headers: rsc ? { RSC: "1" } : {}, maxRedirects: 0 };
       const url = scoped(path, org);
-
-      // Next может нормализовать RSC URL под заголовки запроса. Проверяем и
-      // конечный ответ, иначе вместо изоляции данных можно проверить пустой 307.
-      async function get(context, target) {
-        const response = await context.request.get(target, options);
-        if (!rsc || response.status() !== 307) return response;
-
-        const original = new URL(response.url());
-        const location = new URL(response.headers().location, original);
-
-        assert.ok(location.searchParams.has("_rsc"), "Отсутствует ключ варианта RSC");
-        const normalized = new URL(location);
-
-        normalized.searchParams.delete("_rsc");
-        assert.equal(normalized.href, original.href);
-
-        return context.request.get(location.href, options);
-      }
-
-      const response = await get(buyer, url);
+      const response = await serverResponse(buyer, url, rsc);
       const label = `${rsc ? "RSC" : "HTML"} ${path}`;
 
       assert.equal(response.status(), 200, label);
@@ -129,7 +128,7 @@ export async function serverPages({ buyer, guest, org, foreign, lot, title, user
         ["чужая компания", buyer, scoped(path, foreign)],
         ["без контекста", buyer, path],
       ]) {
-        const denied = await get(context, target);
+        const denied = await serverResponse(context, target, rsc);
         const hint = `${label}: ${who}`;
 
         assert.ok([200, 401, 403, 404].includes(denied.status()), hint);

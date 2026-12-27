@@ -3,6 +3,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { ApiError, type Api } from "@/shared/api";
 import { catalogQueries, restartReason, type CatalogSnapshot } from "./model/catalog-queries";
 
+export { catalogLocation } from "./model/catalog-params";
+
 export async function loadMarketplace(
   api: Api,
   query: string,

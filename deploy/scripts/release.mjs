@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { statfsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { build } from "./images.mjs";
+import { applicationImages, build, verifyLocalImages } from "./images.mjs";
 import { prepare } from "./addons.mjs";
 import { budget, values } from "./render.mjs";
-import { checkDocker, docker } from "./local.mjs";
+import { checkDocker, docker, random } from "./local.mjs";
 import { provision } from "./secrets.mjs";
-import { demo, ledger } from "./jobs.mjs";
+import { demo, ledger, job, publishAssets } from "./jobs.mjs";
 import { round } from "../../scripts/lib/round.mjs";
 import { version } from "../../scripts/lib/docs-version.mjs";
 import { recoverRedis } from "./evict.mjs";
-import { verifiedBackup } from "./backup.mjs";
+import { postgresJob, verifiedBackup } from "./backup.mjs";
 import { projections, stage, verifyProjection } from "./projections.mjs";
 
 export function estimate(opts, c) {
@@ -77,12 +77,21 @@ export function status(c) {
         ?.reason,
     }));
 
+  const pending = c.s.transition;
+  const actual = pending && installed(c);
+
   return {
     name: c.s.name,
     profile: c.s.profile,
     mode: c.s.mode,
     url: base(c),
-    release: c.s.release?.tag,
+    release: actual ? actual.config.tag : c.s.release?.tag,
+    recovery: pending && {
+      action: pending.action,
+      id: pending.id,
+      revision: actual.revision,
+      target: pending.target.tag,
+    },
     paused: !!c.s.paused,
     pods,
     volumes: c.get("pvc").items.map((x) => ({ name: x.metadata.name, state: x.status.phase })),
@@ -176,13 +185,8 @@ export function revision(c) {
 
 export function checkImages(c, release, writer = release) {
   const apps = c.get("deployments", "-l", "tradeflow.local/tier=application").items;
-  const images = { api: "api", web: "web", worker: "worker" };
-  if (c.s.profile !== "core")
-    Object.assign(images, { relay: "worker", "notifications-delivery": "notifications-delivery" });
-  if (["analytics", "full"].includes(c.s.profile))
-    Object.assign(images, { "analytics-api": "analytics", "analytics-consumer": "analytics" });
-  if (["search", "full"].includes(c.s.profile))
-    Object.assign(images, { search: "search-reader", "search-indexer": "search-indexer" });
+  const images = applicationImages(c.s.profile);
+
   assert.deepEqual(
     apps.map((a) => a.metadata.name).sort(),
     Object.keys(images).sort(),
@@ -205,62 +209,186 @@ export function checkImages(c, release, writer = release) {
   }
 }
 
-async function backTo(c, release) {
-  assert.equal(c.s.mode, "helm");
-  assert(release?.tag.startsWith("tf-" + c.s.id + "-") && Number.isSafeInteger(release.revision));
+function configuration(c, rev) {
+  assert(Number.isSafeInteger(rev) && rev > 0);
   const config = JSON.parse(
-    c.helm(["get", "values", "tradeflow", "--revision", String(release.revision), "-o", "json"]),
+    c.helm(["get", "values", "tradeflow", "--revision", String(rev), "-o", "json"]),
   );
 
   assert(
-    config.tag === release.tag && !config.paused && !config.writerTag,
-    "Нет сохранённого выпуска",
+    config.mode === "helm" &&
+      config.profile === c.s.profile &&
+      config.tag?.startsWith(`tf-${c.s.id}-`) &&
+      !config.paused,
+    "Чужой или остановленный выпуск",
   );
-  c.helm(
-    [
-      "rollback",
-      "tradeflow",
-      String(release.revision),
-      "--wait",
-      "--no-hooks",
-      "--timeout",
-      "300s",
+
+  return config;
+}
+
+function installed(c) {
+  const rev = revision(c);
+
+  return { revision: rev, config: configuration(c, rev) };
+}
+
+async function verifyTarget(c, release) {
+  verifyLocalImages(c, release);
+  await publishAssets(c, release);
+  const schema = await job(c, "ledger", {
+    tag: release.tag,
+    credentials: null,
+    command: [
+      "node",
+      "-e",
+      `console.log(JSON.stringify(require("node:fs").readdirSync("db/migrations").filter(f=>/^\\d+_.+\\.sql$/.test(f)).sort()))`,
     ],
-    { timeout: 330000 },
+  });
+  const applied = await postgresJob(
+    c,
+    "inventory",
+    `psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN READ ONLY;
+SELECT json_agg(name ORDER BY name)
+FROM schema_migrations;
+COMMIT;
+SQL`,
   );
+
+  assert(
+    schema.length && schema.every((file, i) => applied[i] === file),
+    "Несовместимая история миграций",
+  );
+  await ledger(c, "ledger", release.tag);
+
+  for (const name of projections(c.s.profile)) {
+    try {
+      await verifyProjection(c, release, name, false);
+    } catch (cause) {
+      throw Error(`Не подтверждены факты и позиции ${name} g0001`, { cause });
+    }
+  }
+}
+
+// Фиксируем ссылки одним сохранением только после всех проверок.
+async function accept(c, release, previous, config) {
   checkImages(c, release);
   await ready(c);
-  const result = { ...release, revision: revision(c) };
+  await verifyTarget(c, release);
+  const live = installed(c);
 
-  c.s.release = result;
+  assert.deepEqual(live.config, config, "Конфигурация изменилась во время проверки");
+  assert.equal(live.revision, release.revision);
+  c.s.release = release;
+  c.s.previous = previous;
   c.s.engine = config.engine ?? "postgres";
   c.s.analytics = config.analytics ?? false;
+  delete c.s.transition;
+  delete c.s.candidate;
   c.persist();
-  for (const name of projections(c.s.profile)) await verifyProjection(c, result, name);
-  await ledger(c);
+}
 
-  return result;
+async function recover(c, verified = false) {
+  const { action, source, target, candidate: next } = c.s.transition;
+  const explicit = action === "rollback";
+
+  assert(explicit || action === "deploy");
+  const config = configuration(c, target.revision);
+
+  assert(config.tag === target.tag && !config.writerTag, "Нет сохранённого выпуска");
+  let actual = installed(c);
+
+  if (actual.config.tag !== target.tag || actual.config.writerTag) {
+    if (explicit) {
+      assert(
+        actual.revision === source.revision &&
+          actual.config.tag === source.tag &&
+          !actual.config.writerTag,
+        "Исходная ревизия изменилась",
+      );
+    } else {
+      assert(
+        actual.config.tag === next.tag &&
+          (!actual.config.writerTag || actual.config.writerTag === source.tag),
+        "Выпуск не принадлежит прерванному обновлению",
+      );
+    }
+
+    if (!verified) await verifyTarget(c, target);
+    assert.equal(revision(c), actual.revision);
+    c.helm(
+      [
+        "rollback",
+        "tradeflow",
+        String(target.revision),
+        "--wait",
+        "--no-hooks",
+        "--timeout",
+        "300s",
+      ],
+      { timeout: 330000 },
+    );
+    actual = installed(c);
+  }
+
+  // --atomic или предыдущая попытка уже вернули целевую конфигурацию.
+  assert.deepEqual(actual.config, config, "Нужна ручная проверка истории Helm");
+  if (explicit) assert.equal(actual.revision, source.revision + 1, "Неожиданная ревизия отката");
+  await accept(
+    c,
+    { ...target, revision: actual.revision },
+    explicit ? source : c.s.previous,
+    config,
+  );
 }
 
 export async function rollback(c) {
+  c.guard();
   assert.equal(c.s.mode, "helm");
-  assert(c.s.previous && !c.s.paused, "Предыдущая версия не найдена");
-  const current = c.s.release;
-  const rolled = await backTo(c, c.s.previous);
+  assert(!c.s.paused);
+  const resuming = !!c.s.transition;
 
-  c.s.previous = current;
-  c.persist();
-  console.log("Возвращён проверенный выпуск:", rolled.tag, rolled.revision);
+  if (!resuming) {
+    const { release: source, previous: target } = c.s;
+
+    assert(target && source && target.tag !== source.tag, "Предыдущая версия не найдена");
+    const live = installed(c);
+
+    assert(
+      live.revision === source.revision && live.config.tag === source.tag && !live.config.writerTag,
+    );
+    const config = configuration(c, target.revision);
+
+    assert(config.tag === target.tag && !config.writerTag);
+    checkImages(c, source);
+    await verifyTarget(c, target);
+    assert.equal(revision(c), source.revision);
+    c.s.transition = { id: random(12), action: "rollback", source, target };
+    c.persist();
+  }
+
+  await recover(c, !resuming);
+  console.log("Возвращён проверенный выпуск:", c.s.release.tag, c.s.release.revision);
 }
 
 export async function deploy(c) {
   assert.equal(c.s.mode, "helm");
+  assert(!c.s.transition, "Завершите восстановление через k8s:rollback");
   assert(c.s.release && !c.s.paused, "Для обновления нужен работающий выпуск");
   const next = candidate(c);
   const previous = { ...c.s.release, revision: revision(c) };
 
   checkImages(c, previous);
   await verifiedBackup(c);
+  await publishAssets(c, next);
+  c.s.transition = {
+    id: random(12),
+    action: "deploy",
+    source: previous,
+    target: previous,
+    candidate: next,
+  };
+  c.persist();
 
   try {
     applications(c, next, { writerTag: previous.tag });
@@ -268,18 +396,15 @@ export async function deploy(c) {
     await ready(c);
     for (const name of projections(c.s.profile)) await verifyProjection(c, next, name);
     applications(c, next);
-    checkImages(c, next);
-    await ready(c);
-    c.s.release = { ...next, revision: revision(c) };
-    await ledger(c);
+    const actual = installed(c);
+
+    assert(actual.config.tag === next.tag && !actual.config.writerTag);
+    await accept(c, { ...next, revision: actual.revision }, previous, actual.config);
   } catch (error) {
-    await backTo(c, previous);
+    if (c.s.transition) await recover(c);
     throw error;
   }
 
-  c.s.previous = previous;
-  delete c.s.candidate;
-  c.persist();
   console.log("Выпуск проверен:", c.s.release.tag, c.s.release.revision);
 }
 
@@ -312,10 +437,12 @@ export function candidate(c) {
 
 export async function up(c) {
   assert.equal(c.s.mode, "helm");
+  assert(!c.s.transition, "Завершите восстановление через k8s:rollback");
   if (c.s.release && !c.s.paused) await verifiedBackup(c);
   infrastructure(c);
   const release = c.s.release ?? candidate(c);
 
+  await publishAssets(c, release);
   console.log("Миграции и запуск:", release.tag);
   const names = projections(c.s.profile);
   if (names.length) {
@@ -370,6 +497,7 @@ export function down(c, disposable) {
   }
 
   assert.equal(c.s.mode, "helm");
+  assert(!c.s.transition, "Завершите восстановление через k8s:rollback");
   const started = performance.now();
   if (c.s.release) applications(c, c.s.release, { paused: true });
   if (c.s.provisioned) data(c, true, started);

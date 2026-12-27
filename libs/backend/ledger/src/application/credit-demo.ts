@@ -1,4 +1,4 @@
-import { Posting } from "../domain/posting";
+import { Posting } from "../domain";
 import type { Journal, WalletRepository } from "./ports";
 
 export class DemoCredits {

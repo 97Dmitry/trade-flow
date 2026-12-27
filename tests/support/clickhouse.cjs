@@ -146,8 +146,8 @@ async function clickhouse(run) {
           const guard = setTimeout(() => child.kill("SIGKILL"), 12000);
 
           try {
-            const [code] = await end;
-            if (code !== 0) throw Error("consumer exited " + code);
+            const [code, signal] = await end;
+            if (code !== 0) throw Error("consumer exited " + (signal ?? code));
           } finally {
             clearTimeout(guard);
           }

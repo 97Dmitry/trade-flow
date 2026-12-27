@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { ApiError } from "../src/shared/api/index.ts";
+import { webImports } from "./web-imports.mjs";
 
-// Node Test Runner не разрешает алиасы web из tsconfig.
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    const aliases = {
-      "@/shared/api": "../src/shared/api/index.ts",
-      "@/shared/lib/command-intent": "../src/shared/lib/command-intent.ts",
-    };
-
-    return next(
-      Object.hasOwn(aliases, name) ? new URL(aliases[name], import.meta.url).href : name,
-      context,
-    );
-  },
-});
+const hooks = webImports();
 const { createAuction } = await import("../src/features/create-auction/api/create-auction.ts");
 
 hooks.deregister();

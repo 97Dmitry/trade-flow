@@ -2,9 +2,9 @@
 import { exportStatement } from "@/features/export-statement";
 import { useSession } from "@/entities/session";
 import { useEntries } from "@/entities/wallet";
-import { Loading, NextPage, Period, readPeriod } from "@/shared/ui";
-import { useDateFormatter } from "@/shared/lib/date";
-import { money } from "@/shared/lib/money";
+import { Loading, NextPage, Period } from "@/shared/ui";
+import { money, readPeriod } from "@/shared/lib";
+import { useDateFormatter } from "@/shared/lib/client";
 
 const kinds = {
   DEMO_CREDIT: "Начисление",

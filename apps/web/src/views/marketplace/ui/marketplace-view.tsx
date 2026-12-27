@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/entities/session";
 import { Button, Loading } from "@/shared/ui";
 import { MarketCatalog } from "@/widgets/market-catalog";
+import { catalogLocation } from "../model/catalog-params";
 import { catalogQueries, restartReason, type CatalogSnapshot } from "../model/catalog-queries";
 
 type Props = { initial: CatalogSnapshot; query: string };
@@ -16,7 +17,6 @@ export function MarketplaceView({ initial, query }: Props) {
     ...requests.categories,
     initialData: seed?.categories,
     staleTime: 60_000,
-    refetchOnReconnect: "always",
   });
   const lots = useQuery({
     ...requests.lots,
@@ -24,9 +24,8 @@ export function MarketplaceView({ initial, query }: Props) {
     initialData: seed?.lots ?? undefined,
     staleTime: 15_000,
     refetchInterval: 15_000,
-    refetchOnReconnect: "always",
   });
-  const params = new URLSearchParams(query);
+  const params = catalogLocation(query);
 
   params.set("org", org.id);
   const restart = seed?.restart ?? restartReason(lots.error);

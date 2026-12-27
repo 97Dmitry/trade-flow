@@ -219,7 +219,7 @@ export async function edgeRound(c) {
         );
         for (const list of watchers)
           assert(list.length >= 2 && list.every((ws) => ws.transport === "websocket"));
-        live = { session: first, endsAt: Date.parse(card.endsAt) };
+        live = { session: first, foreign: seller.orgId, endsAt: Date.parse(card.endsAt) };
       },
       async afterBids({ get, second }) {
         await until(

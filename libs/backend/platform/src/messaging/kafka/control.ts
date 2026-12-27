@@ -175,7 +175,7 @@ class Controls {
     metrics.quarantine.inc({ consumer: this.access.auth.username, reason: p.reason });
   }
 
-  async status(group: string) {
+  async status(group: string, gate = false) {
     if (group === "tf.local.search.active") {
       const active = await this.db.query(
         `
@@ -183,10 +183,16 @@ class Controls {
           FROM projection_runs
           WHERE consumer = 'search'
             AND state = 'active'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM search_switches
+              WHERE phase <> 'committed'
+            )
         `,
       );
       if (active.rows.length !== 1) throw Error("SEARCH_NOT_READY");
       group = active.rows[0].group_name;
+      if (gate) return { generation: group.split(".").at(-1) };
     }
 
     // Сначала измеряется очередь БД, затем граница Kafka, потом позиция потребителя.
@@ -256,7 +262,7 @@ class Controls {
           : lagRecords !== "0" || backlog.pending
             ? "lagging"
             : "caught_up",
-      gaps: lost ? ["RANGE_LOST"] : run.incomplete ? ["QUARANTINE"] : [],
+      gaps: [...(lost ? ["RANGE_LOST"] : []), ...(run.incomplete ? ["QUARANTINE"] : [])],
     };
   }
 
@@ -335,7 +341,7 @@ export async function projectionControl(
             ? await peer.store(group, data)
             : operation === "applied"
               ? await peer.apply(group, data)
-              : await peer.status(group);
+              : await peer.status(group, (data as { gate?: boolean })?.gate === true);
 
         res
           .writeHead(200, { "content-type": "application/json" })

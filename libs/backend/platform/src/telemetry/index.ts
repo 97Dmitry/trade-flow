@@ -6,6 +6,8 @@ import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { pino } from "pino";
 
 export { metrics } from "./metrics";
+export { workerMetrics } from "./metrics-server";
+
 export const log = pino({ base: undefined });
 
 export type Operation = {

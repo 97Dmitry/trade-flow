@@ -1,10 +1,8 @@
 import { Controller, Get, Header, Query, Req } from "@nestjs/common";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { ReportQueries } from "@tradeflow/reporting";
-import { csv } from "../common/csv";
-import { PeriodDTO } from "../common/page.dto";
-import type { ReportSummaryRDO } from "./rdo/report-summary.rdo";
-import type { SummaryCsvRDO } from "./rdo/summary-csv.rdo";
+import { csv, PeriodDTO } from "../common";
+import type { ReportSummaryRDO, SummaryCsvRDO } from "./rdo";
 
 @Controller("reports")
 export class ReportsController {

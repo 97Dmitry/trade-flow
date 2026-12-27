@@ -219,6 +219,10 @@ export const registry = [
     ),
     architecture("docs", "BASE-07: метод Go, receiver и подтест разрешаются по AST"),
     architecture(
+      "docs",
+      "BASE-07: из README доступны путь ставки, full, проверка отказа и измерения",
+    ),
+    architecture(
       "docs-evidence",
       "BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста",
     ),
@@ -357,12 +361,20 @@ export const registry = [
     "apps/analytics/migrations/0002_canonical_views.sql",
     "line:CREATE VIEW IF NOT EXISTS deal_groups AS",
     ["tests/integration/analytics/analytics.test.cjs", "conflicts", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "integrity", "pnpm test:analytics"],
+    [
+      "apps/analytics/internal/recovery/client_test.go",
+      "TestReportMeasurementScope",
+      "pnpm test:go:race",
+      "tradeflow.local/analytics/internal/recovery",
+    ],
   ],
   [
     "AN-04",
     "apps/analytics/migrations/0002_canonical_views.sql",
     "line:CREATE VIEW IF NOT EXISTS latest_lot_groups AS",
     ["tests/integration/analytics/analytics.test.cjs", "reorder", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "integrity", "pnpm test:analytics"],
   ],
   [
     "AN-05",
@@ -383,6 +395,9 @@ export const registry = [
     `${backend}/platform/src/messaging/archive/analytics.ts`,
     "verifyAnalytics",
     ["tests/integration/analytics/recovery.test.cjs", "recover", "pnpm test:analytics"],
+    ["tests/integration/analytics/recovery.test.cjs", "dimensions", "pnpm test:analytics"],
+    ["tests/integration/analytics/recovery.test.cjs", "closingAtBoundary", "pnpm test:analytics"],
+    ["tests/integration/analytics/recovery.test.cjs", "liveAnalytics", "pnpm test:analytics"],
   ],
   [
     "AN-07",
@@ -440,6 +455,16 @@ export const registry = [
     "apps/api/src/http/search/catalog-engine.ts",
     "CatalogEngine.indexed",
     ["tests/integration/search/pages.test.cjs", "pages", "pnpm test:search"],
+    ["tests/integration/search/pages.test.cjs", "snapshotBudget", "pnpm test:search"],
+    unit(
+      "marketplace-session",
+      "SE-06: фокус и восстановление сети обновляют одну страницу без нового PIT",
+    ),
+    unit(
+      "marketplace-session",
+      "SE-06: 32 каталога обновляют видимые карточки без новых PIT и смены курсора",
+    ),
+    ["tests/e2e/search.mjs", "emptyNavigation", "pnpm test:search"],
     ["tests/e2e/search.mjs", "continuationBrowser", "pnpm test:search"],
   ],
   [
@@ -453,6 +478,9 @@ export const registry = [
     "libs/backend/platform/src/messaging/archive/search.ts",
     "verifySearch",
     ["tests/integration/search/pages.test.cjs", "generations", "pnpm test:search"],
+    ["tests/integration/search/pages.test.cjs", "recoverSwitch", "pnpm test:search"],
+    ["tests/integration/search/pages.test.cjs", "liveSwitch", "pnpm test:search"],
+    ["tests/integration/search/pages.test.cjs", "lostSwitchRange", "pnpm test:search"],
   ],
   [
     "SE-09",
@@ -478,6 +506,8 @@ export const registry = [
     'line:{{- $_ := set $env "API_BASE_URL" $v.apiOrigin }}',
     ["deploy/tests/edge.mjs", "originCheck", "pnpm k8s:test:core"],
     ["deploy/tests/edge.mjs", "edgeRound", "pnpm k8s:test:core"],
+    ["deploy/tests/upgrade.mjs", "webUpgrade", "pnpm k8s:test:core"],
+    ["tests/e2e/previous-build.mjs", "composeAssets", "pnpm test:e2e"],
   ],
   [
     "KUBE-04",
@@ -491,6 +521,7 @@ export const registry = [
     "deploy/charts/tradeflow/templates/scaling/autoscale.yaml",
     "line:kind: HorizontalPodAutoscaler",
     ["deploy/tests/scale.mjs", "scale", "pnpm k8s:test:core"],
+    ["deploy/tests/network.mjs", "independentSeries", "pnpm k8s:test:core"],
   ],
   [
     "KUBE-06",
@@ -516,12 +547,21 @@ export const registry = [
     "deploy/scripts/gitops.mjs",
     "sync",
     ["deploy/tests/gitops.mjs", "gitopsRound", "pnpm k8s:test:gitops"],
+    ["deploy/tests/gitops.mjs", "resumeOperation", "pnpm k8s:test:gitops"],
   ],
   [
     "KUBE-10",
     "deploy/scripts/projections.mjs",
     "verifyProjection",
     ["deploy/tests/profiles.mjs", "profileRounds", "pnpm k8s:test:profiles"],
+    ["deploy/tests/projection-rollback.mjs", "projectionRollback", "pnpm k8s:test:profiles"],
+  ],
+  [
+    "KUBE-11",
+    "deploy/scripts/headlamp.mjs",
+    "operatorAccess",
+    ["deploy/tests/headlamp.test.mjs", "operatorPolicy", "pnpm k8s:check"],
+    ["deploy/tests/headlamp.mjs", "headlampSession", "pnpm k8s:test:headlamp"],
   ],
 ];
 

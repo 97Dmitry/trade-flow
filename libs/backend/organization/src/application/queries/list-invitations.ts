@@ -1,6 +1,6 @@
 import type { Page } from "@tradeflow/platform";
 import type { OrganizationReader } from "../read-models";
-import { requireRole } from "../../domain/membership.policy";
+import { requireRole } from "../../domain";
 
 export async function listInvitations(
   reader: OrganizationReader,

@@ -10,5 +10,8 @@ spec:
   selector: {app: {{ $role }}}
   ports:
     - {name: http, port: {{ $port }}, targetPort: {{ $port }}}
+    {{- if eq $role "web" }}
+    - {name: assets, port: 3002, targetPort: 3002}
+    {{- end }}
 {{- end }}
 {{- end }}

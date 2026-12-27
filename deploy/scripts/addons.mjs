@@ -64,7 +64,7 @@ function present(c) {
   );
 }
 
-export function load(c, tags) {
+export function load(c, tags, inspectArchive) {
   c.guard();
   const nodes = present(c);
   const missing = [...new Set(tags)].filter(
@@ -79,6 +79,7 @@ export function load(c, tags) {
 
     try {
       docker("image", "save", "--platform", lock.platform, "--output", tar, tag);
+      inspectArchive?.(tag, tar);
       c.kind(["load", "image-archive", tar], { timeout: 360000 });
     } finally {
       rmSync(tar, { force: true });

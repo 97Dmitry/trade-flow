@@ -38,6 +38,14 @@ export class ListAuctionsQueryDTO {
   cursor?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(924)
+  @Matches(
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,24}$/,
+  )
+  visibleIds?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)

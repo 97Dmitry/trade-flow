@@ -1,4 +1,4 @@
-{{- $claims := list "backups" }}
+{{- $claims := list "backups" "web-assets" }}
 {{- if ne .Values.profile "core" }}{{- $claims = append $claims "event-archives" }}{{- end }}
 {{- if has .Values.profile (list "analytics" "full") }}{{- $claims = append $claims "analytics-import" }}{{- end }}
 {{- if has .Values.profile (list "search" "full") }}{{- $claims = append $claims "search-import" }}{{- end }}

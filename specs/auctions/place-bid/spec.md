@@ -2,7 +2,7 @@
 
 Владелец или трейдер компании-покупателя · [BID-01](../../../docs/TRACEABILITY.md#bid-01), [BID-02](../../../docs/TRACEABILITY.md#bid-02), [BID-03](../../../docs/TRACEABILITY.md#bid-03), [AUTH-03](../../../docs/TRACEABILITY.md#auth-03) · [Полномочия](../../organizations/membership.md#access) · [Цена и продление](#offer) · [Транзакция](../../../docs/ARCHITECTURE.md#bid-transaction)
 
-Покупатель хочет стать лидером открытых торгов. Он выбирает [компанию](../../organizations/active-organization.md), проверяет доступную сумму и подтверждает лот и полную цену. К моменту получения запроса цена на экране могла устареть. Клиент отправляет именно подтверждённую сумму: [POST /auctions/{id}/bids, operationId `bid`](../../../libs/contracts/openapi.json#L2007).
+Покупатель хочет стать лидером открытых торгов. Он выбирает [компанию](../../organizations/active-organization.md), проверяет доступную сумму и подтверждает лот и полную цену. К моменту получения запроса цена на экране могла устареть. Клиент отправляет именно подтверждённую сумму: [POST /auctions/{id}/bids, operationId `bid`](../../../libs/contracts/openapi.json#L2018).
 
 <a id="offer"></a>
 

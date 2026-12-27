@@ -2,8 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { AppDataSource } = require("@tradeflow/platform");
 const { WorkspaceQueries, ReportQueries } = require("@tradeflow/reporting");
-const { PgWorkspaceReader } = require("../dist/infrastructure/pg-workspace-reader");
-const { PgSummaryReader } = require("../dist/infrastructure/pg-summary-reader");
+const { PgWorkspaceReader, PgSummaryReader } = require("../dist/infrastructure");
 
 const workspace = new WorkspaceQueries(new PgWorkspaceReader());
 const reports = new ReportQueries(new PgSummaryReader());

@@ -1,4 +1,4 @@
-import { commandIntent } from "@/shared/lib/command-intent";
+import { commandIntent } from "@/shared/lib";
 
 function bidBody(input: unknown) {
   if (

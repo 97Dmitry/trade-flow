@@ -1,8 +1,7 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import { UnitOfWork } from "@tradeflow/platform";
 import { PlatformModule } from "@tradeflow/platform/nest";
-import { markRead } from "../application/mark-read";
-import { NotificationService } from "../application/notification-service";
+import { markRead, NotificationService } from "../application";
 import { inbox, list, type MembershipLock } from "../infrastructure/pg-inbox";
 
 export function createNotificationService(

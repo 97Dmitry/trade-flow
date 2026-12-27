@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { log, metrics, RedisPublisher } from "@tradeflow/platform";
-import { dispatchSignal } from "../application/dispatch-signal";
+import { dispatchSignal } from "../application";
 import type { PgInbox } from "./pg-inbox";
 
 export async function dispatch(queue: PgInbox, signal: AbortSignal) {

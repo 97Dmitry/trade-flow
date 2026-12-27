@@ -3,7 +3,8 @@ SELECT
   toString(sumIf(toDecimal128(amount_minor, 0), buyer_org_id = {org:UUID})),
   countIf(seller_org_id = {org:UUID}),
   toString(sumIf(toDecimal128(amount_minor, 0), seller_org_id = {org:UUID})),
-  countIf(
+  uniqExactIf(
+    auction_id,
     auction_id IN (
       SELECT auction_id
       FROM canonical_bids

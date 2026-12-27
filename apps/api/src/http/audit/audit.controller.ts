@@ -1,8 +1,8 @@
 import { Controller, Get, Req, Query } from "@nestjs/common";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { AuditQueries } from "@tradeflow/audit";
-import { AuditQueryDTO } from "./dto/audit.dto";
-import type { ListAuditRDO } from "./rdo/list-audit.rdo";
+import { AuditQueryDTO } from "./dto";
+import type { ListAuditRDO } from "./rdo";
 
 @Controller("audit")
 export class AuditController {

@@ -1,5 +1,4 @@
-import type { ActiveHold, HoldStatus, Wallet } from "../domain/hold";
-import type { Posting, Reservation } from "../domain/posting";
+import type { ActiveHold, HoldStatus, Wallet, Posting, Reservation } from "../domain";
 
 export type WalletChange = { orgId: string; version: string };
 export type RecordedPosting = { transactionId: string; wallets: WalletChange[] };

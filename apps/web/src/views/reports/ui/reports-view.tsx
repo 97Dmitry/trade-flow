@@ -3,8 +3,8 @@ import { exportReport } from "@/features/export-report";
 import { useSummary } from "@/entities/report";
 import { useSession } from "@/entities/session";
 import { ApiError } from "@/shared/api";
-import { Loading, Period, readPeriod, Metrics } from "@/shared/ui";
-import { money } from "@/shared/lib/money";
+import { Loading, Period, Metrics } from "@/shared/ui";
+import { money, readPeriod } from "@/shared/lib";
 
 export function ReportsView({ query }: { query: string }) {
   const { api, user, org, href } = useSession();

@@ -1,7 +1,8 @@
 import type { AuctionSearchDocumentChanged } from "@tradeflow/contracts/events";
 import type { Client } from "pg";
-import type { BrokerAccess } from "../kafka/client";
+import type { BrokerAccess } from "../kafka";
 import { verifyGeneration } from "./generation";
+import type { SearchSwitch } from "./search-switch";
 import { readPage } from "./legacy";
 
 async function documents(db: Client) {
@@ -24,12 +25,72 @@ async function documents(db: Client) {
   }
 }
 
-export function verifySearch<T>(
+type Verification = {
+  generation: string;
+  documents: number;
+  visible: number;
+  advanced?: Record<string, unknown>[];
+};
+
+// Сверяем перешагнувшие снимок версии именно с неизменяемым фактом этой
+// версии. Дочернее приложение получает только документы, без доступа к PG.
+async function confirmAdvanced(
+  db: Client,
+  advanced: Record<string, unknown>[],
+  compare: (pairs: unknown[]) => Promise<number>,
+) {
+  if (!advanced.length) return;
+
+  const { rows } = await db.query(
+    `
+    SELECT e.payload, r.ordinality::int AS i
+    FROM unnest($1::uuid[], $2::bigint[]) WITH ORDINALITY AS r(id, version, ordinality)
+    JOIN integration_events e
+      ON e.aggregate_id = r.id
+      AND e.aggregate_version = r.version
+      AND e.stream = 'search-documents'
+    ORDER BY r.ordinality
+  `,
+    [advanced.map((d) => d.auctionId), advanced.map((d) => d.versionText)],
+  );
+  if (rows.length !== advanced.length || rows.some((r, i) => r.i !== i + 1))
+    throw Error("MISSING_DOCUMENT_EVENT");
+
+  const matched = await compare(rows.map((r, i) => [r.payload, advanced[i]]));
+  if (matched !== rows.length) throw Error("DOCUMENT_MISMATCH");
+}
+
+export function verifySearch(
   url: string,
   auth: BrokerAccess,
   generation: string,
-  check: (expected: AuctionSearchDocumentChanged[]) => Promise<T>,
-  move?: (previous: string | null) => Promise<() => Promise<void>>,
+  check: (expected: AuctionSearchDocumentChanged[]) => Promise<Verification>,
+  move?: SearchSwitch,
+  compare?: (pairs: unknown[]) => Promise<number>,
 ) {
-  return verifyGeneration(url, auth, "search", generation, documents, check, !!move, move);
+  return verifyGeneration(
+    url,
+    auth,
+    "search",
+    generation,
+    documents,
+    async (expected, db) => {
+      const result = await check(expected);
+      if (result.generation !== generation || result.documents !== expected.length)
+        throw Error("DOCUMENT_MISMATCH");
+      if (!compare) return result;
+      if (!Array.isArray(result.advanced)) throw Error("MISSING_DOCUMENT_EVENT");
+      await confirmAdvanced(db, result.advanced, compare);
+
+      return {
+        generation,
+        documents: result.documents,
+        visible: result.visible,
+        advanced: result.advanced.length,
+      };
+    },
+    !!move,
+    move,
+    !!compare,
+  );
 }

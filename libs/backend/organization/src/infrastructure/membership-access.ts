@@ -1,6 +1,6 @@
 import { AppDataSource } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import type { MembershipRole } from "../domain/membership.policy";
+import type { MembershipRole } from "../domain";
 import { lockMembershipActivation } from "./persistence/pg-membership.repository";
 
 type Audience = { sessionId: string; organizationId?: string };

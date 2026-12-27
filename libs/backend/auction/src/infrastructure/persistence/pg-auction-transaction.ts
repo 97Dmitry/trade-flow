@@ -11,19 +11,18 @@ import {
   metrics,
   current,
   log,
+  type StoredResult,
 } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
 import {
   AuctionTransactions,
   type AuctionTransaction,
   type AuctionAction,
-} from "../../application/ports/auction-transaction.port";
-import { publishChanges } from "../events/auction-outbox.mapper";
-import { appendTransition } from "../events/integration.mapper";
+  type AuctionFailure,
+} from "../../application/ports";
+import { publishChanges, appendTransition } from "../events";
 import { PgAuctionRepository } from "./pg-auction.repository";
 import { commandKey } from "./command-receipt";
-import type { AuctionFailure } from "../../application/ports/auction-transaction.port";
-import type { StoredResult } from "@tradeflow/platform";
 
 export type EncodeRefusal = (
   error: unknown,

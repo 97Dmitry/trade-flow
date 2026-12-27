@@ -2,15 +2,14 @@ require("../../support/database.cjs");
 const { opensearch } = require("../../support/opensearch.cjs");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const { round } = require("../../support/platform-round.cjs");
-const { search } = require("../../support/apps.cjs");
-
-const { documentOf } = search("./dist/application/index-documents.js");
-const { BulkWriter } = search("./dist/infrastructure/opensearch/bulk-writer.js");
+const { round, until } = require("../../support/platform-round.cjs");
+const { api, search } = require("../../support/apps.cjs");
 const { rig } = require("./rig.cjs");
-const { until } = require("../../support/platform-round.cjs");
-const { api } = require("../../support/apps.cjs");
 const { corpus } = require("./corpus.cjs");
+
+const { documentOf, bulkBody } = search("./dist/application");
+const { BulkWriter, SearchNode } = search("./dist/infrastructure/opensearch/writer");
+const { bootstrap } = search("./dist/infrastructure/opensearch/cli");
 
 async function shadow({ f, first, lookup, status, publish }) {
   assert.equal((await status.post("status", {})).generation, "g0002");
@@ -185,14 +184,7 @@ async function replay(admin, writer, reader, index) {
       assert.deepEqual(await load(d.auctionId), d);
     }
 
-    await assert.rejects(
-      reader.request(
-        "POST",
-        `/${index}/_bulk`,
-        require("../../../apps/search/dist/application/index-documents.js").bulkBody([closed]),
-      ),
-      /403/,
-    );
+    await assert.rejects(reader.request("POST", `/${index}/_bulk`, bulkBody([closed])), /403/);
     await assert.rejects(writer.request("POST", `/${index}/_search`, { size: 1 }), /403/);
     await assert.rejects(
       admin.request("PUT", `/${index}/_doc/${randomUUID()}`, { ownerId: "private" }),
@@ -209,8 +201,6 @@ async function main() {
   const os = await opensearch(process.env.TF_RUN);
 
   try {
-    const { SearchNode } = require("../../../apps/search/dist/infrastructure/opensearch/client.js");
-    const { bootstrap } = require("../../../apps/search/dist/infrastructure/opensearch/aliases.js");
     const admin = new SearchNode(os.env("admin"));
     const writer = new SearchNode(os.env("writer"));
     const reader = new SearchNode(os.env("reader"));

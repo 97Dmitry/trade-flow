@@ -21,7 +21,11 @@ data:
         {{- if not (hasPrefix "analytics-" $role) }}
         authorization: {credentials_file: /auth/token}
         {{- end }}
-        static_configs: [{targets: ["metrics-{{ $role }}:{{ $port }}"]}]
+        dns_sd_configs:
+          - type: A
+            names: ["metrics-pods-{{ $role }}.{{ $.Release.Namespace }}.svc.cluster.local."]
+            port: {{ $port }}
+            refresh_interval: 5s
       {{- end }}
   alerts.yml: |
     groups:
@@ -61,8 +65,9 @@ data:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: metrics-{{ $role }}}
+metadata: {name: metrics-pods-{{ $role }}}
 spec:
+  clusterIP: None
   selector: {app: {{ $role }}}
   ports: [{name: scrape, port: {{ $port }}}]
 {{- end }}
@@ -89,6 +94,10 @@ spec:
   template:
     metadata:
       labels: {app: {{ $name }}}
+      {{- if eq $name "prometheus" }}
+      annotations:
+        tradeflow.local/discovery: "pods-v1"
+      {{- end }}
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false

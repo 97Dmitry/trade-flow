@@ -1,5 +1,5 @@
 import type { SearchQuery } from "@tradeflow/contracts/search";
-import { analyzeCodes } from "../../domain/normalize-model";
+import { analyzeCodes } from "../../domain";
 
 export function queryBody({
   q,
@@ -32,6 +32,16 @@ export function queryBody({
     if (keys.length) {
       must.push({ constant_score: { filter: { terms: { modelKeys: keys } }, boost: 40 } });
       should.push({ match_phrase: { title: { query: keys.at(-1), boost: 3 } } });
+
+      // При запросе только по коду разрешаем равенство в пользу самого товара.
+      // Комплектующие остаются в выдаче; явный запрос учитывает слова покупателя.
+      if (!rest && sort === "relevance") {
+        const accessory = { match: { title: "аксессуар крепление кронштейн чехол запчасть" } };
+
+        should.push({
+          constant_score: { filter: { bool: { must_not: [accessory] } }, boost: 1 },
+        });
+      }
     }
 
     if (rest) {

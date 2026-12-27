@@ -3,8 +3,8 @@ const { setTimeout: pause } = require("node:timers/promises");
 const { worker } = require("../../support/apps.cjs");
 
 const { CloseAuctionHandler, SettlementFailure } = worker("@tradeflow/auction");
-const { closeDueAuction } = worker("./dist/jobs/close-due-auctions.job.js");
-const { poll } = worker("./dist/runtime/poll.js");
+const { closeDueAuction } = worker("./dist/jobs");
+const { poll } = worker("./dist/runtime");
 
 exports.checkSettlementRetry = async (f) => {
   const handler = f.app.get(CloseAuctionHandler);

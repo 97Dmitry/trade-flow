@@ -11,16 +11,17 @@ import {
   ForbiddenException,
   Req,
 } from "@nestjs/common";
-import { AuctionCommands } from "@tradeflow/auction";
-import { AuctionQueries } from "@tradeflow/auction";
+import { AuctionCommands, AuctionQueries } from "@tradeflow/auction";
 import type { FastifyReply } from "fastify";
-import { receipt } from "../common/command-receipt";
-import { PublishAuctionDTO } from "./dto/publish-auction.dto";
-import type { AuthRequest } from "../access/auth-request";
-import { CreateAuctionDTO } from "./dto/create-auction.dto";
-import { CancelAuctionDTO } from "./dto/cancel-auction.dto";
-import { EditAuctionDTO } from "./dto/edit-auction.dto";
-import { ListAuctionsQueryDTO } from "./dto/list-auctions-query.dto";
+import { receipt } from "../common";
+import {
+  PublishAuctionDTO,
+  CreateAuctionDTO,
+  CancelAuctionDTO,
+  EditAuctionDTO,
+  ListAuctionsQueryDTO,
+} from "./dto";
+import type { AuthRequest } from "../access";
 import { CatalogEngine } from "../search/catalog-engine";
 
 @Controller("categories")

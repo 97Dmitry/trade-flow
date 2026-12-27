@@ -1215,6 +1215,17 @@
             }
           },
           {
+            "name": "visibleIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 924,
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,24}$",
+              "description": "Повторная проверка не более 25 разных карточек в исходном порядке. Без cursor и без нового снимка."
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,

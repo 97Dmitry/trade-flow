@@ -1,5 +1,4 @@
-import type { Invitation, InvitationRole } from "../domain/invitation.policy";
-import type { Member, MembershipRole } from "../domain/membership.policy";
+import type { Invitation, InvitationRole, Member, MembershipRole } from "../domain";
 
 export type Organization = { id: string; name: string; status: string };
 export type Receipt<T> = { body: T; status: number; replayed: boolean };

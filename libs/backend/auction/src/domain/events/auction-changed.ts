@@ -1,5 +1,5 @@
 import type { AuctionStatus } from "../auction-state";
-import type { Price } from "../value-objects/price";
+import type { Price } from "../value-objects";
 import type { AuctionClosed } from "./auction-closed";
 import type { BidAccepted } from "./bid-accepted";
 

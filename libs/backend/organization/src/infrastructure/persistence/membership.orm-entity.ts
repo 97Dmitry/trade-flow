@@ -6,7 +6,7 @@ import {
   UpdateDateColumn,
   Index,
 } from "typeorm";
-import type { MembershipRole, MembershipStatus } from "../../domain/membership.policy";
+import type { MembershipRole, MembershipStatus } from "../../domain";
 
 @Entity("memberships")
 export class MembershipEntity {

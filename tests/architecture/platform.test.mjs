@@ -35,8 +35,9 @@ test("v4.0: Helm, GitOps и отдельные профили требуют с�
   const commands = plan("4.0");
   const checks = requireChecks("4.0", commands);
 
-  assert.deepEqual(commands.slice(0, -4), plan("3.2"));
-  assert.deepEqual([...checks.get("k8s:check")], ["KUBE-01"]);
+  assert.deepEqual(commands.slice(0, -5), plan("3.2"));
+  assert.deepEqual([...checks.get("k8s:check")], ["KUBE-01", "KUBE-11"]);
+  assert.deepEqual([...checks.get("k8s:test:headlamp")], ["KUBE-11"]);
   assert.equal(checks.get("k8s:test:core").size, 7);
   assert.deepEqual([...checks.get("k8s:test:gitops")], ["KUBE-09"]);
   assert.deepEqual([...checks.get("k8s:test:profiles")], ["KUBE-10"]);
@@ -75,7 +76,7 @@ test("Каталог: отдельные полномочия индексато
   assert.equal(requireChecks("3.2", plan("3.2")).get("search:evaluate").size, 1);
 });
 
-test("Каталог: отказ при догоне возвращает старый обработчик без переноса alias", () => {
+test("Каталог: отказ при догоне сохраняет работающий обработчик без переноса alias", () => {
   const calls = [];
   const s = {
     search: {
@@ -92,8 +93,49 @@ test("Каталог: отказ при догоне возвращает ста
 
   assert.throws(() => search(s, "switch", "g0002"), /LOST_RANGE/);
   assert.equal(s.search.active, "g0001");
-  assert.deepEqual(calls.at(-1), ["start", "search-indexer-g0001"]);
+  assert(!calls.some((a) => a[0] === "stop"));
   assert(!calls.some((a) => a.includes("--activate")));
+});
+
+test("SE-08: после обрыва до сохранения активного поколения повтор использует прежний ID", () => {
+  let saved = {
+    known: ["g0001", "g0002"],
+    active: "g0001",
+    previous: null,
+    sources: { g0001: { archive: "a", hash: "a" }, g0002: { archive: "b", hash: "b" } },
+  };
+  const operations = [];
+
+  const attempt = (crash) => {
+    const s = {
+      search: structuredClone(saved),
+      save() {
+        if (crash && this.search.active === "g0002") throw Error("INTERRUPTED");
+        saved = structuredClone(this.search);
+      },
+      compose(args) {
+        if (args[0] === "ps") return "0";
+
+        if (args.includes("--activate")) {
+          assert.ok(args.includes("--live"), "переключение при работающих торгах");
+          operations.push(args[args.indexOf("--operation") + 1]);
+        }
+
+        return "{}";
+      },
+    };
+
+    search(s, "switch", "g0002");
+  };
+
+  assert.throws(() => attempt(true), /INTERRUPTED/);
+  assert.equal(saved.active, "g0001");
+  assert.match(saved.pending?.id ?? "", /^[a-f0-9-]{36}$/);
+  attempt(false);
+  assert.equal(operations[0], operations[1]);
+  assert.equal(saved.active, "g0002");
+  assert.equal(saved.previous, "g0001");
+  assert.equal(saved.pending, undefined);
 });
 
 test("Смена поколения меняет адрес чтения, обе группы остаются, доступы разделены", () => {

@@ -8,11 +8,10 @@ import {
   ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { NotificationService } from "@tradeflow/notifications";
-import { NotificationsDTO } from "./dto/notification.dto";
-import type { ListNotificationsRDO } from "./rdo/list-notifications.rdo";
-import type { MarkReadRDO } from "./rdo/mark-read.rdo";
+import { NotificationsDTO } from "./dto";
+import type { ListNotificationsRDO, MarkReadRDO } from "./rdo";
 
 @Controller("notifications")
 export class NotificationController {

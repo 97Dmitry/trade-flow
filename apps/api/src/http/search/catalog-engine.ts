@@ -9,7 +9,7 @@ import { ResolveSession } from "@tradeflow/identity";
 import { OrganizationQueries } from "@tradeflow/organization";
 import { metrics } from "@tradeflow/platform";
 import type { SearchQuery } from "@tradeflow/contracts/search";
-import type { AuthRequest } from "../access/auth-request";
+import type { AuthRequest } from "../access";
 import { sessionToken } from "../auth/cookie";
 import { candidates, restart, Unavailable } from "./search-client";
 import { catalogCursor } from "./catalog-cursor";
@@ -110,8 +110,29 @@ export class CatalogEngine {
     return { items, next: continuation };
   }
 
-  async list(input: ListAuctionsQuery, req: AuthRequest) {
+  async list(input: ListAuctionsQuery & { visibleIds?: string }, req: AuthRequest) {
     const query = filters(input);
+
+    if (input.visibleIds !== undefined) {
+      const ids = input.visibleIds.split(",");
+      if (input.cursor !== undefined || ids.length > 25 || new Set(ids).size !== ids.length)
+        throw new BadRequestException("Передайте до 25 разных лотов без курсора");
+
+      req.signal.throwIfAborted();
+      const items = await this.auctions.hydrate(
+        ids,
+        query,
+        await this.auctions.catalogTime(),
+        req.user!.id,
+        req.organization!,
+      );
+
+      await this.authorize(req);
+      req.signal.throwIfAborted();
+
+      return { items, source: "postgres", degradation: null, nextCursor: null };
+    }
+
     const mode = process.env.CATALOG_ENGINE ?? "postgres";
     const cursor = catalogCursor(query, req);
     const previous = cursor.open(input.cursor);

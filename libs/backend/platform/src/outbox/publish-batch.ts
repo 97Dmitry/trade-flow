@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { RedisPublisher } from "../messaging/redis-publisher";
+import { RedisPublisher } from "../messaging";
 import { begin, finish, metrics } from "../telemetry";
 import { batchSize } from "./lease";
 import { OutboxService } from "./pg-outbox";

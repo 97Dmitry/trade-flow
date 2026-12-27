@@ -1,5 +1,5 @@
 import type { Api } from "@/shared/api";
-import { commandIntent } from "@/shared/lib/command-intent";
+import { commandIntent } from "@/shared/lib";
 import { publishBody } from "../model/publish-intent";
 
 export function publishAuction(api: Api, userId: string, organizationId: string, id: string) {

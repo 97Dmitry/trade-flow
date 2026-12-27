@@ -34,7 +34,10 @@ test("App Router → views → widgets → features → entities → shared; р�
     [web + "views/lot/index.ts"]: `export * from '@/widgets/trading';`,
     [widget]: `'use client'; import '@/features/place-bid';`,
     [feature]: `import './model/intent'; import '@/entities/auction';`,
-    [intent]: `import '@/shared/lib/money';`,
+    [intent]: `import '@/shared/lib'; import '@/shared/lib/client';`,
+    [web + "shared/lib/index.ts"]: `export { add } from './money'`,
+    [web + "shared/lib/client.ts"]: `'use client'; export { useDateFormatter } from './date'`,
+    [web + "shared/lib/date.ts"]: `export function useDateFormatter() {}`,
     [web + "shared/lib/money.ts"]: `export const add = (a,b) => a+b;`,
     [entity]: `import '@/shared/api/client';`,
     [client]: `import '@tradeflow/contracts';`,
@@ -43,6 +46,20 @@ test("App Router → views → widgets → features → entities → shared; р�
 });
 
 for (const [file, code, target, name, reason] of [
+  [
+    intent,
+    `import { minor } from '@/shared/lib/money'`,
+    web + "shared/lib/money.ts",
+    "@/shared/lib/money",
+    /приватный файл: используйте @\/shared\/lib/,
+  ],
+  [
+    web + "shared/ui/button.tsx",
+    `export { cn } from '../lib/cn'`,
+    web + "shared/lib/cn.ts",
+    "../lib/cn",
+    /приватный файл: используйте @\/shared\/lib/,
+  ],
   [
     shared,
     `import '@/features/place-bid'`,

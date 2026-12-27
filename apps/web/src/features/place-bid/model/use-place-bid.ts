@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSession } from "@/entities/session";
 import { message } from "@/shared/ui";
-import { money } from "@/shared/lib/money";
+import { money } from "@/shared/lib";
 import { bidIntent } from "./bid-intent";
 import { bidAttempt } from "./bid-attempt";
 import { placeBid } from "../api/place-bid";

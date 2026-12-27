@@ -6,7 +6,7 @@ import {
   UpdateDateColumn,
   Index,
 } from "typeorm";
-import type { Money } from "../../../domain/money";
+import type { Money } from "../../../domain";
 
 @Entity("wallets")
 export class WalletEntity {

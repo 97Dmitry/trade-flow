@@ -7,7 +7,7 @@ import {
   type AnalyticsPeriod,
 } from "@/entities/report";
 import type { Schema } from "@/shared/api";
-import { money } from "@/shared/lib/money";
+import { money } from "@/shared/lib";
 import { Metrics } from "@/shared/ui";
 
 export function TradingSummary({
@@ -28,7 +28,12 @@ export function TradingSummary({
         items={[
           [`Покупки · ${d.purchases.count}`, money(d.purchases.sumMinor)],
           [`Продажи · ${d.sales.count}`, money(d.sales.sumMinor)],
-          [`Победы · ${d.wonLots} из ${d.participatedSoldLots}`, percent(d.winRatePercent)],
+          [
+            d.winRatePercent === null
+              ? "Доля побед"
+              : `Победы · ${d.wonLots} из ${d.participatedSoldLots}`,
+            percent(d.winRatePercent),
+          ],
         ]}
       />
       {!d.purchases.count && !d.sales.count && (

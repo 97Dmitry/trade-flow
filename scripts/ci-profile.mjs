@@ -6,6 +6,7 @@ import { image as searchImage } from "./lib/search-node.mjs";
 const profiles = {
   kubernetes: [
     "pnpm k8s:check",
+    "pnpm k8s:test:headlamp",
     "pnpm k8s:test:core",
     "pnpm k8s:test:gitops",
     "pnpm k8s:test:profiles",

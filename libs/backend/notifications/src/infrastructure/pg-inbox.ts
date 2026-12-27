@@ -6,13 +6,14 @@ import {
   type NotificationRecorded,
 } from "@tradeflow/platform";
 import type { EntityManager } from "typeorm";
-import type { InboxTransaction } from "../application/mark-read";
-import type {
-  ListNotificationsRDO,
-  NotificationItem,
-  NotificationsQuery,
-} from "../application/list-notifications";
-import { recipientOrganization, type ParticipantNotice } from "../application/record-notification";
+import {
+  type InboxTransaction,
+  type ListNotificationsRDO,
+  type NotificationItem,
+  type NotificationsQuery,
+  recipientOrganization,
+  type ParticipantNotice,
+} from "../application";
 import { recipients } from "./recipient-projection";
 
 const insert = `
