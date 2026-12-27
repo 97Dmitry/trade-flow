@@ -55,7 +55,7 @@ async function coldStart(c) {
   console.log("TF-CHECK deploy/tests/core.mjs#coldStart");
   await resumeWithData(c);
   await discrepancy(c);
-  await upgrade(c);
+  await upgrade(c, sale.session, sale.foreign);
   report(c, "rollback");
 }
 

@@ -91,6 +91,8 @@ spec:
           imagePullPolicy: Never
           {{- if eq $role "relay" }}
           command: ["node","apps/worker/dist/kafka-relay.main.js"]
+          {{- else if eq $role "web" }}
+          command: ["node","/app/web-server.mjs"]
           {{- else if hasPrefix "analytics-" $role }}
           command: [{{ trimPrefix "analytics-" $role | quote }}]
           {{- end }}
@@ -123,6 +125,7 @@ spec:
             - {name: tmp, mountPath: /tmp}
             {{- if eq $role "web" }}
             - {name: cache, mountPath: /app/apps/web/.next/cache}
+            - {name: web-assets, mountPath: /assets, readOnly: true}
             {{- else if hasPrefix "search" $role }}
             - {name: ca, mountPath: /tls, readOnly: true}
             {{- end }}
@@ -130,6 +133,7 @@ spec:
         - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
         {{- if eq $role "web" }}
         - {name: cache, emptyDir: {sizeLimit: 256Mi}}
+        - {name: web-assets, persistentVolumeClaim: {claimName: web-assets, readOnly: true}}
         {{- else if hasPrefix "search" $role }}
         - name: ca
           secret: {secretName: {{ $v.existingSecret }}-ca}

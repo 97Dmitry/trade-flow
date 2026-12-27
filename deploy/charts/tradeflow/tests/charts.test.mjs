@@ -40,6 +40,7 @@ function renderProfiles() {
 
         if (chart === "local-data") {
           assert(unique.has("StatefulSet:postgres"));
+          assert(unique.has("PersistentVolumeClaim:web-assets"));
           assert.equal(unique.has("StatefulSet:kafka"), profile !== "core");
           assert.equal(
             unique.has("StatefulSet:clickhouse"),
@@ -84,6 +85,18 @@ function renderProfiles() {
           ),
         );
         assert.equal(service.spec.ports[0].port, 3001);
+        const path = items
+          .find((i) => i.kind === "Ingress")
+          .spec.rules[0].http.paths.find((p) => p.path === "/_next/static/");
+
+        assert.deepEqual(path.backend.service, { name: "web", port: { number: 3002 } });
+        const web = items.filter((i) => i.kind === "Service" && i.metadata.name === "web");
+
+        assert.equal(web.length, 2);
+        for (const target of web) assert(target.spec.ports.some((p) => p.port === 3002));
+        const readers = items.find((i) => i.metadata.name === "to-web-3002").spec.podSelector;
+
+        assert.deepEqual(readers.matchExpressions[0].values, ["edge"]);
 
         for (const app of apps) {
           const role = app.metadata.name;
@@ -98,8 +111,17 @@ function renderProfiles() {
           );
           assert.equal(c.securityContext.allowPrivilegeEscalation, false);
           assert(!c.image.endsWith(":latest"));
-          if (role === "web")
+
+          if (role === "web") {
             assert.equal(c.env.find((e) => e.name === "API_BASE_URL").value, "http://api:3001");
+            assert(pod.volumes.some((v) => v.persistentVolumeClaim?.claimName === "web-assets"));
+            assert(
+              c.volumeMounts.some(
+                (v) => v.name === "web-assets" && v.readOnly && v.mountPath === "/assets",
+              ),
+            );
+          }
+
           if (["api", "web"].includes(role)) {
             assert(!Object.hasOwn(app.spec, "replicas"));
             assert(unique.has("HorizontalPodAutoscaler:" + role));

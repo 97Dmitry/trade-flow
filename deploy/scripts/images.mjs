@@ -13,10 +13,15 @@ export function targets(profile) {
   return services;
 }
 
-export function build(c) {
+export function build(c, webBuild) {
   c.guard();
-  const release = { tag: "tf-" + c.s.id + "-" + random(6), images: {}, source: version() };
-  const tags = [];
+  const release = {
+    tag: "tf-" + c.s.id + "-" + random(6),
+    images: {},
+    configs: {},
+    source: version(),
+  };
+  const tags = new Map();
 
   for (const name of targets(c.s.profile)) {
     const tag = "tradeflow-" + name + ":" + release.tag;
@@ -44,6 +49,7 @@ export function build(c) {
         "--progress=quiet",
         "--platform",
         "linux/amd64",
+        ...(name === "web" && webBuild ? ["--build-arg", `WEB_BUILD=${webBuild}`] : []),
         ...target,
         "-t",
         tag,
@@ -61,11 +67,53 @@ export function build(c) {
 
     assert.equal(arch, "linux/amd64");
     release.images[name] = digest;
-    tags.push(tag);
+    tags.set(tag, name);
   }
 
   assert.equal(version(), release.source, "Изменились исходники во время сборки");
-  load(c, tags);
+  load(c, [...tags.keys()], (tag, tar) => {
+    const manifest = JSON.parse(run("tar", ["-xOf", tar, "manifest.json"]));
+
+    release.configs[tags.get(tag)] = archiveConfig(tag, manifest);
+  });
+  verifyLocalImages(c, release);
 
   return release;
+}
+
+// Docker может вернуть ID индекса. CRI сравниваем с конфигурацией конкретной
+// платформы из того же архива, который передаём kind.
+export function archiveConfig(tag, manifest) {
+  assert.equal(manifest.length, 1, "Нужен образ одной платформы");
+  const [{ RepoTags, Config }] = manifest;
+
+  assert(RepoTags.includes(tag), "В архиве отсутствует тег выпуска");
+  assert.match(Config, /^blobs\/sha256\/[a-f0-9]{64}$/);
+
+  return "sha256:" + Config.slice("blobs/sha256/".length);
+}
+
+export function verifyLocalImages(c, release) {
+  c.guard();
+  const { images } = JSON.parse(docker("exec", c.s.nodeId, "crictl", "images", "--output", "json"));
+
+  checkNodeImages(c.s.profile, release, images);
+}
+
+export function checkNodeImages(profile, release, images) {
+  for (const role of targets(profile)) {
+    const name = `docker.io/library/tradeflow-${role}:${release.tag}`;
+    const matches = images.filter((i) => i.repoTags?.includes(name));
+    const expected = release.configs?.[role];
+
+    assert.match(
+      expected ?? "",
+      /^sha256:[0-9a-f]{64}$/,
+      `Нет конфигурации образа ${role} в выпуске`,
+    );
+    assert(
+      matches.length === 1 && matches[0].id === expected,
+      `Нет подтверждённого образа ${role} на узле`,
+    );
+  }
 }

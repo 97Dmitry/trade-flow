@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { open } from "../scripts/cluster.mjs";
-import { base, up, down } from "../scripts/release.mjs";
+import { base, up, down, deploy } from "../scripts/release.mjs";
 import { verifiedBackup } from "../scripts/backup.mjs";
 import { sha } from "../scripts/local.mjs";
 import { demo, ledger, job } from "../scripts/jobs.mjs";
@@ -11,6 +11,7 @@ import { round } from "../../scripts/lib/round.mjs";
 import { history, inspectDb, isolated, preserved, until } from "./support.mjs";
 import { storage } from "./resume.mjs";
 import { telemetry } from "./network.mjs";
+import { projectionRollback } from "./projection-rollback.mjs";
 
 const extended = ["events", "analytics", "search", "full"];
 
@@ -180,6 +181,13 @@ async function inspectOffsets() {
   }
 }
 
+function positionsOf(c) {
+  return job(c, "operator", {
+    credentials: "inspector",
+    command: ["node", "-e", `(${inspectOffsets.toString()})().catch(()=>process.exitCode=1)`],
+  });
+}
+
 async function checkpoint(c) {
   const meta = c.kube(["exec", "kafka-0", "--", "cat", "/var/lib/kafka/data/meta.properties"], {
     quiet: true,
@@ -187,10 +195,7 @@ async function checkpoint(c) {
   const clusterId = meta.match(/^cluster\.id=([\w-]+)$/m)?.[1];
 
   assert(clusterId, "Отсутствует cluster.id в каталоге данных Kafka");
-  const positions = await job(c, "operator", {
-    credentials: "inspector",
-    command: ["node", "-e", `(${inspectOffsets.toString()})().catch(()=>process.exitCode=1)`],
-  });
+  const positions = await positionsOf(c);
 
   for (const [name, expected] of Object.entries({ analytics: 24, search: 12, notifications: 6 })) {
     const vector = positions[name];
@@ -334,6 +339,8 @@ async function checkProfile(c) {
   assert(disposable && mode === "helm" && extended.includes(profile));
   if (!c.s.release) await up(c);
   assert(!c.s.paused);
+  if (profile === "search") await deploy(c);
+
   const names = projections(profile);
   const engine = names.includes("search") ? "opensearch" : "postgres";
   const analytics = names.includes("analytics");
@@ -375,6 +382,7 @@ async function checkProfile(c) {
     }),
   );
   if (profile === "full") await resumeFull(c, session);
+  if (profile === "search") await projectionRollback(c, session, positionsOf);
 
   return profile;
 }
