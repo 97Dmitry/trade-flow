@@ -1,5 +1,6 @@
 import { create, open, parseArgs } from "./cluster.mjs";
-import { deploy, down, estimate, rollback, smoke, status, up } from "./release.mjs";
+import { candidate, deploy, down, estimate, rollback, smoke, status, up } from "./release.mjs";
+import { application, gitops, pauseGit, revertGit, stateOf, updateGit } from "./gitops.mjs";
 import { verifiedBackup } from "./backup.mjs";
 import { report } from "./report.mjs";
 
@@ -7,30 +8,45 @@ const opts = parseArgs(process.argv.slice(2));
 
 if (opts.command === "budget") console.log(JSON.stringify(estimate(opts), null, 2));
 else {
-  const c = opts.command === "up" ? create({ ...opts, mode: "helm" }) : open();
+  const c = ["up", "gitops"].includes(opts.command)
+    ? create({ ...opts, mode: opts.command === "up" ? "helm" : "gitops" })
+    : open();
+  const viaGit = c.s.mode === "gitops";
 
   try {
     switch (opts.command) {
+      case "gitops":
+        await gitops(c);
+        report(c, "startup");
+        break;
       case "up":
         await up(c);
         report(c, "startup");
         break;
       case "deploy":
-        await deploy(c);
+        if (viaGit) await updateGit(c, { ...candidate(c), rollout: "release" });
+        else await deploy(c);
         report(c, "upgrade");
         break;
       case "rollback":
-        await rollback(c);
+        if (viaGit) await revertGit(c);
+        else await rollback(c);
         break;
       case "backup":
         await verifiedBackup(c);
         break;
       case "down":
-        down(c, opts.disposable);
+        if (viaGit && !opts.disposable) await pauseGit(c);
+        else down(c, opts.disposable);
         break;
-      case "status":
-        console.log(JSON.stringify(status(c), null, 2));
+
+      case "status": {
+        const current = status(c);
+        if (viaGit && c.s.release) current.argo = stateOf(application(c));
+        console.log(JSON.stringify(current, null, 2));
         break;
+      }
+
       case "smoke":
         await smoke(c);
         break;

@@ -12,6 +12,14 @@ export function label(value = process.env.TF_KIND ?? "local") {
   return value;
 }
 
+function checkMode(options) {
+  if (options.mode === "gitops")
+    assert(
+      (options.profile ?? "core") === "core" && !options.observability && !options.staging,
+      "GitOps: отдельный локальный профиль core",
+    );
+}
+
 export function parseArgs([command, ...args]) {
   assert(
     ["up", "deploy", "budget", "status", "smoke", "rollback", "down", "gitops", "backup"].includes(
@@ -20,6 +28,8 @@ export function parseArgs([command, ...args]) {
     "Неизвестная команда",
   );
   const result = { command, disposable: false, staging: false, observability: false };
+  if (command === "gitops") result.mode = "gitops";
+
   const seen = new Set();
 
   while (args.length) {
@@ -29,6 +39,7 @@ export function parseArgs([command, ...args]) {
     seen.add(opt);
     if (opt === "--disposable" && ["up", "down", "gitops"].includes(command))
       result.disposable = true;
+    else if (command === "budget" && opt === "--gitops") result.mode = "gitops";
     else if (["up", "budget", "gitops"].includes(command)) {
       if (opt === "--profile") {
         result.profile = args.shift();
@@ -41,6 +52,8 @@ export function parseArgs([command, ...args]) {
       } else throw Error("Недопустимый параметр: " + opt);
     } else throw Error("Недопустимый параметр: " + opt);
   }
+
+  checkMode(result);
 
   return result;
 }
@@ -135,10 +148,10 @@ function client(p, s) {
     HELM_DATA_HOME: resolve(p.dir, "data"),
   };
 
-  function kubectl(args, options = {}) {
+  function kubectl(args, options = {}, namespace = s.namespace) {
     return run(
       "kubectl",
-      ["--kubeconfig", p.config, "--context", s.context, "--namespace", s.namespace, ...args],
+      ["--kubeconfig", p.config, "--context", s.context, "--namespace", namespace, ...args],
       { ...options, env },
     );
   }
@@ -160,14 +173,24 @@ function client(p, s) {
 
     verifyIdentity(s, node, ns);
 
-    if (s.edgeUid) {
+    for (const suffix of ["edge", "gitops"]) {
+      const uid = s[suffix + "Uid"];
+      if (!uid) continue;
+
       const { metadata } = JSON.parse(
-        kubectl(["get", "namespace", s.namespace + "-edge", "-o", "json", "--request-timeout=10s"]),
+        kubectl([
+          "get",
+          "namespace",
+          s.namespace + "-" + suffix,
+          "-o",
+          "json",
+          "--request-timeout=10s",
+        ]),
       );
 
       assert(
-        metadata.uid === s.edgeUid && metadata.labels["tradeflow.local/id"] === s.id,
-        "Подменён namespace входного контроллера",
+        metadata.uid === uid && metadata.labels["tradeflow.local/id"] === s.id,
+        "Подменён namespace " + suffix,
       );
     }
   }
@@ -228,11 +251,12 @@ function client(p, s) {
     save(p.state, s);
   }
 
-  function edgeNamespace() {
+  function auxiliary(suffix) {
+    if (suffix === "gitops") assert.equal(s.mode, "gitops");
     guard();
-    if (s.edgeUid) return;
+    if (s[suffix + "Uid"]) return;
 
-    const name = s.namespace + "-edge";
+    const name = s.namespace + "-" + suffix;
     const created = JSON.parse(
       kube(["create", "-f", "-", "-o", "json"], {
         input: JSON.stringify({
@@ -243,8 +267,15 @@ function client(p, s) {
       }),
     );
 
-    s.edgeUid = created.metadata.uid;
+    s[suffix + "Uid"] = created.metadata.uid;
     persist();
+  }
+
+  function scoped(suffix, args, options) {
+    assert(s[suffix + "Uid"] && s.mode === "gitops");
+    if (!["get", "wait", "logs"].includes(args[0])) guard();
+
+    return kubectl(args, options, s.namespace + "-" + suffix);
   }
 
   function destroy() {
@@ -278,7 +309,10 @@ function client(p, s) {
     kind,
     system,
     destroy,
-    edgeNamespace,
+    edgeNamespace: () => auxiliary("edge"),
+    argoNamespace: () => auxiliary("gitops"),
+    edge: (args, options) => scoped("edge", args, options),
+    argo: (args, options) => scoped("gitops", args, options),
   };
 }
 
@@ -299,6 +333,7 @@ export function open(key) {
 }
 
 export function create(options = {}, key) {
+  checkMode(options);
   const p = paths(key);
 
   if (existsSync(p.dir)) {

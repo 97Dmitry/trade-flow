@@ -2,9 +2,9 @@
 
 [Сценарии](../specs/README.md) · [Критерии](../specs/acceptance.md) · [Как подтвердить прогон](../specs/evidence.md) · [История](PROGRESS.md)
 
-Версия исходного дерева: `sha256:1bc70dcde5d5a66e5ecce5cbacb7c7090db3539d9a73dacccfbbe933a0504ac1`.
+Версия исходного дерева: `sha256:838f9daa0b95b1002181c3a9eec2d71e0d47a46ba8a927c42fb14ba29eb3cca7`.
 
-Подтверждено по журналу: **0 из 79**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
+Подтверждено по журналу: **0 из 80**. Для каждого ID нужны успешные прогоны всех перечисленных проверок этой версии в одной среде. Тесты и результаты перечислены в одном порядке.
 
 ## Ядро · 0 из 34
 
@@ -102,18 +102,19 @@
 | <a id="se-08"></a>[SE-08](../specs/acceptance.md#se-08) | [verifySearch](../libs/backend/platform/src/messaging/archive/search.ts#L27) | [pages.test.cjs › generations](../tests/integration/search/pages.test.cjs#L103) · `pnpm test:search` | Не подтверждено |
 | <a id="se-09"></a>[SE-09](../specs/acceptance.md#se-09) | [queryBody](../apps/search/src/infrastructure/opensearch/query-builder.ts#L4) | [evaluate.test.cjs › evaluate](../tests/integration/search/evaluate.test.cjs#L38) · `pnpm search:evaluate` | Не подтверждено |
 
-## v4.0 · 0 из 8
+## v4.0 · 0 из 9
 
 | Правило | Реализация | Именованный тест и команда профиля | Результат и среда |
 | --- | --- | --- | --- |
-| <a id="kube-01"></a>[KUBE-01](../specs/acceptance.md#kube-01) | [render](../deploy/scripts/render.mjs#L46) | [charts.test.mjs › renderProfiles](../deploy/charts/tradeflow/tests/charts.test.mjs#L17) · `pnpm k8s:check` | Не подтверждено |
+| <a id="kube-01"></a>[KUBE-01](../specs/acceptance.md#kube-01) | [render](../deploy/scripts/render.mjs#L58) | [charts.test.mjs › renderProfiles](../deploy/charts/tradeflow/tests/charts.test.mjs#L17) · `pnpm k8s:check` | Не подтверждено |
 | <a id="kube-02"></a>[KUBE-02](../specs/acceptance.md#kube-02) | [up](../deploy/scripts/release.mjs#L267) | [core.mjs › coldStart](../deploy/tests/core.mjs#L24) · `pnpm k8s:test:core` | Не подтверждено |
 | <a id="kube-03"></a>[KUBE-03](../specs/acceptance.md#kube-03) | [applications.yaml](../deploy/charts/tradeflow/templates/workloads/applications.yaml#L20) | [edge.mjs › originCheck](../deploy/tests/edge.mjs#L78) · `pnpm k8s:test:core`<br>[edge.mjs › edgeRound](../deploy/tests/edge.mjs#L129) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
 | <a id="kube-04"></a>[KUBE-04](../specs/acceptance.md#kube-04) | [applications.yaml](../deploy/charts/tradeflow/templates/workloads/applications.yaml#L69) | [rolling.mjs › rolling](../deploy/tests/rolling.mjs#L103) · `pnpm k8s:test:core`<br>[discrepancy.mjs › discrepancy](../deploy/tests/discrepancy.mjs#L10) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
 | <a id="kube-05"></a>[KUBE-05](../specs/acceptance.md#kube-05) | [autoscale.yaml](../deploy/charts/tradeflow/templates/scaling/autoscale.yaml#L6) | [scale.mjs › scale](../deploy/tests/scale.mjs#L53) · `pnpm k8s:test:core` | Не подтверждено |
-| <a id="kube-06"></a>[KUBE-06](../specs/acceptance.md#kube-06) | [network.yaml](../deploy/charts/tradeflow/templates/policies/network.yaml#L8) | [network.mjs › network](../deploy/tests/network.mjs#L37) · `pnpm k8s:test:core`<br>[network.mjs › telemetry](../deploy/tests/network.mjs#L80) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
-| <a id="kube-07"></a>[KUBE-07](../specs/acceptance.md#kube-07) | [restore](../deploy/scripts/backup.mjs#L158) | [resume.mjs › resumeWithData](../deploy/tests/resume.mjs#L17) · `pnpm k8s:test:resume`<br>[resume.mjs › resumeWithData](../deploy/tests/resume.mjs#L17) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
+| <a id="kube-06"></a>[KUBE-06](../specs/acceptance.md#kube-06) | [network.yaml](../deploy/charts/tradeflow/templates/policies/network.yaml#L9) | [network.mjs › network](../deploy/tests/network.mjs#L37) · `pnpm k8s:test:core`<br>[network.mjs › telemetry](../deploy/tests/network.mjs#L80) · `pnpm k8s:test:core` | Не подтверждено<br>Не подтверждено |
+| <a id="kube-07"></a>[KUBE-07](../specs/acceptance.md#kube-07) | [restore](../deploy/scripts/backup.mjs#L158) | [resume.mjs › resumeWithData](../deploy/tests/resume.mjs#L17) · `pnpm k8s:test:core` | Не подтверждено |
 | <a id="kube-08"></a>[KUBE-08](../specs/acceptance.md#kube-08) | [schema.yaml](../deploy/charts/tradeflow/templates/jobs/schema.yaml#L25) | [upgrade.mjs › upgrade](../deploy/tests/upgrade.mjs#L50) · `pnpm k8s:test:core` | Не подтверждено |
+| <a id="kube-09"></a>[KUBE-09](../specs/acceptance.md#kube-09) | [sync](../deploy/scripts/gitops.mjs#L79) | [gitops.mjs › gitopsRound](../deploy/tests/gitops.mjs#L65) · `pnpm k8s:test:gitops` | Не подтверждено |
 
 ## Регрессии интерфейса
 

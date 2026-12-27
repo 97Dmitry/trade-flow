@@ -62,7 +62,12 @@ test("Ошибочный профиль, чужой kubeconfig и неявное
     ["down", "--kubeconfig", "test"],
     ["up", "--profile"],
     ["deploy", "--disposable"],
+    ["budget", "--gitops", "--profile", "search"],
+    ["gitops", "--observability"],
+    ["gitops", "--staging"],
+    ["up", "--gitops"],
   ])
     assert.throws(() => parseArgs(args));
   assert.equal(parseArgs(["down"]).disposable, false);
+  assert.equal(parseArgs(["budget", "--gitops"]).mode, "gitops");
 });

@@ -4,7 +4,11 @@
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
-metadata: {name: {{ $role }}}
+metadata:
+  name: {{ $role }}
+  {{- if eq $.Values.mode "gitops" }}
+  annotations: {argocd.argoproj.io/sync-wave: "3"}
+  {{- end }}
 spec:
   scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ $role }}}
   minReplicas: {{ ternary 2 1 $staging }}

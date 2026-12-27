@@ -503,7 +503,6 @@ export const registry = [
     "KUBE-07",
     "deploy/scripts/backup.mjs",
     "restore",
-    ["deploy/tests/resume.mjs", "resumeWithData", "pnpm k8s:test:resume"],
     ["deploy/tests/resume.mjs", "resumeWithData", "pnpm k8s:test:core"],
   ],
   [
@@ -511,6 +510,12 @@ export const registry = [
     "deploy/charts/tradeflow/templates/jobs/schema.yaml",
     "line:helm.sh/hook: pre-install,pre-upgrade",
     ["deploy/tests/upgrade.mjs", "upgrade", "pnpm k8s:test:core"],
+  ],
+  [
+    "KUBE-09",
+    "deploy/scripts/gitops.mjs",
+    "sync",
+    ["deploy/tests/gitops.mjs", "gitopsRound", "pnpm k8s:test:gitops"],
   ],
 ];
 

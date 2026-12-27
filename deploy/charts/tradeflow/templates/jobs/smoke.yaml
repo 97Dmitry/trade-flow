@@ -1,0 +1,34 @@
+{{- if and (eq .Values.mode "gitops") (not .Values.paused) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: check-ready
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  activeDeadlineSeconds: 60
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app: smoke}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext: {{- include "tf.podSecurity" . | nindent 8 }}
+      containers:
+        - name: smoke
+          image: tradeflow-cli:{{ .Values.tag }}
+          imagePullPolicy: Never
+          command: [node, -e]
+          args:
+            - |
+              const response = await fetch('http://api:3001/api/v1/health/ready',
+                {signal:AbortSignal.timeout(5000),redirect:'error'});
+              if(!response.ok) process.exit(1);
+          securityContext: {{- include "tf.containerSecurity" . | nindent 12 }}
+          resources: {{- include "tf.resources" "smoke" | nindent 12 }}
+{{- end }}

@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tradeflow
+spec:
+  sourceRepos:
+    - git://deploy-git:9418/tradeflow.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: TARGET_NAMESPACE
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: apps, kind: Deployment}
+    - {group: batch, kind: Job}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}

@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "helm" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: tf-application}
@@ -34,7 +35,7 @@ spec:
     - to: [{ipBlock: {cidr: {{ .Values.nodeAddress }}/32}}]
       ports: [{protocol: TCP, port: 6443}]
 {{- $roles := include "tf.roles" . | fromJsonArray }}
-{{- $edges := dict "api:3001" "web edge" "web:3000" "edge" "postgres:5432" "api worker migrate ledger demo backup restore inventory" "redis:6379" "api worker" }}
+{{- $edges := dict "api:3001" "web edge smoke" "web:3000" "edge" "postgres:5432" "api worker migrate ledger demo backup restore inventory" "redis:6379" "api worker" }}
 {{- if has "relay" $roles }}
 {{- $_ := set $edges "postgres:5432" (printf "%s relay notifications-delivery operator" (get $edges "postgres:5432")) }}
 {{- $_ := set $edges "redis:6379" "api worker notifications-delivery" }}
@@ -92,4 +93,5 @@ spec:
         - podSelector:
             matchExpressions: [{key: app, operator: In, values: {{ $names }}}]
       ports: [{protocol: TCP, port: {{ $port }}}]
+{{- end }}
 {{- end }}

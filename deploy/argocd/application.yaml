@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tradeflow
+spec:
+  project: tradeflow
+  source:
+    repoURL: git://deploy-git:9418/tradeflow.git
+    targetRevision: main
+    path: deploy/charts/tradeflow
+    helm:
+      releaseName: tradeflow
+      valueFiles: [../../environments/local/core.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: TARGET_NAMESPACE
+  syncPolicy:
+    syncOptions: [FailOnSharedResource=true]

@@ -20,6 +20,7 @@ export function values(
     writerTag,
     paused,
     rollout,
+    projectionReady,
   },
 ) {
   assert(profiles.includes(profile) && ["local-data", "tradeflow"].includes(chart));
@@ -31,7 +32,18 @@ export function values(
   const args = files.flatMap((f) => ["-f", "deploy/environments/" + f + ".yaml"]);
   const inputs =
     chart === "tradeflow"
-      ? { mode, publicPort: port, tag, nodeAddress, engine, analytics, writerTag, rollout, paused }
+      ? {
+          mode,
+          publicPort: port,
+          tag,
+          nodeAddress,
+          engine,
+          analytics,
+          writerTag,
+          rollout,
+          paused,
+          projectionReady,
+        }
       : { paused };
 
   for (const [key, value] of Object.entries(inputs))
@@ -83,7 +95,8 @@ function add(sum, r, count) {
 
 export function budget(opts = {}, host) {
   // При возобновлении нужны ресурсы полного профиля, включая временно снятые HPA.
-  const target = { ...opts, paused: false };
+  // Ingress, RBAC и сетевые правила нужны и при отдельном владельце приложений.
+  const target = { ...opts, mode: "helm", paused: false };
   const resources = ["tradeflow", "local-data"].flatMap((chart) =>
     documents(render(chart, target)),
   );
@@ -125,6 +138,13 @@ export function budget(opts = {}, host) {
     buildOrLoad: { cpuMilli: 1500, memoryMiB: 2048 },
     imagesMiB: 12288,
   };
+
+  if (opts.mode === "gitops") {
+    reserve.system.cpuMilli += 1000;
+    reserve.system.memoryMiB += 2048;
+    reserve.imagesMiB += 3072;
+  }
+
   const required = {
     cpuMilli: peak.cpuMilli + reserve.system.cpuMilli + reserve.buildOrLoad.cpuMilli,
     memoryMiB: peak.memoryMiB + reserve.system.memoryMiB + reserve.buildOrLoad.memoryMiB,
@@ -148,6 +168,7 @@ export function budget(opts = {}, host) {
 
   return {
     profile: opts.profile ?? "core",
+    mode: opts.mode ?? "helm",
     requests,
     limits,
     peak,

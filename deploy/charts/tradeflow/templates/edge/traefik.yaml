@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "helm" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: edge}
@@ -100,3 +101,4 @@ spec:
                 name: {{ $backend }}
                 port: {number: {{ ternary 3000 3001 (eq $backend "web") }}}
           {{- end }}
+{{- end }}
