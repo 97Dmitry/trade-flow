@@ -2,6 +2,14 @@ import "reflect-metadata";
 import { requireDemoDatabase } from "./safety/require-demo-database";
 
 async function run(command: string) {
+  if (command?.startsWith("events:")) {
+    const { runEvents } = await import("./commands/events.js");
+
+    console.log(JSON.stringify(await runEvents(command, process.argv.slice(3))));
+
+    return;
+  }
+
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL required");
 
@@ -29,6 +37,13 @@ async function run(command: string) {
 }
 
 run(process.argv[2]).catch((error) => {
-  console.error("Command failed:", error.message);
+  const message = String(error.message);
+
+  console.error(
+    "Command failed:",
+    process.argv[2]?.startsWith("events:") && !/^[A-Z_]{1,60}$/.test(message)
+      ? "EVENT_OPERATION_FAILED"
+      : message,
+  );
   process.exitCode = 1;
 });

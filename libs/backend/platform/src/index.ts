@@ -12,4 +12,6 @@ export * from "./idempotency/command-receipt";
 export { PgIdempotencyStore } from "./idempotency/pg-idempotency-store";
 export { fingerprint } from "./idempotency/fingerprint";
 export { appendIntegration } from "./messaging/integration-log";
+export * from "./messaging/kafka/client";
+export { KafkaRelay, queueSelection } from "./messaging/kafka/relay";
 export type { IntegrationEvent, NotificationRecorded, Snapshot } from "@tradeflow/contracts/events";

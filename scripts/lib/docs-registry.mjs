@@ -256,6 +256,24 @@ export const registry = [
     integration("failures/publisher-crash", "outage"),
   ],
   [
+    "EV-03",
+    `${backend}/platform/src/messaging/kafka/relay.ts`,
+    "KafkaRelay.flush",
+    ["tests/integration/events/events.test.cjs", "brokerOutage", "pnpm test:events"],
+  ],
+  [
+    "EV-04",
+    `${backend}/platform/src/messaging/kafka/relay.ts`,
+    "KafkaRelay.confirm",
+    ["tests/integration/events/events.test.cjs", "ackCrash", "pnpm test:events"],
+  ],
+  [
+    "EV-05",
+    `${backend}/platform/src/messaging/kafka/relay.ts`,
+    "KafkaRelay.claim",
+    ["tests/integration/events/events.test.cjs", "ordering", "pnpm test:events"],
+  ],
+  [
     "EV-07",
     "apps/analytics/internal/contracts/event.go",
     "Decode",

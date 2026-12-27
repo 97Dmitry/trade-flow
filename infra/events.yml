@@ -1,0 +1,40 @@
+services:
+  migrate:
+    environment:
+      RELAY_DB_PASSWORD: ${RELAY_DB_PASSWORD:?}
+      OPERATOR_DB_PASSWORD: ${OPERATOR_DB_PASSWORD:?}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?}
+      SEARCH_DB_PASSWORD: ${SEARCH_DB_PASSWORD:?}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?}
+  topics:
+    image: ${COMPOSE_PROJECT_NAME}-cli:latest
+    pull_policy: never
+    init: true
+    depends_on:
+      kafka: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_USERNAME: ddl
+      KAFKA_PASSWORD: ${TF_DDL_PASSWORD:?}
+      TF_RF: "${TF_RF:-1}"
+    command: ["events:bootstrap"]
+  relay:
+    image: ${COMPOSE_PROJECT_NAME}-worker:latest
+    pull_policy: never
+    init: true
+    command: ["node","apps/worker/dist/kafka-relay.main.js"]
+    restart: on-failure:3
+    depends_on:
+      topics: {condition: service_completed_successfully}
+    environment:
+      KAFKA_RELAY_ENABLED: "true"
+      RELAY_DATABASE_URL: postgresql://tf_relay:${RELAY_DB_PASSWORD:?}@postgres:5432/tradeflow
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_USERNAME: relay
+      KAFKA_PASSWORD: ${TF_RELAY_PASSWORD:?}
+      METRICS_TOKEN: ${METRICS_TOKEN:?}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+  worker:
+    image: ${COMPOSE_PROJECT_NAME}-worker:latest
+    pull_policy: never

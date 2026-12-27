@@ -6,15 +6,21 @@ export async function migrate(dir: string) {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
 
   const password = process.env.APP_DB_PASSWORD;
+  const roles = ["relay", "operator", "search", "analytics", "notifications"];
+  const credentials = roles.map((name) => process.env[`${name.toUpperCase()}_DB_PASSWORD`]);
+  const extended = credentials.some((p) => p !== undefined);
 
-  if (password !== undefined) {
+  if (password !== undefined || extended) {
     const url = new URL(process.env.DATABASE_URL);
 
     if (
       process.env.TRADEFLOW_MODE !== "demo" ||
       !["postgres", "127.0.0.1"].includes(url.hostname) ||
       !/^\/(tradeflow|tradeflow_dev|tf_test_[a-f0-9]{16})$/.test(url.pathname) ||
-      !/^[a-zA-Z0-9_-]{12,128}$/.test(password) ||
+      (password !== undefined && !/^[a-zA-Z0-9_-]{12,128}$/.test(password)) ||
+      (extended &&
+        (credentials.some((p) => !p || !/^[a-zA-Z0-9_-]{20,128}$/.test(p)) ||
+          new Set(credentials).size !== roles.length)) ||
       process.env.TYPEORM_LOGGING === "true"
     ) {
       throw new Error("Invalid local role configuration");
@@ -55,6 +61,15 @@ export async function migrate(dir: string) {
           password,
         ]);
         await manager.query(readFileSync(join(dir, "../bootstrap/application-role.sql"), "utf8"));
+      }
+
+      if (extended) {
+        for (const [index, role] of roles.entries())
+          await manager.query("SELECT set_config($1,$2,true)", [
+            "tradeflow.tf_" + role,
+            credentials[index],
+          ]);
+        await manager.query(readFileSync(join(dir, "../bootstrap/event-roles.sql"), "utf8"));
       }
     });
   } finally {

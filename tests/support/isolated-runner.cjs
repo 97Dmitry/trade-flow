@@ -127,11 +127,21 @@ async function main() {
   };
   const node = (...args) =>
     execFileSync(process.execPath, args, { cwd: root, env, stdio: "inherit" });
+  const extension = process.argv.find((v) =>
+    ["--events", "--notifications", "--search", "--analytics", "--archive"].includes(v),
+  );
+
+  if (extension) {
+    for (const name of ["RELAY", "OPERATOR", "ANALYTICS", "SEARCH", "NOTIFICATIONS"])
+      env[`${name}_DB_PASSWORD`] = randomBytes(24).toString("hex");
+    env.NOTIFICATION_TRANSPORT = "kafka";
+  }
 
   node("tests/support/database.cjs");
   node(entry, "db:migrate");
   node(entry, "db:migrate");
   if (process.argv.includes("--migrations")) return;
+  if (extension) return node(`tests/integration/events/${extension.slice(2)}.test.cjs`);
 
   if (process.env.TF_RACE_SEED) {
     if (!/^\d{1,10}$/.test(process.env.TF_RACE_SEED)) throw Error("Invalid TF_RACE_SEED");

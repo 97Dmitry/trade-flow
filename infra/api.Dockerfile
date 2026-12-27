@@ -51,6 +51,9 @@ COPY --from=service /prod/worker apps/worker
 CMD ["node", "apps/worker/dist/main.js"]
 
 FROM runtime AS cli
+USER root
+RUN mkdir -p /archives /outgoing/analytics /outgoing/search && chown -R node:node /archives /outgoing
+USER node
 COPY --from=tools /prod/cli apps/cli
 COPY db/migrations db/migrations
 COPY db/bootstrap db/bootstrap

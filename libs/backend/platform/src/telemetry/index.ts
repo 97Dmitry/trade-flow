@@ -17,7 +17,7 @@ export type Operation = {
 export const current = new AsyncLocalStorage<Operation>();
 let provider: TracerProvider | undefined;
 
-export function startTracing(service: "api" | "worker") {
+export function startTracing(service: "api" | "worker" | "relay" | "notifications" | "search") {
   const url = process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
   if (!url || provider) return;
   provider = new TracerProvider({

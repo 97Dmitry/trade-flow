@@ -48,6 +48,22 @@ export const metrics = {
     buckets,
   }),
   pending: new Gauge({ registers, name: "tf_outbox_pending", help: "Unpublished events" }),
+  kafkaPending: new Gauge({
+    registers,
+    name: "tf_kafka_pending",
+    help: "Unconfirmed integration events",
+  }),
+  kafkaAge: new Gauge({
+    registers,
+    name: "tf_kafka_oldest_seconds",
+    help: "Oldest unconfirmed integration event age",
+  }),
+  kafkaRelay: new Counter({
+    registers,
+    name: "tf_kafka_relay_total",
+    help: "Delivery attempts",
+    labelNames: ["result"],
+  }),
   oldest: new Gauge({
     registers,
     name: "tf_outbox_age_seconds",

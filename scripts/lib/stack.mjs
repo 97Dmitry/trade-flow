@@ -1,0 +1,155 @@
+import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { brokerSecrets } from "./stack-config.mjs";
+
+const profiles = { events: { memory: 4, disk: 8, files: [] } };
+const random = () => randomBytes(24).toString("hex");
+
+export function definition(profile, observe = false) {
+  if (!Object.hasOwn(profiles, profile)) throw Error("Неизвестный профиль стенда");
+
+  const { memory, disk, files } = profiles[profile];
+
+  return {
+    memory: memory + (observe ? 3 : 0),
+    disk: disk + (observe ? 4 : 0),
+    files: ["docker-compose", "kafka/cluster", "events", ...files].map(
+      (f) => "infra/" + f + ".yml",
+    ),
+    profiles: observe ? ["observability"] : [],
+  };
+}
+
+const docker = (...args) =>
+  execFileSync("docker", args, { encoding: "utf8", timeout: 15000 }).trim();
+
+function local() {
+  const endpoint = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}");
+  if (
+    !endpoint.startsWith("unix://") ||
+    (process.env.DOCKER_HOST && process.env.DOCKER_HOST !== endpoint)
+  )
+    throw Error("Требуется локальный Docker");
+}
+
+function preflight(profile, observe) {
+  const expected = definition(profile, observe);
+  const [os, bytes, cpus] = docker("info", "--format", "{{.OSType}} {{.MemTotal}} {{.NCPU}}").split(
+    " ",
+  );
+  if (os !== "linux" || Number(bytes) < expected.memory * 2 ** 30 || Number(cpus) < 2)
+    throw Error(`Нужен Docker Linux, минимум 2 CPU и ${expected.memory} ГиБ`);
+
+  const result = docker(
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "--cap-drop=ALL",
+    "--read-only",
+    "--entrypoint",
+    "sh",
+    "postgres:18",
+    "-ec",
+    "df -Pk / | tail -1; cat /proc/sys/vm/max_map_count",
+  );
+  const [fs, maps] = result.split("\n");
+  const free = Number(fs.trim().split(/\s+/)[3]);
+  if (!Number.isSafeInteger(free) || free < expected.disk * 2 ** 20)
+    throw Error(`Нужно ${expected.disk} ГиБ свободного места в Docker`);
+  if (["full", "search"].includes(profile) && !(Number(maps) >= 262144))
+    throw Error("vm.max_map_count ниже 262144");
+  console.log(
+    `Docker Linux: ${cpus} CPU, ${(Number(bytes) / 2 ** 30).toFixed(1)} ГиБ, свободно ${Math.floor(free / 2 ** 20)} ГиБ`,
+  );
+}
+
+const secretNames = [
+  "RELAY_DB_PASSWORD",
+  "ANALYTICS_DB_PASSWORD",
+  "SEARCH_DB_PASSWORD",
+  "OPERATOR_DB_PASSWORD",
+  "NOTIFICATIONS_DB_PASSWORD",
+  "POSTGRES_PASSWORD",
+  "APP_DB_PASSWORD",
+  "METRICS_TOKEN",
+  "GRAFANA_PASSWORD",
+];
+
+export function stack(profile, observe = false) {
+  local();
+  const label = process.env.TF_STACK ?? "local";
+  if (!/^[a-z0-9]{1,24}$/.test(label)) throw Error("Недопустимое имя TF_STACK");
+
+  const file = ".env.tf-stack-" + label;
+  if (profile) preflight(profile, observe);
+
+  if (!existsSync(file)) {
+    if (!profile) throw Error("Стенд не создан: pnpm stack:up events");
+
+    const port = Number(process.env.PROXY_PORT ?? 8080);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Неверный PROXY_PORT");
+
+    const config = {
+      profile,
+      observe,
+      project: "tf_" + label + "_" + randomBytes(8).toString("hex"),
+      env: {
+        ...brokerSecrets(),
+        ...Object.fromEntries(secretNames.map((key) => [key, random()])),
+        PROXY_PORT: String(port),
+      },
+    };
+
+    writeFileSync(file, JSON.stringify(config), { flag: "wx", mode: 0o600 });
+  }
+
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.mode & 0o077 || stat.uid !== process.getuid())
+    throw Error("Файл стенда должен принадлежать пользователю и иметь режим 0600");
+
+  const cfg = JSON.parse(readFileSync(file, "utf8"));
+  if (!new RegExp(`^tf_${label}_[a-f0-9]{16}$`).test(cfg.project))
+    throw Error("Отказ: чужой Compose-проект");
+  if (profile && (profile !== cfg.profile || observe !== cfg.observe))
+    throw Error("Используйте отдельное имя TF_STACK для другого профиля");
+
+  const d = definition(cfg.profile, cfg.observe);
+  const args = [
+    "compose",
+    "--env-file",
+    "/dev/null",
+    "-p",
+    cfg.project,
+    ...d.files.flatMap((f) => ["-f", f]),
+    ...d.profiles.flatMap((p) => ["--profile", p]),
+  ];
+  const env = Object.fromEntries(
+    ["HOME", "PATH", "DOCKER_CONFIG", "DOCKER_CONTEXT", "XDG_RUNTIME_DIR", "TERM", "TMPDIR"]
+      .filter((k) => process.env[k])
+      .map((k) => [k, process.env[k]]),
+  );
+  // Никакие переменные программы и адреса БД из внешней сессии в Compose не наследуются.
+  const allowed = [...secretNames, ...Object.keys(brokerSecrets()), "PROXY_PORT"];
+
+  for (const name of allowed) {
+    if (!/^[a-zA-Z0-9_-]{4,128}$/.test(cfg.env[name] ?? ""))
+      throw Error("Некорректная конфигурация: " + name);
+    env[name] = cfg.env[name];
+  }
+
+  if (cfg.observe) env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "http://jaeger:4318/v1/traces";
+
+  function compose(argv, read = false) {
+    const output = execFileSync("docker", [...args, ...argv], {
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", read ? "pipe" : "inherit", "inherit"],
+    });
+
+    return output?.trim();
+  }
+
+  return { compose, project: cfg.project, profile: cfg.profile, port: env.PROXY_PORT };
+}

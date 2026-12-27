@@ -161,6 +161,7 @@ const owners = {
     "event_deliveries",
     "projection_runs",
     "quarantine_cases",
+    "quarantine_audit",
   ],
   ledger: [
     "wallets",

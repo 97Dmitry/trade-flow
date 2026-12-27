@@ -8,7 +8,7 @@ for (const dir of globSync('libs/backend/*')) {
   if (!manifest.exports['./cli']) continue;
   delete manifest.exports['./cli'];
   writeFileSync(file, JSON.stringify(manifest));
-  for (const name of ['cli', 'database/migrations-runner', 'application/credit-demo', 'infrastructure/persistence/demo-drafts']) {
+  for (const name of ['cli', 'database/migrations-runner', 'application/credit-demo', 'infrastructure/persistence/demo-drafts', 'messaging/archive/*', 'messaging/kafka/bootstrap']) {
     for (const output of globSync(`${dir}/dist/${name}.*`)) unlinkSync(output);
   }
 }
