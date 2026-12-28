@@ -1289,3 +1289,30 @@ TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2
 ```
 
 Подтверждены AN-01…AN-08. Следующий шаг — повторная проверка PR в GitHub Actions. Полная приёмка `TF_ENVIRONMENT="$environment" pnpm platform:check --through 4.0` и [нагрузочные профили](TESTING.md) не запускались.
+
+<a id="r47"></a>
+## R47 · 29.12.2026 · Инфраструктура и результаты проверок в README
+
+Основа — `main` на `caa10521287cfa4420b79087261fc6dcee0acb7e`. Изменена только документация. Отпечаток исходников: `sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2`.
+
+**BASE-07.** В начале [README](../README.md) показаны транзакция ставки, асинхронная доставка событий и [снимки Jaeger и Grafana](../README.md#observability). Результаты масштабирования и отката сверены с [R33](#r33), работа открытых вкладок — с [R35](#r35), восстановление копии и сохранение томов при обновлении Helm — с [R43](#r43). В [сценариях сбоев](../README.md#failures) ссылки ведут к исполняемым проверкам. Перед запуском Kubernetes указаны требования к машине и команда расчёта ресурсов.
+
+```sh
+node scripts/evidence.mjs 'WSL2 Arch, pnpm 12.31.0' pnpm arch:check
+node scripts/evidence.mjs --report arch:check=BASE-07
+pnpm docs:generate
+sha256sum docs/TRACEABILITY.md
+pnpm docs:generate
+sha256sum docs/TRACEABILITY.md
+pnpm docs:check
+pnpm format:check
+git diff --check
+```
+
+Все 210 архитектурных тестов прошли без пропусков, включая переходы из README к пути ставки, схеме `full`, проверке отказа и измерениям. Nx взял из кеша 14 предварительных сборок.
+
+```text
+TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2 | pnpm arch:check | linux/x64 Node v26.15.1 WSL2 Arch, pnpm 12.31.0 | pass | BASE-07 | ["tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs.test.mjs#BASE-07: из README доступны путь ставки, full, проверка отказа и измерения","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон"]
+```
+
+Следующий шаг — проверка PR в GitHub Actions. Для этой правки стенды заново не разворачивались. Полная приёмка и [нагрузочные профили](TESTING.md) остаются в общем плане проверок.
