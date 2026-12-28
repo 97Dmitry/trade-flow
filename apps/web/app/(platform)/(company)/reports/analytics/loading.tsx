@@ -1,3 +1,5 @@
+import { PendingPage } from "../../../../_providers/platform-shell";
+
 export default function LoadingReport() {
-  return <p role="status">Загружаем аналитику торгов…</p>;
+  return <PendingPage>Загружаем аналитику торгов…</PendingPage>;
 }

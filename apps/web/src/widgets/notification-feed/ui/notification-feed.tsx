@@ -2,7 +2,7 @@
 import { markRead } from "@/features/mark-notification-read";
 import { useNotifications } from "@/entities/notification";
 import { useSession } from "@/entities/session";
-import { Loading, NextPage, useAction, Button } from "@/shared/ui";
+import { Link, Loading, NextPage, useAction, Button } from "@/shared/ui";
 import { useDateFormatter } from "@/shared/lib/client";
 
 const labels: Record<string, string> = {
@@ -25,12 +25,12 @@ export function NotificationFeed({ query }: { query: string }) {
   return (
     <>
       <div className="subnav">
-        <a href={href("/notifications")} aria-current={!unread ? "page" : undefined}>
+        <Link href={href("/notifications")} aria-current={!unread ? "page" : undefined}>
           Все
-        </a>
-        <a href={href("/notifications?unread=true")} aria-current={unread ? "page" : undefined}>
+        </Link>
+        <Link href={href("/notifications?unread=true")} aria-current={unread ? "page" : undefined}>
           Непрочитанные
-        </a>
+        </Link>
       </div>
       {action.feedback}
       {!q.data || q.error ? (
@@ -46,7 +46,9 @@ export function NotificationFeed({ query }: { query: string }) {
                   {labels[n.kind] ?? n.kind}
                 </p>
                 <time>{date(n.createdAt)}</time>
-                {n.resourceId && <a href={href("/auctions/" + n.resourceId)}> · Открыть лот</a>}
+                {n.resourceId && (
+                  <Link href={href("/auctions/" + n.resourceId)}> · Открыть лот</Link>
+                )}
               </div>
               {!n.readAt && (
                 <Button

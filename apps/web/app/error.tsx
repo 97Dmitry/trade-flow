@@ -1,5 +1,5 @@
 "use client";
-import { Button } from "@/shared/ui";
+import { Button, Link } from "@/shared/ui";
 
 export default function Retry({ reset }: { reset: () => void }) {
   return (
@@ -8,7 +8,7 @@ export default function Retry({ reset }: { reset: () => void }) {
       <p>Проверьте соединение и повторите запрос.</p>
       <div className="row">
         <Button onClick={reset}>Повторить</Button>
-        <a href="/login">Войти заново</a>
+        <Link href="/login">Войти заново</Link>
       </div>
     </main>
   );

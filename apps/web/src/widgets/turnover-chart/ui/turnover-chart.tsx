@@ -1,3 +1,4 @@
+import Form from "next/form";
 import { useSession } from "@/entities/session";
 import {
   ChartState,
@@ -32,7 +33,7 @@ export function TurnoverChart({ period, query }: { period: AnalyticsPeriod; quer
   return (
     <section className="panel stack">
       <h2 className="mb-0">Динамика оборота</h2>
-      <form className="grid-fields">
+      <Form action="/reports/analytics" prefetch={false} className="grid-fields">
         {["org", "from", "to", "start", "end", "lot"]
           .filter((k) => p.has(k))
           .map((k) => (
@@ -62,7 +63,7 @@ export function TurnoverChart({ period, query }: { period: AnalyticsPeriod; quer
         <button className="self-end h-9 text-primary font-semibold" type="submit">
           Показать оборот
         </button>
-      </form>
+      </Form>
       {q.error || !q.data ? (
         <ChartState error={q.error} retry={q.refetch} />
       ) : (

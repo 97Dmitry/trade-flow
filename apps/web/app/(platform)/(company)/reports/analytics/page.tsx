@@ -1,5 +1,6 @@
 import { CompanyAnalyticsView } from "@/views/company-analytics";
 import { firstReport } from "@/views/company-analytics/server";
+import { Link } from "@/shared/ui";
 import { companyPage, type PageSearch } from "../../../../_providers/page-context";
 
 export default function Analytics({ searchParams }: PageSearch) {
@@ -12,7 +13,7 @@ export default function Analytics({ searchParams }: PageSearch) {
         return (
           <>
             <h1>Аналитика выключена</h1>
-            <a href={`/reports?org=${org}`}>Оперативная сводка</a>
+            <Link href={`/reports?org=${org}`}>Оперативная сводка</Link>
           </>
         );
       }

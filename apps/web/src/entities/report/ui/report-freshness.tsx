@@ -1,5 +1,5 @@
 import { useDateFormatter } from "@/shared/lib/client";
-import { message } from "@/shared/ui";
+import { LoadingRows, message } from "@/shared/ui";
 import { status, type ReportMeta } from "../model/freshness";
 
 export function ReportFreshness({ meta }: { meta: ReportMeta }) {
@@ -34,6 +34,6 @@ export function ChartState({ error, retry }: { error: unknown; retry: () => void
       </button>
     </p>
   ) : (
-    <p role="status">Загружаем данные…</p>
+    <LoadingRows label="Загружаем данные…" />
   );
 }

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { sameDocument } from "./navigation.mjs";
 
 export async function startWeb(baseURL, api) {
   const port = new URL(baseURL).port;
@@ -150,11 +151,55 @@ export async function browser(f, revoke, integrity) {
 
     await Promise.all([a.goto(link(org)), b.goto(link(other))]);
     await Promise.all([hasSale(a), empty(b)]);
+    await a.waitForFunction((id) => Object.values(sessionStorage).includes(id), org);
+    const documents = [];
+
+    const count = (request) => {
+      if (request.isNavigationRequest() && request.frame() === a.mainFrame())
+        documents.push(new URL(request.url()).pathname);
+    };
+
+    a.on("request", count);
+    await a.goto("/reports/analytics");
+    await a.waitForURL((u) => u.searchParams.get("org") === org && u.searchParams.has("end"));
+    await summary(a).waitFor();
+    a.off("request", count);
+    assert.deepEqual(documents, ["/reports/analytics"]);
+    const verify = await sameDocument(a, true);
+    const menu = a.getByRole("navigation");
+
+    await menu.getByRole("link", { name: "Торги", exact: true }).click();
+    await a.getByRole("heading", { name: "Биржа лотов" }).waitFor();
+    const catalog = a.url();
+
+    await menu.getByRole("link", { name: "Аналитика" }).click();
+    await summary(a).waitFor();
+    const range = new URL(a.url()).searchParams;
+
+    assert.equal(range.get("org"), org);
+    assert.equal(Date.parse(range.get("end")) - Date.parse(range.get("start")), 30 * 86400000);
+    assert.equal(range.get("start"), new Date(range.get("from") + "T00:00:00+05:00").toISOString());
+    await a.goBack();
+    await a.waitForURL(catalog);
+    await a.getByRole("heading", { name: "Биржа лотов" }).waitFor();
+    await a.goForward();
+    await summary(a).waitFor();
+    await a.getByLabel("С даты").fill(day);
+    await a.getByLabel("По дату включительно").fill(day);
+    await a.getByRole("button", { name: "Применить" }).click();
+    await a.waitForURL((u) => u.searchParams.get("start") === new Date(start).toISOString());
+    await hasSale(a);
+    await a.getByLabel("Шаг").selectOption("month");
+    await a.getByRole("button", { name: "Показать оборот" }).click();
+    await a.waitForURL((u) => u.searchParams.get("bucket") === "month");
+    await a.getByRole("columnheader", { name: "Месяц" }).waitFor();
     await a.getByText("Активность", { exact: true }).waitFor();
     await a.getByText("Средняя цена", { exact: false }).waitFor();
     await a.getByLabel("Номер лота").fill(f.auctionId);
     await a.getByLabel("Номер лота").press("Enter");
     await a.getByRole("region", { name: "Цены лота" }).waitFor();
+    assert.equal(new URL(a.url()).hash, "#history");
+    assert.equal(new URL(a.url()).searchParams.get("bucket"), "month");
 
     for (const width of [390, 768, 1440]) {
       await a.setViewportSize({ width, height: 900 });
@@ -180,6 +225,7 @@ export async function browser(f, revoke, integrity) {
     await hasSale(a);
     // Итоги приходят с SSR; запрос истории завершится только после гидрации и подписки.
     await a.getByRole("region", { name: "Цены лота" }).waitFor();
+    await verify();
     await a.bringToFront();
     // Hold the old company's HTTP response until the new selection has taken effect.
     const delayed = Promise.withResolvers(),
@@ -269,7 +315,34 @@ export async function browser(f, revoke, integrity) {
         }
       },
     });
+    // У второй страницы копия отчёта есть только в истории. Отзыв роли
+    // не должен даже на один кадр вернуть её в DOM при переходе назад.
+    const history = await ctx.newPage();
+
+    await history.goto(link(org));
+    await summary(history).waitFor();
+    await history.getByRole("navigation").getByRole("link", { name: "Торги", exact: true }).click();
+    await history.getByRole("heading", { name: "Биржа лотов" }).waitFor();
+    const back = await sameDocument(history);
+
+    await history.evaluate(() => {
+      window.restoredReport = false;
+      new MutationObserver((entries) => {
+        for (const entry of entries) {
+          for (const node of entry.addedNodes) {
+            const report = '[data-testid="analytics-summary"]';
+
+            if (node.matches?.(report) || node.querySelector?.(report))
+              window.restoredReport = true;
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await revoke();
+    await history.goBack();
+    await history.getByText("Недостаточно прав", { exact: true }).waitFor();
+    assert.equal(await history.evaluate(() => window.restoredReport), false);
+    await back();
     await a.evaluate(() => window.dispatchEvent(new Event("focus")));
     await a.getByText("Недостаточно прав", { exact: true }).waitFor();
     assert.equal(await summary(a).count(), 0);

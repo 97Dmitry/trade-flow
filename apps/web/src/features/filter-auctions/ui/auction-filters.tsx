@@ -1,11 +1,16 @@
 import { useState } from "react";
 import { useSession } from "@/entities/session";
 import type { Schema } from "@/shared/api";
-import { Button, Input } from "@/shared/ui";
+import { Button, Input, Link } from "@/shared/ui";
 
-type Props = { query: string; categories: Schema["Category"][]; invalid: boolean };
+type Props = {
+  query: string;
+  categories: Schema["Category"][];
+  invalid: boolean;
+  onApply: (query: string) => void;
+};
 
-export function AuctionFilters({ query, categories, invalid }: Props) {
+export function AuctionFilters({ query, categories, invalid, onApply }: Props) {
   const { org, href } = useSession();
   const p = new URLSearchParams(query);
   const field = (key: string) => p.get(key)?.trim() ?? "";
@@ -13,7 +18,19 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
   const [sort, setSort] = useState(field("sort") || "ending_soon");
 
   return (
-    <form key={query} action="/market" method="get" className="panel stack">
+    <form
+      action="/market"
+      method="get"
+      className="panel stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const filters = new URLSearchParams();
+
+        for (const [name, value] of new FormData(event.currentTarget))
+          if (typeof value === "string") filters.set(name, value);
+        onApply(filters.toString());
+      }}
+    >
       <input type="hidden" name="org" value={org.id} />
       <div className="grid-fields">
         <label>
@@ -78,7 +95,7 @@ export function AuctionFilters({ query, categories, invalid }: Props) {
         </label>
         <div className="row self-end">
           <Button type="submit">Применить</Button>
-          <a href={href("/market")}>Сбросить</a>
+          <Link href={href("/market")}>Сбросить</Link>
         </div>
       </div>
       {invalid && (

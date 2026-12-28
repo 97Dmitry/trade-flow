@@ -1,40 +1,32 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { phases } from "@/entities/auction";
 import { useSession } from "@/entities/session";
-import { Loading, NextPage, Badge, Button } from "@/shared/ui";
+import type { Schema } from "@/shared/api";
+import { Link, Loading, NextPage, Badge, Button } from "@/shared/ui";
 import { useDateFormatter } from "@/shared/lib/client";
 import { money } from "@/shared/lib";
+import { tabs, workspace } from "../model/workspace";
 
-const tabs = {
-  SELL: "Мои лоты",
-  LEADING: "Лидирую",
-  OUTBID: "Перебили",
-  WON: "Выиграл",
-  LOST: "Проиграл",
-};
-
-export function WorkspaceView({ query }: { query: string }) {
+export function WorkspaceView({
+  query,
+  initial,
+}: {
+  query: string;
+  initial: { items: Schema["WorkspaceLot"][]; nextCursor: string | null };
+}) {
+  const router = useRouter();
   const date = useDateFormatter();
   const { api, org, user, href } = useSession();
-  const p = new URLSearchParams(query);
-
-  p.set("org", org.id);
-  const tab = Object.hasOwn(tabs, p.get("tab") ?? "")
-    ? (p.get("tab") as keyof typeof tabs)
-    : "SELL";
-  const phase = Object.hasOwn(phases, p.get("phase") ?? "")
-    ? (p.get("phase") as keyof typeof phases)
-    : undefined;
-  const filters = { phase, cursor: p.get("cursor") ?? undefined };
+  const { tab, filters, load } = workspace(api, query);
   const q = useQuery({
     queryKey: ["workspace", user.id, org.id, tab, filters],
+    initialData: initial,
+    staleTime: 15000,
     refetchOnReconnect: "always",
     refetchInterval: 15000,
-    queryFn: ({ signal }) =>
-      tab === "SELL"
-        ? api("get", "/me/auctions", { query: filters, signal })
-        : api("get", "/me/participations", { query: { ...filters, participation: tab }, signal }),
+    queryFn: ({ signal }) => load(signal),
   });
 
   return (
@@ -43,26 +35,26 @@ export function WorkspaceView({ query }: { query: string }) {
         <h1 className="mb-0">Мои лоты</h1>
         {["OWNER", "MANAGER"].includes(org.role) && (
           <Button asChild>
-            <a href={href("/auctions/new")}>＋ Создать лот</a>
+            <Link href={href("/auctions/new")}>＋ Создать лот</Link>
           </Button>
         )}
       </div>
       <div className="split">
         <div className="subnav">
           {Object.entries(tabs).map(([v, title]) => (
-            <a
+            <Link
               key={v}
               href={href("/workspace?tab=" + v)}
               aria-current={tab === v ? "page" : undefined}
             >
               {title}
-            </a>
+            </Link>
           ))}
         </div>
         <select
           aria-label="Статус"
-          value={phase ?? ""}
-          onChange={(e) => location.assign(href(`/workspace?tab=${tab}&phase=${e.target.value}`))}
+          value={filters.phase ?? ""}
+          onChange={(e) => router.push(href(`/workspace?tab=${tab}&phase=${e.target.value}`))}
         >
           <option value="">Все статусы</option>
           {Object.entries(phases).map(([v, title]) => (
@@ -84,7 +76,7 @@ export function WorkspaceView({ query }: { query: string }) {
               <div>
                 <Badge variant="outline">{phases[l.phase]}</Badge>
                 <p className="my-1">
-                  <a href={href("/auctions/" + l.id)}>{l.title}</a>
+                  <Link href={href("/auctions/" + l.id)}>{l.title}</Link>
                 </p>
                 {l.endsAt && <time>Окончание: {date(l.endsAt)}</time>}
               </div>
@@ -92,13 +84,13 @@ export function WorkspaceView({ query }: { query: string }) {
                 <strong>{money(l.amountMinor)}</strong>
                 {l.phase === "SOLD" && tab !== "LOST" && (
                   <p>
-                    <a href={href(`/auctions/${l.id}`) + "#deal"}>Сделка →</a>
+                    <Link href={href(`/auctions/${l.id}`) + "#deal"}>Сделка →</Link>
                   </p>
                 )}
               </div>
             </div>
           ))}
-          <NextPage cursor={q.data.nextCursor} query={p.toString()} />
+          <NextPage cursor={q.data.nextCursor} query={query} />
         </section>
       )}
     </div>

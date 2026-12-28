@@ -1,18 +1,21 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Session, type Account } from "@/entities/session";
 import { restoreChoice, withOrganization } from "@/entities/organization";
 import { browserSession, type SessionChange } from "@/shared/api/client";
-import { Brand, Button, Loading } from "@/shared/ui";
-import { AppHeader } from "@/widgets/app-header";
+import { Brand, Button, Link, Loading } from "@/shared/ui";
+import { PageHeader, PendingPage } from "./platform-shell";
+import { QueryProvider } from "./query-provider";
 
 type Props = Pick<Account, "user" | "org" | "orgs"> & {
   children?: ReactNode;
   notice?: ReactNode;
   analytics?: boolean;
+  devtools?: boolean;
   mode: "account" | "company" | "restore" | "invalid";
 };
 
@@ -24,7 +27,31 @@ function rememberOrganization(userId: string, orgId: string) {
   }
 }
 
-export function SessionProvider({ user, org, orgs, mode, children, notice, analytics }: Props) {
+// При возврате по истории App Router может повторно отдать тот же объект из RSC.
+// Старую страницу не монтируем даже на один кадр. Для каждого свежего ответа
+// сервер выдаёт новый key, поэтому у него свой клиент запросов и срок жизни.
+const displayed = new WeakSet<Account["user"]>();
+
+export function SessionProvider(props: Props) {
+  const router = useRouter();
+  const [restored] = useState(() => displayed.has(props.user));
+
+  useLayoutEffect(() => {
+    if (restored) router.refresh();
+    else displayed.add(props.user);
+  }, [props.user, restored, router]);
+
+  if (restored) return <PendingPage>Проверяем доступ…</PendingPage>;
+
+  return (
+    <QueryProvider>
+      <SessionPage {...props} />
+    </QueryProvider>
+  );
+}
+
+function SessionPage({ user, org, orgs, mode, children, notice, analytics, devtools }: Props) {
+  const router = useRouter();
   const client = useQueryClient();
   const [leaving, setLeaving] = useState<SessionChange | "select">();
   const session = useMemo(
@@ -49,11 +76,11 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
           }
         }
 
-        if (reason === "login" || reason === "membership" || reason === "role") location.reload();
-        if (reason === "logout") location.replace("/login");
+        if (reason === "login" || reason === "membership" || reason === "role") router.refresh();
+        if (reason === "logout") router.replace("/login");
         // Собственный выход завершает SignOutButton после очистки хранилища.
       }),
-    [client, user, org],
+    [client, user, org, router],
   );
 
   useLayoutEffect(() => session.connect(), [session]);
@@ -71,18 +98,22 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
 
     const id = restoreChoice(orgs, stored);
     if (id)
-      location.replace(withOrganization(location.pathname + location.search + location.hash, id));
-  }, [org, orgs, user.id, mode]);
+      router.replace(withOrganization(location.pathname + location.search + location.hash, id));
+  }, [org, orgs, user.id, mode, router]);
   useEffect(() => {
     // Не восстанавливать устаревшие роли и состояние подписок из back/forward cache.
     function refresh(event: PageTransitionEvent) {
-      if (event.persisted) location.reload();
+      if (!event.persisted) return;
+      session.stop();
+      flushSync(() => setLeaving("checking"));
+      client.clear();
+      router.refresh();
     }
 
     window.addEventListener("pageshow", refresh);
 
     return () => window.removeEventListener("pageshow", refresh);
-  }, []);
+  }, [client, router, session]);
 
   function select(id: string) {
     if (!id || id === org?.id || leaving) return;
@@ -96,7 +127,7 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
           ? location.pathname + location.search + location.hash
           : "/market";
 
-      location.assign(withOrganization(target, id));
+      router.push(withOrganization(target, id));
     });
   }
 
@@ -113,12 +144,12 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
           {leaving === "restricted" ? "Действие недоступно" : "Не удалось проверить доступ"}
         </h1>
         {leaving === "restricted" && org && (
-          <a href={withOrganization("/market", org.id)}>Перейти в каталог</a>
+          <Link href={withOrganization("/market", org.id)}>Перейти в каталог</Link>
         )}
         {leaving === "unverified" && (
           <Button onClick={() => void session.retry()}>Проверить доступ</Button>
         )}
-        <a href="/market?org=">Выбрать организацию</a>
+        <Link href="/market?org=">Выбрать организацию</Link>
       </main>
     );
   if (leaving) return <Loading />;
@@ -133,7 +164,7 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
             {item.name}
           </Button>
         ))}
-        <a href="/organization/new">Создать организацию</a>
+        <Link href="/organization/new">Создать организацию</Link>
       </main>
     );
 
@@ -145,11 +176,12 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
         orgs,
         select,
         analytics,
+        devtools,
         api: session.api,
         href: (path) => withOrganization(path, org?.id),
       }}
     >
-      <AppHeader />
+      <PageHeader />
       {notice}
       <main id="content" className="wrap">
         {children}
@@ -159,15 +191,17 @@ export function SessionProvider({ user, org, orgs, mode, children, notice, analy
 }
 
 export function GuestRedirect() {
+  const router = useRouter();
+
   useEffect(() => {
     const next = encodeURIComponent(location.pathname + location.search);
 
-    location.replace(`/login?next=${next}${location.hash}`);
-  }, []);
+    router.replace(`/login?next=${next}${location.hash}`);
+  }, [router]);
 
   return (
     <main className="wrap">
-      <a href="/login">Войти в TradeFlow</a>
+      <Link href="/login">Войти в TradeFlow</Link>
     </main>
   );
 }

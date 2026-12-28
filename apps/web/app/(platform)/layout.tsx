@@ -1,6 +1,12 @@
-import { currentSession } from "@/entities/session/server";
-import { GuestRedirect } from "../_providers/session-provider";
+import { PlatformShell } from "../_providers/platform-shell";
 
-export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
-  return (await currentSession()) ? children : <GuestRedirect />;
+export default function PlatformLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <a className="sr-only focus:not-sr-only" href="#content">
+        Перейти к содержимому
+      </a>
+      <PlatformShell>{children}</PlatformShell>
+    </>
+  );
 }

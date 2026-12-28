@@ -1,5 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
+import Form from "next/form";
+import { Link } from "./link";
 import { useAction } from "./request";
 import { Button } from "./button";
 import { Input } from "./input";
@@ -21,7 +23,7 @@ export function Period({
     a = useAction();
 
   return (
-    <form key={query} className="panel stack" action={path}>
+    <Form key={query} className="panel stack" action={path} prefetch={false}>
       <input type="hidden" name="org" value={orgId} />
       <div className="grid-fields">
         <label>
@@ -36,7 +38,7 @@ export function Period({
       </div>
       <div className="row">
         <Button>Применить</Button>
-        <a href={`${path}?org=${encodeURIComponent(orgId)}`}>Сбросить</a>
+        <Link href={`${path}?org=${encodeURIComponent(orgId)}`}>Сбросить</Link>
         {download && (
           <Button
             type="button"
@@ -63,7 +65,7 @@ export function Period({
         )}
       </div>
       {a.feedback}
-    </form>
+    </Form>
   );
 }
 

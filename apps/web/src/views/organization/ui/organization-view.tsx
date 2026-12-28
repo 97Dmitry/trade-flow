@@ -8,7 +8,7 @@ import { InvitationForm } from "@/features/invite-member";
 import { revokeInvitation } from "@/features/revoke-invitation";
 import { revokeMembership } from "@/features/revoke-membership";
 import { useDateFormatter } from "@/shared/lib/client";
-import { Loading, NextPage, useAction, Button, Field, FieldLabel, Input } from "@/shared/ui";
+import { Link, Loading, NextPage, useAction, Button, Field, FieldLabel, Input } from "@/shared/ui";
 
 type Role = Exclude<keyof typeof roles, "OWNER">;
 
@@ -86,7 +86,7 @@ function Invitations({ query }: { query: string }) {
       ) : (
         <p>Нет ожидающих приглашений</p>
       )}
-      {q.data?.nextCursor && <a href={"?" + params}>Другие приглашения →</a>}
+      {q.data?.nextCursor && <Link href={"?" + params}>Другие приглашения →</Link>}
     </section>
   );
 }
@@ -169,7 +169,7 @@ export function OrganizationView({ query }: { query: string }) {
           <p className="kicker">{roles[org.role]}</p>
           <h1 className="mb-0">{org.name}</h1>
         </div>
-        <a href={href("/organization/new")}>Создать компанию</a>
+        <Link href={href("/organization/new")}>Создать компанию</Link>
       </div>
       {org.role === "OWNER" ? (
         <>

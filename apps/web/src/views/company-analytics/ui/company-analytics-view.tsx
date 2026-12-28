@@ -1,11 +1,12 @@
 "use client";
+import Form from "next/form";
 import { TradingSummary } from "@/widgets/trading-summary";
 import { TurnoverChart } from "@/widgets/turnover-chart";
 import { BidActivity } from "@/widgets/bid-activity";
 import { PriceHistory } from "@/widgets/price-history";
 import { ReportPeriod, utcRange } from "@/features/report-period";
 import { useSession } from "@/entities/session";
-import { Input, Button } from "@/shared/ui";
+import { Input, Button, Link } from "@/shared/ui";
 import type { Schema } from "@/shared/api";
 
 const uuid = "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}";
@@ -34,7 +35,7 @@ export function CompanyAnalyticsView({
           <small>{org.name}</small>
           <h1 className="mb-0">Аналитика торгов</h1>
         </div>
-        <a href={href("/reports?" + dates)}>Оперативная сводка</a>
+        <Link href={href("/reports?" + dates)}>Оперативная сводка</Link>
       </div>
       <ReportPeriod query={query} orgId={org.id} />
       {period && (
@@ -48,7 +49,7 @@ export function CompanyAnalyticsView({
               Доступна для своих лотов и торгов, в которых участвовала компания. Откройте историю в
               карточке или укажите полный номер из ссылки.
             </p>
-            <form action="#history" className="grid-fields">
+            <Form action="/reports/analytics#history" prefetch={false} className="grid-fields">
               {["org", "from", "to", "start", "end", "side", "bucket", "groupBy"]
                 .filter((k) => p.has(k))
                 .map((k) => (
@@ -61,7 +62,7 @@ export function CompanyAnalyticsView({
               <Button type="submit" className="self-end">
                 Показать историю
               </Button>
-            </form>
+            </Form>
             {lot &&
               (new RegExp(`^${uuid}$`).test(lot) ? (
                 <PriceHistory key={lot} id={lot.toLowerCase()} />

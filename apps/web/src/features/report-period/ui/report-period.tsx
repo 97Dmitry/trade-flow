@@ -1,26 +1,42 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Button, Input } from "@/shared/ui";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { Button, Input, Link } from "@/shared/ui";
 import { readPeriod } from "@/shared/lib";
 import { dates, lastMonth, normalized, utcRange } from "../model/url-state";
 
+export function AnalyticsLink({
+  orgId,
+  children,
+  current,
+}: {
+  orgId: string;
+  children: ReactNode;
+  current?: boolean;
+}) {
+  const router = useRouter();
+
+  return (
+    <Link
+      href={`/reports/analytics?org=${orgId}`}
+      aria-current={current ? "page" : undefined}
+      onNavigate={(event) => {
+        // Часовой пояс и текущая дата известны только в момент перехода в браузере.
+        event.preventDefault();
+        const query = new URLSearchParams({ org: orgId, ...lastMonth(new Date()) });
+
+        router.push("/reports/analytics?" + normalized(query, readPeriod(query)));
+      }}
+    >
+      {children}
+    </Link>
+  );
+}
+
 export function ReportPeriod({ query, orgId }: { query: string; orgId: string }) {
+  const router = useRouter();
   const q = new URLSearchParams(query);
   const [invalid, setInvalid] = useState(false);
-
-  function navigate(p: URLSearchParams, replace = false) {
-    p.set("org", orgId);
-    const range = normalized(p, readPeriod(p));
-
-    if (!utcRange(range)) {
-      setInvalid(true);
-
-      return;
-    }
-
-    if (replace) location.replace("?" + range);
-    else location.assign("?" + range);
-  }
 
   useEffect(() => {
     const p = new URLSearchParams(query);
@@ -40,8 +56,15 @@ export function ReportPeriod({ query, orgId }: { query: string; orgId: string })
 
     const local = readPeriod(p);
     const range = utcRange(p);
-    if (!range || range.from !== local.from || range.to !== local.to) navigate(p, true);
-  }, [query, orgId]);
+
+    if (!range || range.from !== local.from || range.to !== local.to) {
+      p.set("org", orgId);
+      const target = normalized(p, local);
+
+      if (!utcRange(target)) setInvalid(true);
+      else router.replace("?" + target + location.hash);
+    }
+  }, [query, orgId, router]);
 
   return (
     <form
@@ -53,7 +76,12 @@ export function ReportPeriod({ query, orgId }: { query: string; orgId: string })
 
         q.set("from", String(values.get("from")));
         q.set("to", String(values.get("to")));
-        navigate(q);
+        q.set("org", orgId);
+        const range = normalized(q, readPeriod(q));
+        const valid = !!utcRange(range);
+
+        setInvalid(!valid);
+        if (valid) router.push("?" + range);
       }}
     >
       <div className="grid-fields">
@@ -67,7 +95,7 @@ export function ReportPeriod({ query, orgId }: { query: string; orgId: string })
         </label>
         <div className="row items-end">
           <Button type="submit">Применить</Button>
-          <a href={`?org=${orgId}`}>Последние 30 дней</a>
+          <AnalyticsLink orgId={orgId}>Последние 30 дней</AnalyticsLink>
         </div>
       </div>
       {invalid ? (

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { guestNavigation, sameDocument } from "./navigation.mjs";
 import { verifySellerIntent } from "./seller-intent.mjs";
 import { verifyDraftPatch } from "./draft-patch.mjs";
 import { verifySessionContext } from "./session-context.mjs";
@@ -178,6 +179,7 @@ export async function exercise(base, round, compose, lots, setOwner) {
   }
 
   try {
+    await guestNavigation(browser, base);
     const lot = "/auctions/" + round.auctionId;
 
     async function signIn(account, i, password = round.password) {
@@ -200,10 +202,15 @@ export async function exercise(base, round, compose, lots, setOwner) {
         }),
       );
       await page.goto("/login");
+      await page.locator('a[href="/register"]').waitFor();
+      const verify = await sameDocument(page);
+
       await page.getByLabel("Электронная почта").fill(account.email);
       await page.getByLabel("Пароль").fill(password);
       await page.keyboard.press("Enter");
       await text(page, "Биржа лотов");
+      await verify();
+      assert.equal(await page.locator('a[href^="/devtools"]').count(), 0);
       await fits(page);
 
       return page;

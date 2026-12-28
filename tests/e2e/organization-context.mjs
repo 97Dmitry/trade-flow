@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { sameDocument } from "./navigation.mjs";
 
 const api = "/api/v1";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -37,7 +38,7 @@ async function createCompany(page, user) {
   ]);
 
   assert.equal(response.status(), 201);
-  // Навигация уничтожает тело ответа POST. Проверяем результат независимым чтением.
+  // Проверяем результат независимым чтением.
   const { items } = await json(await page.context().request.get(api + "/organizations/mine"));
   const matches = items.filter((item) => item.name === name);
 
@@ -336,6 +337,8 @@ export async function verifyOrganizationContext({ base, browser, round }) {
 
     await first.goto(scoped("/market", funded.id));
     await selected(first, "/market", user.id, funded.id);
+    const firstNavigation = await sameDocument(first, true);
+
     await first
       .locator(`a[href="${scoped(lot, funded.id)}"]`)
       .filter({ hasText: published.title })
@@ -346,6 +349,8 @@ export async function verifyOrganizationContext({ base, browser, round }) {
 
     await second.goto("/market");
     await second.getByRole("heading", { name: "Выберите организацию" }).waitFor();
+    const secondNavigation = await sameDocument(second);
+
     assert.equal(await second.evaluate((id) => sessionStorage.getItem(id), user.id), null);
     await button(second, funded.name).click();
     await selected(second, "/market", user.id, funded.id);
@@ -357,6 +362,9 @@ export async function verifyOrganizationContext({ base, browser, round }) {
     assert.equal(new URL(second.url()).searchParams.get("org"), empty.id);
     await second.goBack();
     await selected(second, "/market", user.id, empty.id);
+    await second.getByLabel("Поиск").waitFor();
+    assert.equal(await second.getByLabel("Поиск").inputValue(), "");
+    await secondNavigation();
     await second.goto(lot);
     await selected(second, lot, user.id, empty.id);
     await second.reload();
@@ -381,6 +389,8 @@ export async function verifyOrganizationContext({ base, browser, round }) {
     await selected(first, lot, user.id, funded.id);
     await selected(second, lot, user.id, empty.id);
     await bids(first, second, lot, user, funded, empty.id);
+    await firstNavigation();
+    console.log("TF-CHECK tests/e2e/organization-context.mjs#verifyOrganizationContext");
     console.log(
       "F6: HTML/RSC, приглашение, каталог без повторов, ACK → снимок, две вкладки, 422/201",
     );

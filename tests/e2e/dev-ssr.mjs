@@ -72,4 +72,40 @@ export async function verifyDevSsr(origin, { accounts, password }, { lots }) {
       );
     }
   }
+
+  await verifyFirstScreen(origin, cookie, orgId, foreign);
+}
+
+export async function verifyFirstScreen(origin, cookie, orgId, foreign) {
+  for (const [page, text] of [
+    ["/wallet", "Активные резервы"],
+    ["/workspace", "Здесь пока нет лотов"],
+  ]) {
+    for (const org of [orgId, foreign]) {
+      const response = await fetch(`${origin}${page}?org=${org}`, { headers: { cookie } });
+      const raw = await response.text();
+      const html = raw.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+
+      assert.equal(html.includes(text), org === orgId, `UI-03: первая выборка ${page} в HTML`);
+      if (org === foreign) assert(!raw.includes("availableMinor"));
+    }
+
+    const params = new URLSearchParams({ org: orgId });
+    if (page === "/workspace") params.set("tab", "WON");
+
+    const expected = params.toString();
+
+    params.set(page === "/wallet" ? "holds" : "cursor", "obsolete");
+    const response = await fetch(`${origin}${page}?${params}`, { headers: { cookie } });
+    const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const reset = html.match(/href="([^"]+)"[^>]*>Вернуться на первую страницу<\/a>/);
+
+    assert(reset, `UI-03: нет возврата к первой странице ${page}`);
+    const url = new URL(reset[1].replaceAll("&amp;", "&"), origin + page);
+
+    assert.equal(url.pathname, page);
+    assert.equal(url.searchParams.toString(), expected);
+  }
+
+  console.log("TF-CHECK tests/e2e/dev-ssr.mjs#verifyFirstScreen");
 }

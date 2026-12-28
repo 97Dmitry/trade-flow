@@ -1,7 +1,5 @@
+import { PendingPage } from "../_providers/platform-shell";
+
 export default function PlatformLoading() {
-  return (
-    <main className="wrap" role="status">
-      Проверяем доступ…
-    </main>
-  );
+  return <PendingPage>Проверяем доступ…</PendingPage>;
 }

@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { useSession } from "@/entities/session";
 import { clock, phases } from "@/entities/auction";
-import { Loading, Badge } from "@/shared/ui";
+import { Link, Loading, Badge } from "@/shared/ui";
 import { useDateFormatter } from "@/shared/lib/client";
 import { money } from "@/shared/lib";
 import { AuctionHistory } from "@/widgets/auction-history";
@@ -45,7 +45,7 @@ function LiveAuction(props: AuctionProps) {
     <div className="trade">
       <section>
         <div className="row mb-3">
-          <a href={href("/market")}>← Торги</a>
+          <Link href={href("/market")}>← Торги</Link>
           <small>Лот №{card.id.slice(0, 8)}</small>
           <Badge variant="secondary">{card.category ?? "Без категории"}</Badge>
         </div>

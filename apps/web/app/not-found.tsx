@@ -1,11 +1,11 @@
-import { Brand } from "@/shared/ui";
+import { Brand, Link } from "@/shared/ui";
 
 export default function NotFound() {
   return (
     <main className="wrap stack">
       <Brand />
       <h1>Страница недоступна</h1>
-      <a href="/market">Вернуться к торгам</a>
+      <Link href="/market">Вернуться к торгам</Link>
     </main>
   );
 }

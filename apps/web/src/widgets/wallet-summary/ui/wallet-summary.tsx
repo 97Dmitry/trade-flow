@@ -1,16 +1,16 @@
 "use client";
 import { useSession } from "@/entities/session";
-import { useHolds, useWallet } from "@/entities/wallet";
+import { useHolds, useWallet, type WalletSnapshot } from "@/entities/wallet";
 import { useDateFormatter } from "@/shared/lib/client";
 import { money } from "@/shared/lib";
-import { Loading, Metrics } from "@/shared/ui";
+import { Link, Loading, Metrics } from "@/shared/ui";
 
-export function WalletSummary({ query }: { query: string }) {
+export function WalletSummary({ query, initial }: { query: string; initial: WalletSnapshot }) {
   const date = useDateFormatter();
   const session = useSession();
   const p = new URLSearchParams(query);
-  const w = useWallet(session);
-  const h = useHolds(session, p.get("holds") ?? undefined);
+  const w = useWallet(session, initial.wallet);
+  const h = useHolds(session, p.get("holds") ?? undefined, initial.holds);
   if (!w.data || w.error) return <Loading error={w.error} />;
   if (h.data?.nextCursor) p.set("holds", h.data.nextCursor);
 
@@ -30,7 +30,9 @@ export function WalletSummary({ query }: { query: string }) {
         ) : h.data.items.length ? (
           h.data.items.map((r) => (
             <div className="split list-item" key={r.id}>
-              <a href={session.href("/auctions/" + r.auctionId)}>Лот №{r.auctionId.slice(0, 8)}</a>
+              <Link href={session.href("/auctions/" + r.auctionId)}>
+                Лот №{r.auctionId.slice(0, 8)}
+              </Link>
               <time>{date(r.createdAt)}</time>
               <strong>{money(r.amountMinor)}</strong>
             </div>
@@ -38,7 +40,7 @@ export function WalletSummary({ query }: { query: string }) {
         ) : (
           <p>Нет активных резервов</p>
         )}
-        {h.data?.nextCursor && <a href={"?" + p}>Следующие резервы →</a>}
+        {h.data?.nextCursor && <Link href={"?" + p}>Следующие резервы →</Link>}
       </section>
     </>
   );

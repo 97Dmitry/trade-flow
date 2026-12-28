@@ -1,1 +1,1 @@
-export { AppHeader } from "./ui/app-header";
+export { AppHeader, type Menu } from "./ui/app-header";

@@ -1,13 +1,15 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { registerAccount } from "@/features/register";
 import { signIn } from "@/features/sign-in";
 import { browserApi } from "@/shared/api/client";
-import { useAction, Field, FieldLabel, FieldGroup, Input, Button } from "@/shared/ui";
+import { useAction, Field, FieldLabel, FieldGroup, Input, Button, Link } from "@/shared/ui";
 import { destination } from "../lib/destination";
 
 export function AuthView({ signup }: { signup: boolean }) {
+  const router = useRouter();
   const [suffix, setSuffix] = useState<string>();
 
   useEffect(() => {
@@ -30,7 +32,7 @@ export function AuthView({ signup }: { signup: boolean }) {
             { email, password } = values;
           if (signup) await registerAccount(api, values);
           await signIn(api, { email, password });
-          location.replace(destination(new URL(location.href)));
+          router.replace(destination(new URL(location.href)));
         }),
       )}
     >
@@ -60,9 +62,11 @@ export function AuthView({ signup }: { signup: boolean }) {
         {a.feedback}
         <Button disabled={a.busy}>{signup ? "Создать аккаунт" : "Войти"}</Button>
       </FieldGroup>
-      <a href={suffix === undefined ? undefined : (signup ? "/login" : "/register") + suffix}>
-        {signup ? "Уже есть аккаунт" : "Зарегистрироваться"}
-      </a>
+      {suffix !== undefined && (
+        <Link href={(signup ? "/login" : "/register") + suffix}>
+          {signup ? "Уже есть аккаунт" : "Зарегистрироваться"}
+        </Link>
+      )}
     </form>
   );
 }
