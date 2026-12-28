@@ -315,6 +315,10 @@ export const registry = [
     `${backend}/platform/src/messaging/kafka/positions.ts`,
     "validateVector",
     ["tests/integration/events/recovery.cjs", "lostRange", "pnpm test:events"],
+    architecture(
+      "platform",
+      "EV-09: CLI показывает границу утраченной партиции и скрывает посторонний текст",
+    ),
   ],
   [
     "NT-01",

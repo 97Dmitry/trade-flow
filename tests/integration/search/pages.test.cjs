@@ -1,5 +1,6 @@
 require("../../support/database.cjs");
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { rig } = require("./rig.cjs");
 const { Worker } = require("node:worker_threads");
 const { once } = require("node:events");
@@ -578,7 +579,17 @@ async function outage({ f, os, first, publish, admin, reader }) {
 
 // Последняя проверка одноразового брокера: за границей архива истёк
 // диапазон, уже обработанный рабочей группой, но не кандидатом.
-async function lostSwitchRange({ f, first, build, publish, expireRange, status, admin }) {
+async function lostSwitchRange({
+  f,
+  first,
+  build,
+  publish,
+  expireRange,
+  status,
+  admin,
+  operator,
+  os,
+}) {
   const candidate = await build("g0004");
   const id = await draftLot(f, "Принтер T-952");
 
@@ -594,6 +605,29 @@ async function lostSwitchRange({ f, first, build, publish, expireRange, status, 
   await assert.rejects(
     candidate.verify(true, (v) => v, true),
     /RANGE_LOST/,
+  );
+  const p = missed[0];
+  const cli = spawnSync(
+    process.execPath,
+    ["apps/cli/dist/main.js", "events:check-search", "--generation", "g0004", "--live"],
+    {
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        ...os.env("admin"),
+        KAFKA_BROKERS: operator.auth.bootstrapBrokers.join(","),
+        KAFKA_USERNAME: "search",
+        KAFKA_PASSWORD: operator.auth.password,
+        OPERATOR_DATABASE_URL: operator.db,
+      },
+    },
+  );
+
+  assert.equal(cli.status, 1);
+  assert.equal(cli.stdout, "");
+  assert.equal(
+    cli.stderr.trim(),
+    `Command failed: RANGE_LOST ${p.topic}:${p.partition} next=${p.committed} range=[${p.offset},${p.offset}]`,
   );
   const after = await candidate.lag();
 

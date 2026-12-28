@@ -13,6 +13,33 @@ import { searchGeneration, searchServices } from "../../scripts/lib/search-servi
 import { search } from "../../scripts/search.mjs";
 import { analytics } from "../../scripts/analytics.mjs";
 
+test("EV-09: CLI показывает границу утраченной партиции и скрывает посторонний текст", async () => {
+  const { eventFailure } = await import("../../apps/cli/dist/commands/event-failure.js");
+  const topic = "tradeflow.auctions.v1.recovery.analytics:2";
+  const lost = `RANGE_LOST ${topic} next=49 range=[50,9007199254740993]`;
+
+  for (const message of [
+    lost,
+    `MISSING_OFFSET ${topic}`,
+    "UNPROVEN_PROGRESS tradeflow.search-documents.v1:0",
+    "GENERATION_REGRESSION tradeflow.settlements.v1:1",
+    "TOPIC_RECREATED",
+  ])
+    assert.equal(eventFailure(message), message);
+
+  for (const message of [
+    `${lost}\n`,
+    `${lost} payload`,
+    lost.replace("49", "0x31"),
+    lost.replace("49", "9".repeat(20)),
+    lost.replace(topic, "credentials:0"),
+    `MISSING_OFFSET ${topic} name`,
+    `MISSING_OFFSET ${topic.replace("analytics", "search")}`,
+    "postgresql://user:password@postgres",
+  ])
+    assert.equal(eventFailure(message), "EVENT_OPERATION_FAILED");
+});
+
 test("AN-06: CLI проверяет диагностику Go и скрывает повреждённый ответ", async () => {
   const { reconciliation } = await import("../../apps/cli/dist/commands/reconciliation.js");
   const fixture = readFileSync(

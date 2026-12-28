@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { eventFailure } from "./commands/event-failure";
 import { requireDemoDatabase } from "./safety/require-demo-database";
 
 async function run(command: string) {
@@ -41,9 +42,7 @@ run(process.argv[2]).catch((error) => {
 
   console.error(
     "Command failed:",
-    process.argv[2]?.startsWith("events:") && !/^[A-Z_]{1,60}$/.test(message)
-      ? "EVENT_OPERATION_FAILED"
-      : message,
+    process.argv[2]?.startsWith("events:") ? eventFailure(message) : message,
   );
   process.exitCode = 1;
 });
