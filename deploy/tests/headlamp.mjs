@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 import { withHeadlamp } from "../scripts/headlamp-session.mjs";
 import { base, revision, up } from "../scripts/release.mjs";
 import { isolated, running, until } from "./support.mjs";
-import { tunnel } from "./ssh-loopback.mjs";
+import { occupiedPort, tunnel } from "./ssh-loopback.mjs";
 
 async function servesLogin(c) {
   const response = await fetch(base(c) + "/login", {
@@ -166,12 +166,17 @@ async function headlampSession(c, stale) {
   const before = revision(c);
   let session;
 
-  await withHeadlamp(c, 4466, async (details) => {
-    session = details;
-    assert.notEqual(stale.operator, details.operator);
-    assert(!existsSync(stale.file) && !existsSync(stale.receipt));
-    await tunnel(c, (url) => exercise(c, { ...details, url }));
-  });
+  await withHeadlamp(
+    c,
+    4466,
+    async (details) => {
+      session = details;
+      assert.notEqual(stale.operator, details.operator);
+      assert(!existsSync(stale.file) && !existsSync(stale.receipt));
+      await exercise(c, details);
+    },
+    tunnel,
+  );
   assert.equal(revision(c), before);
   assert(!existsSync(session.tokenFile));
   await assert.rejects(fetch(session.url, { signal: AbortSignal.timeout(2000) }), /fetch failed/);
@@ -297,6 +302,7 @@ async function crash(c) {
 if (import.meta.main)
   await isolated("core", {}, async (c) => {
     await up(c);
+    await occupiedPort(c);
     const stale = await crash(c);
 
     await headlampSession(c, stale);
