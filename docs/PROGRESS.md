@@ -1232,3 +1232,32 @@ pnpm --silent k8s:destroy --confirm tf-25dc18fa95cfbd60
 TF-RUN | sha256:2f61eaf158b0fe77a0c1a3428ae329af6e8a22b4e2d16f4b93257f6d7bbcb9fe | pnpm k8s:check | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB | pass | KUBE-01 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles","deploy/charts/tradeflow/tests/charts.test.mjs#roleAlerts","deploy/tests/devtools.test.mjs#devtoolsFlag","deploy/tests/devtools.test.mjs#devtoolsResources","deploy/tests/devtools.test.mjs#devtoolsBudget","deploy/tests/stand.test.mjs#standNames","deploy/tests/stand.test.mjs#destroyCommand","deploy/tests/stand.test.mjs#destroyGuards","deploy/tests/stand.test.mjs#unusedClaims","deploy/tests/stand.test.mjs#volumeIdentity","deploy/tests/image-retirement.test.mjs#ownedImages","deploy/tests/image-retirement.test.mjs#protectedImages","deploy/tests/image-retirement.test.mjs#cleanupErrors"]
 
 На этом отпечатке проверен KUBE-01. Полная приёмка и нагрузочные профили не запускались. Следующий шаг общей приёмки — `TF_ENVIRONMENT="$environment" pnpm platform:check --through 4.0` по [плану](TESTING.md).
+
+<a id="r45"></a>
+## R45 · 28.12.2026 · Вход после пересоздания прокси в проверке DevTools
+
+На `eb5b7d676271c553c97763d42952b6864ae313b8` [проверка PR № 3](https://github.com/97Dmitry/trade-flow/actions/runs/52348165740/job/161908586984) остановилась в `pnpm test:e2e` с `UND_ERR_SOCKET` после переключения Compose на DevTools. DEV-01 завершился ошибкой до запуска ботов DEV-02. В локальном воспроизведении с двумя последовательными HTTP-серверами на одном порту прежний сервер закрывал соединения во время синхронной смены прокси. Новый сервер не получал запрос входа.
+
+В [браузерном сценарии](../tests/e2e/devtools.mjs) запросы входа, API и проверки отключённой панели теперь передают `Connection: close`. При повторе воспроизведения новый сервер получил ровно один `POST`. Повторных отправок и задержек в тесте нет. Код приложения не менялся. Отпечаток с локальной правкой: `sha256:be6cfe112afae9533dcec9770a48166ce6f1a5dc7cbed1c1e4ab67184e316a1a`.
+
+```sh
+unset DATABASE_URL REDIS_URL TF_STACK TF_KIND DOCKER_HOST KUBECONFIG
+export TMPDIR=/tmp/opencode NX_NO_CLOUD=true NX_DAEMON=false NX_SKIP_NX_CACHE=true CI=true NEXT_TELEMETRY_DISABLED=1
+environment='WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0'
+for task in lint format:check test test:dev test:e2e; do
+  node scripts/evidence.mjs "$environment" pnpm "$task"
+done
+node scripts/evidence.mjs --report test=DEV-01,DEV-02 test:dev=DEV-01,DEV-02 test:e2e=DEV-01,DEV-02
+```
+
+Все пять команд прошли. Модульные тесты: 125 из 125, без пропусков. В `test:dev` Nx использовал кеш для 14 задач сборки. Оба браузерных сценария выполнились заново: после запуска с одним и со ста ботами каждый зафиксировал два лота и две ставки на лот компании. В режиме разработки боты сделали четыре ставки друг на друга, в Compose — три. В Compose проверены включение и повторное отключение панели.
+
+```text
+TF-RUN | sha256:2f61eaf158b0fe77a0c1a3428ae329af6e8a22b4e2d16f4b93257f6d7bbcb9fe | pnpm test:e2e | linux/x64 Node v26.13.1 GitHub Actions ubuntu-24.04 /usr/bin/google-chrome run 52348165740 | fail | DEV-01
+TF-RUN | sha256:2f61eaf158b0fe77a0c1a3428ae329af6e8a22b4e2d16f4b93257f6d7bbcb9fe | pnpm test:e2e | linux/x64 Node v26.13.1 GitHub Actions ubuntu-24.04 /usr/bin/google-chrome run 52348165740 | blocked | DEV-02
+TF-RUN | sha256:be6cfe112afae9533dcec9770a48166ce6f1a5dc7cbed1c1e4ab67184e316a1a | pnpm test | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0 | pass | DEV-01 DEV-02 | ["apps/cli/test/devtools.test.cjs#DEV-01: процесс управления доступен только в локальном деморежиме","apps/cli/test/bots.test.cjs#DEV-02: ожидаемый отказ ставки не прерывает торги","apps/cli/test/bots.test.cjs#DEV-02: дорогие лоты, собственная компания и лидер не блокируют встречные ставки","apps/cli/test/bots.test.cjs#DEV-02: чередование целей, лимит группы и разнообразие публикаций","apps/cli/test/bots.test.cjs#DEV-02: настройки ограничивают нагрузку группы и суммы до запуска","apps/cli/test/bots.test.cjs#DEV-02: один запуск на стенд и остановка до первого действия"]
+TF-RUN | sha256:be6cfe112afae9533dcec9770a48166ce6f1a5dc7cbed1c1e4ab67184e316a1a | pnpm test:dev | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0 | pass | DEV-01 DEV-02 | ["tests/e2e/devtools.mjs#verifyCredit","tests/e2e/devtools.mjs#verifyBots","tests/e2e/bot-scenarios.mjs#botScenarios"]
+TF-RUN | sha256:be6cfe112afae9533dcec9770a48166ce6f1a5dc7cbed1c1e4ab67184e316a1a | pnpm test:e2e | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0 | pass | DEV-01 DEV-02 | ["tests/e2e/devtools.mjs#verifyDevToolsMode","tests/e2e/bot-scenarios.mjs#botScenarios"]
+```
+
+Подтверждены DEV-01 и DEV-02. Следующий шаг — повторная проверка PR в GitHub Actions. Полная приёмка `TF_ENVIRONMENT="$environment" pnpm platform:check --through 4.0` и [нагрузочные профили](TESTING.md) не запускались.

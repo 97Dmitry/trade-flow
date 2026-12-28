@@ -7,10 +7,11 @@ import { io } from "socket.io-client";
 import { botScenarios } from "./bot-scenarios.mjs";
 import { sameDocument } from "./navigation.mjs";
 
+// Compose синхронно пересоздаёт proxy. До переключения закрываем соединения с прежним процессом.
 async function signIn(origin, account, password) {
   const response = await fetch(`${origin}/api/v1/auth/login`, {
     method: "POST",
-    headers: { origin, "content-type": "application/json" },
+    headers: { origin, connection: "close", "content-type": "application/json" },
     body: JSON.stringify({ email: account.email, password }),
   });
 
@@ -21,7 +22,13 @@ async function signIn(origin, account, password) {
     .map((v) => v.split(";")[0])
     .join("; ");
   const auth = { csrfToken, userId: account.actorId, orgId: account.orgId };
-  const headers = { cookie, origin, "X-Organization-Id": account.orgId, "X-CSRF-Token": csrfToken };
+  const headers = {
+    cookie,
+    origin,
+    connection: "close",
+    "X-Organization-Id": account.orgId,
+    "X-CSRF-Token": csrfToken,
+  };
 
   async function api(path, body) {
     const response = await fetch(
@@ -79,7 +86,7 @@ export async function verifyDevToolsMode(origin, compose, overlay) {
 
   async function disabled() {
     const page = await fetch(`${origin}/devtools?org=${owner.auth.orgId}`, {
-      headers: { cookie: owner.cookie },
+      headers: { cookie: owner.cookie, connection: "close" },
       signal: AbortSignal.timeout(10000),
     });
     const raw = await page.text();
