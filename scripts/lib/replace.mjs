@@ -62,7 +62,7 @@ export function replace(s, consumer, { to, id, hash, action }, restart) {
           id,
           ...(search ? ["--from", from ?? "none"] : []),
           ...(withdraw ? ["--withdraw"] : ["--live", "--replace", step]),
-          ...(step !== "preview" && hash ? ["--plan", hash] : []),
+          ...(hash ? ["--plan", hash] : []),
         ],
         true,
       ),

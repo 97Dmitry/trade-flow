@@ -104,7 +104,7 @@ export async function replacement(
   if (
     !identifier.test(id) ||
     !["preview", "apply", "abandon"].includes(action) ||
-    (action === "preview" ? hash !== undefined : !/^[0-9a-f]{64}$/.test(hash ?? "")) ||
+    ((action !== "preview" || hash !== undefined) && !/^[0-9a-f]{64}$/.test(hash ?? "")) ||
     (move?.id && move.id !== id)
   )
     throw Error("INVALID_REPLACEMENT");
@@ -117,12 +117,12 @@ export async function replacement(
     [id],
   );
   if (
-    (!saved && action !== "preview") ||
+    (!saved && (action !== "preview" || hash !== undefined)) ||
     (saved &&
       (!saved.owned ||
         saved.consumer !== consumer ||
         saved.target_group !== target.group_name ||
-        (action !== "preview" && hash !== saved.plan_hash) ||
+        (hash !== undefined && hash !== saved.plan_hash) ||
         (move?.from !== undefined &&
           move.from !== saved.source_group.split(".").at(-1) &&
           !(saved.phase === "committed" && move.from === target.generation))))

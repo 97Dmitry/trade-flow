@@ -308,6 +308,7 @@ test("AN-06: повтор замены после обрыва перезапу�
           }
 
           assert(args.includes("--live") && args.includes(apply.id));
+          assert.equal(args[args.indexOf("--plan") + 1], apply.hash);
           if (args.includes("preview"))
             return JSON.stringify({
               id: apply.id,

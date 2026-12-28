@@ -42,8 +42,15 @@ async function replacement({ f, consumer, source, build, apply, corrupt, afterEf
   const b = await build("g0006");
 
   await assert.rejects(apply(b), /OPEN_QUARANTINE/);
+  await assert.rejects(
+    apply(b, { action: "preview", id: randomUUID(), hash: "a".repeat(64) }),
+    /FOREIGN_REPLACEMENT/,
+  );
   const plan = await preview(b);
+  const probe = { action: "preview", id: plan.id, hash: plan.hash };
 
+  assert.deepEqual(await apply(b, probe), plan);
+  await assert.rejects(apply(b, { ...probe, hash: "0".repeat(64) }), /FOREIGN_REPLACEMENT/);
   assert.equal(plan.from, source.group);
   assert.equal(plan.to, b.group);
   assert.equal(plan.cases.length, 1);
