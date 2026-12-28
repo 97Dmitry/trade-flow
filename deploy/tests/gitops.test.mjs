@@ -281,14 +281,15 @@ test("KUBE-09: приложение не получает инфраструкт
 
 test("KUBE-09: только материалы выпуска и доступ в пределах окружения", () => {
   const s = {
-    name: "tf-cdef1234cdef1234",
+    name: "tradeflow-demo",
+    namespace: "tf-cdef1234cdef1234",
     mode: "gitops",
     profile: "core",
     port: 19001,
     nodeAddress: "127.0.0.1",
     key: "must-not-appear",
   };
-  const release = { tag: s.name + "-012345abcdef", rollout: "initial" };
+  const release = { tag: s.namespace + "-012345abcdef", rollout: "initial" };
   const files = releaseFiles(s, release, false);
 
   assert.equal(files.size, 10);

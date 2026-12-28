@@ -18,6 +18,8 @@ import { withHeadlamp } from "./headlamp-session.mjs";
 import { automatic, checkPort, control, ensurePanel, panelStatus } from "./headlamp-auto.mjs";
 
 const opts = parseArgs(process.argv.slice(2));
+if (opts.command === "destroy" && !process.env.TF_KIND)
+  throw Error("Для удаления явно укажите TF_KIND");
 
 async function headlamp(c) {
   if (opts.stop) {
@@ -111,6 +113,11 @@ else {
         if (viaGit && !opts.disposable) await pauseGit(c);
         else if (viaGit) down(c, opts.disposable);
         else await helmChange(c, () => down(c, opts.disposable));
+        break;
+      case "destroy":
+        if (await control(c, "status")) throw Error("Headlamp ещё активен");
+        c.retire(opts.confirm);
+        console.log(`Стенд ${c.s.name} и его тома удалены`);
         break;
 
       case "status": {

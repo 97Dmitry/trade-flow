@@ -131,7 +131,7 @@ export function report(c, stage) {
     pods,
     incidents,
   };
-  const dir = join("artifacts", "k8s", c.s.name);
+  const dir = join("artifacts", "k8s", c.s.namespace);
 
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${Date.now()}-${stage}.json`);

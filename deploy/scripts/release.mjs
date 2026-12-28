@@ -83,6 +83,10 @@ export function status(c) {
 
   return {
     name: c.s.name,
+    destroyId:
+      c.s.paused && c.s.mode === "helm" && !c.s.disposable && !c.s.staging
+        ? c.s.namespace
+        : undefined,
     profile: c.s.profile,
     mode: c.s.mode,
     devtools: !c.s.paused && c.s.release?.devtools === true,
@@ -99,7 +103,12 @@ export function status(c) {
     },
     paused: !!c.s.paused,
     pods,
-    volumes: c.get("pvc").items.map((x) => ({ name: x.metadata.name, state: x.status.phase })),
+    volumes: c.get("pvc").items.map((x) => ({
+      name: x.metadata.name,
+      uid: x.metadata.uid,
+      volumeName: x.spec.volumeName,
+      state: x.status.phase,
+    })),
     hpa: c.get("hpa").items.map((h) => ({
       name: h.metadata.name,
       replicas: h.status.currentReplicas,

@@ -584,6 +584,11 @@ export const registry = [
     ["deploy/tests/devtools.test.mjs", "devtoolsFlag", "pnpm k8s:check"],
     ["deploy/tests/devtools.test.mjs", "devtoolsResources", "pnpm k8s:check"],
     ["deploy/tests/devtools.test.mjs", "devtoolsBudget", "pnpm k8s:check"],
+    ["deploy/tests/stand.test.mjs", "standNames", "pnpm k8s:check"],
+    ["deploy/tests/stand.test.mjs", "destroyCommand", "pnpm k8s:check"],
+    ["deploy/tests/stand.test.mjs", "destroyGuards", "pnpm k8s:check"],
+    ["deploy/tests/stand.test.mjs", "unusedClaims", "pnpm k8s:check"],
+    ["deploy/tests/stand.test.mjs", "volumeIdentity", "pnpm k8s:check"],
   ],
   [
     "KUBE-02",
