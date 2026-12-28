@@ -13,6 +13,7 @@ import {
   updateGit,
 } from "./gitops.mjs";
 import { verifiedBackup } from "./backup.mjs";
+import { retireImages } from "./images.mjs";
 import { lastPanelEviction, report } from "./report.mjs";
 import { withHeadlamp } from "./headlamp-session.mjs";
 import { automatic, checkPort, control, ensurePanel, panelStatus } from "./headlamp-auto.mjs";
@@ -118,6 +119,19 @@ else {
         if (await control(c, "status")) throw Error("Headlamp ещё активен");
         c.retire(opts.confirm);
         console.log(`Стенд ${c.s.name} и его тома удалены`);
+
+        try {
+          const { removed, retained, failed } = retireImages(c.s);
+
+          console.log(
+            `Образы ${c.s.namespace}: удалено ${removed}, сохранено ${retained}, ошибок ${failed}`,
+          );
+          if (failed) process.exitCode = 1;
+        } catch {
+          console.error(`Не удалось проверить список образов ${c.s.namespace} в Docker`);
+          process.exitCode = 1;
+        }
+
         break;
 
       case "status": {

@@ -589,6 +589,9 @@ export const registry = [
     ["deploy/tests/stand.test.mjs", "destroyGuards", "pnpm k8s:check"],
     ["deploy/tests/stand.test.mjs", "unusedClaims", "pnpm k8s:check"],
     ["deploy/tests/stand.test.mjs", "volumeIdentity", "pnpm k8s:check"],
+    ["deploy/tests/image-retirement.test.mjs", "ownedImages", "pnpm k8s:check"],
+    ["deploy/tests/image-retirement.test.mjs", "protectedImages", "pnpm k8s:check"],
+    ["deploy/tests/image-retirement.test.mjs", "cleanupErrors", "pnpm k8s:check"],
   ],
   [
     "KUBE-02",

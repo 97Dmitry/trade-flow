@@ -3,6 +3,8 @@ import { version } from "../../scripts/lib/docs-version.mjs";
 import { load } from "./addons.mjs";
 import { docker, random, run } from "./local.mjs";
 
+const buildLabel = "local.tradeflow.build";
+
 export function applicationImages(profile, devtools = false) {
   const images = { api: "api", web: "web", worker: "worker" };
   if (devtools) images.devtools = "cli";
@@ -35,6 +37,7 @@ export function build(c, webBuild) {
     source: version(),
   };
   const tags = new Map();
+  const permanent = c.s.mode === "helm" && c.s.disposable === false && !c.s.staging;
 
   for (const name of targets(c.s.profile)) {
     const tag = "tradeflow-" + name + ":" + release.tag;
@@ -62,6 +65,7 @@ export function build(c, webBuild) {
         "--progress=quiet",
         "--platform",
         "linux/amd64",
+        ...(permanent ? ["--label", `${buildLabel}=${c.s.uid}/${tag}`] : []),
         ...(name === "web" && webBuild ? ["--build-arg", `WEB_BUILD=${webBuild}`] : []),
         ...target,
         "-t",
@@ -92,6 +96,72 @@ export function build(c, webBuild) {
   verifyLocalImages(c, release);
 
   return release;
+}
+
+function unusedImage(s, line, command) {
+  const match = /^(tradeflow-([a-z-]+):(tf-[a-f0-9]{16}-[a-f0-9]{12})) (sha256:[a-f0-9]{64})$/.exec(
+    line,
+  );
+  if (!match) return;
+
+  const [, ref, role, tag, id] = match;
+  if (!tag.startsWith(s.namespace + "-") || !targets(s.profile).includes(role)) return;
+
+  // До появления метки происхождение можно подтвердить только по сохранённому ID выпуска.
+  const saved = [s.release, s.previous].find((release) => release?.tag === tag);
+  if (saved && saved.images?.[role] !== id) return;
+  if (command("ps", "-aq", "--filter", "ancestor=" + id)) return;
+
+  const [actual, tags, digests, labels] = JSON.parse(
+    command(
+      "image",
+      "inspect",
+      "--format",
+      '[{{json .Id}},{{json .RepoTags}},{{json .RepoDigests}},{{json (index .Config "Labels")}}]',
+      id,
+    ),
+  );
+  if (actual !== id || !Array.isArray(tags) || tags.length !== 1 || tags[0] !== ref) return;
+  if (!Array.isArray(digests) || digests.some((d) => d !== `tradeflow-${role}@${id}`)) return;
+  if (labels !== null && (typeof labels !== "object" || Array.isArray(labels))) return;
+
+  const owner = labels?.[buildLabel];
+  if (owner === undefined ? !saved : owner !== `${s.uid}/${ref}`) return;
+
+  return id;
+}
+
+// Только после подтверждённого удаления постоянного стенда. Тег может сменить владельца.
+export function retireImages(s, command = docker) {
+  assert(/^tf-[a-f0-9]{16}$/.test(s.namespace) && s.uid, "Не подтверждён владелец образов");
+  const list = command(
+    "image",
+    "ls",
+    "--no-trunc",
+    "--filter",
+    `reference=tradeflow-*:${s.namespace}-*`,
+    "--format",
+    "{{.Repository}}:{{.Tag}} {{.ID}}",
+  );
+  const result = { removed: 0, retained: 0, failed: 0 };
+
+  for (const line of list.split("\n").filter(Boolean)) {
+    try {
+      const id = unusedImage(s, line, command);
+
+      if (!id) {
+        result.retained++;
+        continue;
+      }
+
+      command("image", "rm", "--no-prune", id);
+      result.removed++;
+    } catch {
+      result.failed++;
+    }
+  }
+
+  return result;
 }
 
 // Docker может вернуть ID индекса. CRI сравниваем с конфигурацией конкретной
