@@ -609,7 +609,18 @@ async function lostSwitchRange({
   const p = missed[0];
   const cli = spawnSync(
     process.execPath,
-    ["apps/cli/dist/main.js", "events:check-search", "--generation", "g0004", "--live"],
+    [
+      "apps/cli/dist/main.js",
+      "events:check-search",
+      "--generation",
+      "g0004",
+      "--live",
+      "--activate",
+      "--from",
+      "g0002",
+      "--operation",
+      randomUUID(),
+    ],
     {
       encoding: "utf8",
       timeout: 30000,

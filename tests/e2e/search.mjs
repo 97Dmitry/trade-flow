@@ -216,15 +216,24 @@ export async function catalogBrowser(f, exercise) {
     );
     assert(await sort.locator("[value=relevance]").isDisabled());
     await page.getByRole("button", { name: "Применить" }).click();
+    // Форма сначала отправляет q=. Дождаться перехода на канонический
+    // адрес и выдачи без фильтра, иначе редирект может обогнать «Назад».
     await page.waitForURL(
       (u) =>
         u.searchParams.get("sort") === "ending_soon" &&
+        !u.searchParams.has("q") &&
         !u.searchParams.has("cursor") &&
         u.searchParams.get("org") === org,
     );
+    await page.locator("a.listing").nth(24).waitFor();
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await sort.inputValue(), "ending_soon");
     await page.goBack();
     await page.waitForURL(
-      (u) => u.searchParams.get("q") === "R740" && u.searchParams.get("sort") === "relevance",
+      (u) =>
+        u.searchParams.get("q") === "R740" &&
+        u.searchParams.get("sort") === "relevance" &&
+        u.searchParams.get("org") === org,
     );
     await page.locator(".listing h2").filter({ hasText: "Сервер R740, партия 1" }).waitFor();
     if (exercise) await exercise({ page, ctx, guest, org, link });
