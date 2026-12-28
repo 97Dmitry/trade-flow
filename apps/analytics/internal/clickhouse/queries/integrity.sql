@@ -17,7 +17,7 @@ WITH sequences AS (
   GROUP BY auction_id
 ),
 broken AS (
-  SELECT l.auction_id AS auction_id
+  SELECT l.auction_id AS auction_id, 0 AS ambiguous
   FROM latest_lots l
   LEFT JOIN sequences s ON s.auction_id = l.auction_id
   LEFT JOIN canonical_deals d ON d.auction_id = l.auction_id
@@ -39,26 +39,26 @@ broken AS (
       OR toString(d.amount_minor) != JSONExtractString(l.snapshot_json, 'currentMinor')
     ))
   UNION ALL
-  SELECT auction_id FROM gaps
+  SELECT auction_id, 0 FROM gaps
   UNION ALL
-  SELECT e.auction_id AS auction_id
+  SELECT e.auction_id AS auction_id, e.fact_at != d.settled_at AS ambiguous
   FROM events e
   JOIN canonical_deals d ON d.auction_id = e.auction_id
   WHERE e.event_type = 'AuctionClosed'
     AND (e.winning_bid_id IS NULL OR e.winning_bid_id != d.winning_bid_id
       OR e.status != 'SOLD' OR e.fact_at != d.settled_at)
   UNION ALL
-  SELECT e.auction_id AS auction_id
+  SELECT e.auction_id AS auction_id, 0 AS ambiguous
   FROM events e
   LEFT JOIN latest_lots l ON l.auction_id = e.auction_id
   WHERE e.event_type = 'DealSettled' AND e.aggregate_version != l.aggregate_version
 ),
 -- Preserve the scope of every gap, including missing losing bids. Without a
--- settlement there is no date on which to exclude that lot from a report.
+-- consistent settlement date we cannot exclude that lot from a report.
 affected AS (
   SELECT
     uniqExact(b.auction_id) AS gap_count,
-    countIf(d.auction_id = toUUID('00000000-0000-0000-0000-000000000000')) AS undated,
+    countIf(b.ambiguous OR d.auction_id = toUUID('00000000-0000-0000-0000-000000000000')) AS undated,
     groupUniqArray(4097)(tuple(
       toUnixTimestamp64Milli(d.settled_at),
       if(toString(d.seller_org_id) = JSONExtractString(l.snapshot_json, 'sellerOrgId')

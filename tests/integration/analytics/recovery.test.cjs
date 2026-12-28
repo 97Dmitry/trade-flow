@@ -100,8 +100,11 @@ async function dimensions(ch, f, db, auth, active) {
 
   await operatorMismatch(ch, db, auth, active, "g0002", [/^control:turnover:/]);
   const mutations = [
-    ({ deal }) => {
+    ({ deal, copy }) => {
+      const close = copy.find((e) => e.eventType === "AuctionClosed");
+
       deal.occurredAt = deal.data.settledAt = "2025-02-01T00:00:00.000Z";
+      close.occurredAt = close.data.closedAt = deal.occurredAt;
     },
     ({ bid }) => {
       bid.data.snapshot.categoryCode =

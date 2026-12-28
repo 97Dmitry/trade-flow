@@ -411,6 +411,18 @@ async function integrity(f, ch, events, signal, { convergence, rates, outside })
 
   await rates();
 
+  // Закрытие попадает в окно, а спорная дата расчёта уже за его пределами.
+  const ambiguous = duplicateLot(true);
+  const shifted = ambiguous.find((e) => e.eventType === "DealSettled");
+
+  shifted.occurredAt = shifted.data.settledAt = iso(settled + 1);
+  put(ambiguous);
+  const uncertain = await read();
+
+  assert.equal(uncertain.meta.freshness, "incomplete");
+  assert.equal(uncertain.data.winRatePercent, null);
+  assert.equal(uncertain.data.winRateStatus, "incomplete");
+
   const conflict = structuredClone(deal);
 
   conflict.eventId = randomUUID();
