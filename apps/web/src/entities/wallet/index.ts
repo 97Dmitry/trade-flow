@@ -1,1 +1,7 @@
-export { useEntries, useHolds, useWallet, type StatementFilters } from "./api/wallet-queries";
+export {
+  useEntries,
+  useHolds,
+  useWallet,
+  type StatementFilters,
+  type WalletSnapshot,
+} from "./api/wallet-queries";

@@ -1,8 +1,10 @@
 export * from "./button";
 export * from "./field";
 export * from "./input";
+export { Link } from "./link";
 export * from "./badge";
 export * from "./request";
+export { Skeleton, LoadingRows } from "./skeleton";
 export * from "./period";
 export { Brand } from "./brand";
 export { TrainingNotice } from "./training-notice";

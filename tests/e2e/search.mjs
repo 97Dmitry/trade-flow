@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { startWeb, bytes } from "./analytics.mjs";
+import { sameDocument } from "./navigation.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 export async function emptyNavigation({ page, ctx, org }, degraded) {
@@ -28,6 +29,8 @@ export async function emptyNavigation({ page, ctx, org }, degraded) {
       !u.searchParams.has("cursor") &&
       !u.searchParams.has("q"),
   );
+  await page.locator("header nav").waitFor();
+  const verify = await sameDocument(page, true);
 
   for (let n = 0; n < 3; n++) {
     if (n) {
@@ -59,15 +62,34 @@ export async function emptyNavigation({ page, ctx, org }, degraded) {
 
   assert.equal(new Set(expected.flat()).size, 75);
   await page.goBack();
+  await page.locator(`a.listing[href*="${expected[1][0]}"]`).waitFor();
   assert.deepEqual(await list(), expected[1]);
   await page.goForward();
+  await page.locator(`a.listing[href*="${expected[2][0]}"]`).waitFor();
   assert.deepEqual(await list(), expected[2]);
+
+  let sentEmptyQuery = false;
+
+  const intermediate = (request) => {
+    const url = new URL(request.url());
+
+    if (url.pathname === "/market" && url.searchParams.has("q")) sentEmptyQuery = true;
+  };
+
+  page.on("request", intermediate);
+  await page.locator("input[name=q]").fill("  ");
   await page.locator("select[name=sort]").selectOption("price_desc");
   await page.getByRole("button", { name: "Применить" }).click();
   await page.waitForURL(
-    (u) => u.searchParams.get("sort") === "price_desc" && !u.searchParams.has("cursor"),
+    (u) =>
+      u.searchParams.get("sort") === "price_desc" &&
+      !u.searchParams.has("cursor") &&
+      !u.searchParams.has("q"),
   );
   assert.equal((await list()).length, 25);
+  page.off("request", intermediate);
+  assert.equal(sentEmptyQuery, false, "Пустой поиск вызвал промежуточный запрос");
+  await verify();
 }
 
 export async function continuationBrowser({ page, ctx, guest, org, link }, expire, os) {
@@ -109,7 +131,7 @@ export async function continuationBrowser({ page, ctx, guest, org, link }, expir
 
   try {
     assert.equal(await Promise.race([held.promise, delay(10000, 0, { ref: false })]), 200);
-    // Во время навигации локаторы ждут новый документ. Поле ещё в фокусе.
+    // Первое чтение задержано. Новый поиск из того же поля должен его опередить.
     await page.keyboard.press("Control+a");
     await page.keyboard.insertText("серверы");
     await page.keyboard.press("Enter");

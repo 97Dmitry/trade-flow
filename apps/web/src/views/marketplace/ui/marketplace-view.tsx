@@ -1,7 +1,9 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useSession } from "@/entities/session";
-import { Button, Loading } from "@/shared/ui";
+import { AuctionFilters } from "@/features/filter-auctions";
+import { Button, Link, Loading } from "@/shared/ui";
 import { MarketCatalog } from "@/widgets/market-catalog";
 import { catalogLocation } from "../model/catalog-params";
 import { catalogQueries, restartReason, type CatalogSnapshot } from "../model/catalog-queries";
@@ -9,6 +11,7 @@ import { catalogQueries, restartReason, type CatalogSnapshot } from "../model/ca
 type Props = { initial: CatalogSnapshot; query: string };
 
 export function MarketplaceView({ initial, query }: Props) {
+  const router = useRouter();
   const { api, org, user, href } = useSession();
   const requests = catalogQueries(api, query, user.id, org.id);
   const seed = initial.userId === user.id && initial.orgId === org.id ? initial : undefined;
@@ -42,7 +45,7 @@ export function MarketplaceView({ initial, query }: Props) {
         </div>
         {["OWNER", "MANAGER"].includes(org.role) && (
           <Button asChild>
-            <a href={href("/auctions/new")}>＋ Создать лот</a>
+            <Link href={href("/auctions/new")}>＋ Создать лот</Link>
           </Button>
         )}
       </div>
@@ -56,7 +59,7 @@ export function MarketplaceView({ initial, query }: Props) {
           {restart === "SEARCH_CURSOR_EXPIRED"
             ? "Срок просмотра страницы истёк."
             : "Продолжить выдачу с этой страницы не удалось."}{" "}
-          <a href={`/market?${reset}`}>Обновить список</a>
+          <Link href={`/market?${reset}`}>Обновить список</Link>
         </p>
       )}
       {rejected && !restart && (
@@ -64,9 +67,15 @@ export function MarketplaceView({ initial, query }: Props) {
           Некорректные параметры страницы. Проверьте фильтры и примените их заново.
         </p>
       )}
-      <MarketCatalog
+      <AuctionFilters
+        key={query}
         query={params.toString()}
         categories={categories.data?.items ?? []}
+        invalid={requests.invalid}
+        onApply={(filters) => router.push(`/market?${catalogLocation(filters)}`)}
+      />
+      <MarketCatalog
+        query={params.toString()}
         invalid={requests.invalid}
         page={rejected || lots.error || categories.error ? undefined : lots.data}
       />

@@ -16,6 +16,7 @@ export async function provision(
   passwordHash: string,
   role: string,
   name: string,
+  amountMinor = "15000000",
 ) {
   const email = `${role}-${id}@example.invalid`;
   const actorId = await createDemoUser(m, { email, passwordHash, displayName: name });
@@ -27,7 +28,6 @@ export async function provision(
   );
 
   if (role !== "seller") {
-    const amountMinor = "15000000";
     const { transactionId } = await createDemoCredits(m).credit(orgId, id, amountMinor);
 
     await app.get(AuditService).log(

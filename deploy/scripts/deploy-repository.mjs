@@ -22,7 +22,7 @@ export function releaseFiles(state, release, paused) {
   assert.equal(state.mode, "gitops");
   assert.equal(state.profile, "core");
   assert.match(release.tag, /^tf-[a-f0-9]{16}-[a-f0-9]{12}$/);
-  assert(release.tag.startsWith(state.name + "-"));
+  assert(release.tag.startsWith(state.namespace + "-"));
   assert.match(release.rollout, /^[a-z0-9-]{1,40}$/);
   const files = new Map();
 

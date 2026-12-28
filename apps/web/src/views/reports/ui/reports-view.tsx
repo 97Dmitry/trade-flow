@@ -3,7 +3,7 @@ import { exportReport } from "@/features/export-report";
 import { useSummary } from "@/entities/report";
 import { useSession } from "@/entities/session";
 import { ApiError } from "@/shared/api";
-import { Loading, Period, Metrics } from "@/shared/ui";
+import { Link, Loading, Period, Metrics } from "@/shared/ui";
 import { money, readPeriod } from "@/shared/lib";
 
 export function ReportsView({ query }: { query: string }) {
@@ -14,7 +14,7 @@ export function ReportsView({ query }: { query: string }) {
     return (
       <div className="stack">
         <h1>Отчёт недоступен</h1>
-        <a href={href("/market")}>Перейти в каталог</a>
+        <Link href={href("/market")}>Перейти в каталог</Link>
       </div>
     );
 

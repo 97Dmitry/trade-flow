@@ -1,23 +1,54 @@
 import assert from "node:assert/strict";
-import { lstatSync, existsSync, mkdirSync, readFileSync, rmSync, chmodSync } from "node:fs";
+import {
+  lstatSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  chmodSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { run, save, sha, text, random, docker, checkDocker, lock } from "./local.mjs";
+import { assertRetired, inventory } from "./retirement.mjs";
+
+export { assertRetired };
 
 export const profiles = ["core", "events", "analytics", "search", "full"];
+export const defaultHeadlampPort = 4466;
 
-export function label(value = process.env.TF_KIND ?? "local") {
-  assert(/^[a-z][a-z0-9]{0,23}$/.test(value), "Недопустимый TF_KIND");
+export function label(value = process.env.TF_KIND ?? "tradeflow") {
+  assert(typeof value === "string" && /^[a-z][a-z0-9]{0,23}$/.test(value), "Недопустимый TF_KIND");
 
   return value;
 }
 
+export function clusterName(key) {
+  const name = label(key);
+
+  return name === "tradeflow" ? name : "tradeflow-" + name;
+}
+
 function checkMode(options) {
+  if (options.devtools)
+    assert(options.mode !== "gitops" && !options.staging, "DevTools: только локальный Helm");
   if (options.mode === "gitops")
     assert(
       (options.profile ?? "core") === "core" && !options.observability && !options.staging,
       "GitOps: отдельный локальный профиль core",
     );
+}
+
+export function panelPort(s) {
+  const port = s.headlampPort ?? defaultHeadlampPort;
+
+  assert(
+    Number.isInteger(port) && port >= 1024 && port <= 65535 && port !== (s.port ?? 18091),
+    "Для Headlamp нужен отдельный порт от 1024 до 65535",
+  );
+
+  return port;
 }
 
 export function parseArgs([command, ...args]) {
@@ -31,6 +62,7 @@ export function parseArgs([command, ...args]) {
       "rollback",
       "recover-git",
       "down",
+      "destroy",
       "gitops",
       "backup",
       "headlamp",
@@ -39,7 +71,7 @@ export function parseArgs([command, ...args]) {
   );
   const result = { command, disposable: false, staging: false, observability: false };
   if (command === "gitops") result.mode = "gitops";
-  if (command === "headlamp") result.port = 4466;
+  if (command === "headlamp") result.port = defaultHeadlampPort;
 
   const seen = new Set();
 
@@ -50,6 +82,12 @@ export function parseArgs([command, ...args]) {
     seen.add(opt);
     if (opt === "--disposable" && ["up", "down", "gitops"].includes(command))
       result.disposable = true;
+    else if (opt === "--confirm" && command === "destroy") result.confirm = args.shift();
+    else if (opt === "--devtools" && ["up", "deploy", "budget"].includes(command))
+      result.devtools = true;
+    else if (opt === "--headlamp-port" && command === "up")
+      result.headlampPort = Number(args.shift());
+    else if (opt === "--stop" && command === "headlamp") result.stop = true;
     else if (command === "budget" && opt === "--gitops") result.mode = "gitops";
     else if (command === "budget" && opt === "--headlamp") result.headlamp = true;
     else if (opt === "--port" && ["up", "budget", "gitops", "headlamp"].includes(command)) {
@@ -66,15 +104,29 @@ export function parseArgs([command, ...args]) {
   }
 
   checkMode(result);
+  if (command === "destroy")
+    assert(
+      /^tf-[a-f0-9]{16}$/.test(result.confirm),
+      "Нужен --confirm с ID из k8s:status после паузы",
+    );
+
+  if (command === "headlamp") {
+    result.explicitPort = seen.has("--port");
+    assert(!result.stop || !result.explicitPort, "Для остановки Headlamp порт не нужен");
+  }
+
+  if (result.headlampPort !== undefined) assert(result.devtools, "Добавьте --devtools");
+  if (command === "up" && result.devtools) panelPort(result);
 
   return result;
 }
 
 function identity(s) {
+  // У ранее созданных кластеров имя совпадает с уникальным namespace.
   assert(
     /^[a-f0-9]{16}$/.test(s.id) &&
-      s.name === "tf-" + s.id &&
-      s.namespace === s.name &&
+      s.namespace === "tf-" + s.id &&
+      s.name === (s.key === undefined ? s.namespace : clusterName(s.key)) &&
       s.context === "kind-" + s.name,
     "Чужой стенд",
   );
@@ -124,9 +176,10 @@ export function verifyIdentity(s, node, ns) {
 }
 
 function paths(key) {
-  const dir = resolve(".env.tf-kind-" + label(key));
+  const selected = label(key);
+  const dir = resolve(".env.tf-kind-" + selected);
 
-  return { dir, config: resolve(dir, "config"), state: resolve(dir, "state.json") };
+  return { key: selected, dir, config: resolve(dir, "config"), state: resolve(dir, "state.json") };
 }
 
 const nodeInfo = (s) =>
@@ -169,6 +222,7 @@ function client(p, s) {
   }
 
   function guard() {
+    if (s.key !== undefined) assert.equal(s.key, p.key, "Другой каталог стенда");
     privatePath(p.dir, true);
     privatePath(p.config);
     privatePath(p.state);
@@ -290,9 +344,8 @@ function client(p, s) {
     return kubectl(args, options, s.namespace + "-" + suffix);
   }
 
-  function destroy() {
+  function removeCluster() {
     guard();
-    assert(s.disposable === true, "Стенд не помечен одноразовым");
     const nodes = docker(
       "ps",
       "-aq",
@@ -303,7 +356,25 @@ function client(p, s) {
 
     assert.deepEqual(nodes, [s.nodeId], "Состав узлов изменён");
     kind(["delete", "cluster", "--kubeconfig", p.config]);
+    assert(!docker("ps", "-aq", "--filter", "id=" + s.nodeId), "Контейнер kind остался на месте");
     rmSync(p.dir, { recursive: true });
+  }
+
+  function destroy() {
+    assert(s.disposable === true, "Стенд не помечен одноразовым");
+    removeCluster();
+  }
+
+  function retire(confirm) {
+    assert(process.env.TF_KIND === p.key, "Для удаления явно укажите TF_KIND");
+    guard();
+    assert(confirm === s.namespace, "Неверный ID экземпляра");
+    assertRetired(s, confirm, inventory(get, helm));
+    assert(
+      !readdirSync(p.dir).some((entry) => /\.(token|session|sock)$/.test(entry)),
+      "Сначала закройте сеанс Headlamp",
+    );
+    removeCluster();
   }
 
   const get = (...args) => JSON.parse(kube(["get", ...args, "-o", "json"]));
@@ -321,6 +392,7 @@ function client(p, s) {
     kind,
     system,
     destroy,
+    retire,
     edgeNamespace: () => auxiliary("edge"),
     argoNamespace: () => auxiliary("gitops"),
     edge: (args, options) => scoped("edge", args, options),
@@ -350,6 +422,8 @@ export function create(options = {}, key) {
 
   if (existsSync(p.dir)) {
     const c = open(key);
+    if (options.headlampPort !== undefined)
+      assert.equal(panelPort(c.s), options.headlampPort, "Другой порт Headlamp");
     for (const k of ["mode", "profile", "port"])
       if (options[k] !== undefined) assert.equal(c.s[k], options[k], `Другой ${k}`);
     for (const k of ["disposable", "observability", "staging"])
@@ -360,15 +434,17 @@ export function create(options = {}, key) {
 
   const capacity = checkDocker();
   const id = random(8),
-    name = "tf-" + id;
+    name = clusterName(p.key);
   const s = {
     id,
+    key: p.key,
     name,
-    namespace: name,
+    namespace: "tf-" + id,
     context: "kind-" + name,
     profile: options.profile ?? "core",
     mode: options.mode ?? "helm",
     port: options.port ?? 18091,
+    headlampPort: options.headlampPort ?? defaultHeadlampPort,
     disposable: !!options.disposable,
     staging: !!options.staging,
     observability: !!options.observability,
@@ -376,8 +452,13 @@ export function create(options = {}, key) {
 
   assert(profiles.includes(s.profile) && ["helm", "gitops"].includes(s.mode));
   assert(Number.isInteger(s.port) && s.port >= 1024 && s.port <= 65535);
+  if (options.devtools || options.headlampPort !== undefined) panelPort(s);
   assert(capacity.cpu >= 2 && capacity.memoryMiB >= 4096, "Недостаточно ресурсов для kind");
   assert(!docker("ps", "-aq", "--filter", "label=io.x-k8s.kind.cluster=" + name), "Имя занято");
+  assert(
+    !docker("ps", "-aq", "--filter", `name=^/${name}-control-plane$`),
+    "Имя контейнера занято",
+  );
   const spec = parse(text("deploy/kind/cluster.yaml"));
 
   spec.nodes[0].extraPortMappings[0].hostPort = s.port;
@@ -418,7 +499,7 @@ export function create(options = {}, key) {
   const ns = {
     apiVersion: "v1",
     kind: "Namespace",
-    metadata: { name, labels: { "tradeflow.local/id": id } },
+    metadata: { name: s.namespace, labels: { "tradeflow.local/id": id } },
   };
   const created = JSON.parse(
     run(
@@ -429,7 +510,7 @@ export function create(options = {}, key) {
         "--context",
         s.context,
         "--namespace",
-        name,
+        s.namespace,
         "create",
         "-f",
         "-",

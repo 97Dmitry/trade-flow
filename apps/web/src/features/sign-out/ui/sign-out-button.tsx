@@ -1,22 +1,21 @@
 "use client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useAccount } from "@/entities/session";
 import { Button, useAction } from "@/shared/ui";
 import { clearUserStorage } from "../model/clear-user-storage";
 
 export function SignOutButton() {
   const { api, user } = useAccount();
-  const client = useQueryClient();
+  const router = useRouter();
   const action = useAction();
 
   async function signOut() {
     await api("post", "/auth/logout", {});
-    client.clear();
 
     try {
       clearUserStorage(sessionStorage, user.id);
     } finally {
-      location.replace("/login");
+      router.replace("/login");
     }
   }
 

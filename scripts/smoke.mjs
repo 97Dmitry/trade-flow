@@ -170,12 +170,29 @@ try {
   if (e2e) {
     const { exercise } = await import("../tests/e2e/auction-round.mjs");
     const { composeAssets } = await import("../tests/e2e/previous-build.mjs");
+    const { verifyDevToolsMode } = await import("../tests/e2e/devtools.mjs");
     const { ownerFixture } = await import("../tests/support/smoke-membership.mjs");
     const { lots } = JSON.parse(compose("run", "--rm", "--no-deps", "tools", "demo:catalog"));
     const round = JSON.parse(compose("run", "--rm", "--no-deps", "tools", "demo:round"));
 
     await exercise(base, round, compose, lots, ownerFixture(compose, project));
     await composeAssets(base, compose, round);
+    const overlay = binaryCompose(
+      [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "-p",
+        project,
+        "-f",
+        "infra/docker-compose.yml",
+        "-f",
+        "infra/devtools.yml",
+      ],
+      env,
+    );
+
+    await verifyDevToolsMode(base, compose, overlay);
     assert.match(compose("run", "--rm", "--no-deps", "tools", "ledger:check"), /"ok":\s*true/);
   }
 

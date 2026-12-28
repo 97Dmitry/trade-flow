@@ -1,6 +1,6 @@
 import type { Schema } from "@/shared/api";
 import { money } from "@/shared/lib";
-import { Button, Field, FieldGroup, FieldLabel, Input } from "@/shared/ui";
+import { Button, Field, FieldGroup, FieldLabel, Input, Link } from "@/shared/ui";
 import { useDraftForm } from "../model/use-draft-form";
 import { LotPreview } from "./lot-preview";
 
@@ -118,9 +118,9 @@ export function LotEditor({
           <div className="warning stack" role="alert">
             Результат создания лота неизвестен. Повторим исходный запрос с тем же ключом.
             {form.loginRequired && (
-              <a href={`/login?next=${encodeURIComponent(href("/auctions/new"))}`}>
+              <Link href={`/login?next=${encodeURIComponent(href("/auctions/new"))}`}>
                 Войти снова и вернуться к проверке
-              </a>
+              </Link>
             )}
             <Button type="button" disabled={action.busy} onClick={() => form.retry(pending.key)}>
               Проверить результат
@@ -136,9 +136,9 @@ export function LotEditor({
             {review && (
               <>
                 {review.items.map((lot) => (
-                  <a key={lot.id} href={href("/auctions/" + lot.id)}>
+                  <Link key={lot.id} href={href("/auctions/" + lot.id)}>
                     {lot.title}
-                  </a>
+                  </Link>
                 ))}
                 <a href={href("/workspace")} target="_blank" rel="noreferrer">
                   Все мои лоты

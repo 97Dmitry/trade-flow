@@ -1,16 +1,21 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { cache, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { organizations } from "@/entities/organization";
 import { currentSession } from "@/entities/session/server";
 import { serverApi } from "@/shared/api/server";
 import { ApiError, type Api, type Schema } from "@/shared/api";
-import { TrainingNotice } from "@/shared/ui";
+import { Link, TrainingNotice } from "@/shared/ui";
 import { GuestRedirect, SessionProvider } from "./session-provider";
 
 type Search = Record<string, string | string[] | undefined>;
 export type PageSearch = { searchParams: Promise<Search> };
 export type LotPage = PageSearch & { params: Promise<{ id: string }> };
+
+export function devtoolsEnabled() {
+  return process.env.TRADEFLOW_MODE === "demo" && process.env.DEVTOOLS_ENABLED === "true";
+}
 
 export function queryString(search: Search) {
   const result = new URLSearchParams();
@@ -20,6 +25,27 @@ export function queryString(search: Search) {
   }
 
   return result.toString();
+}
+
+export function staleCursor(error: unknown, query: string, key: "cursor" | "holds") {
+  const params = new URLSearchParams(query);
+
+  if (
+    !(error instanceof ApiError) ||
+    error.status !== 400 ||
+    error.data.code !== "INVALID_CURSOR" ||
+    !params.has(key)
+  )
+    throw error;
+
+  params.delete(key);
+
+  return (
+    <section className="panel stack">
+      <h1>Ссылка на страницу устарела</h1>
+      <Link href={"?" + params}>Вернуться на первую страницу</Link>
+    </section>
+  );
 }
 
 const loadAccount = cache(async () => {
@@ -42,7 +68,7 @@ export async function accountPage(children: ReactNode) {
   if (!account) return <GuestRedirect />;
 
   return (
-    <SessionProvider {...account} mode="account">
+    <SessionProvider key={randomUUID()} {...account} mode="account">
       {children}
     </SessionProvider>
   );
@@ -59,20 +85,27 @@ export async function companyPage(
 
   const org = account.orgs.find((item) => item.id === search.org);
   if (!org)
-    return <SessionProvider {...account} mode={search.org === undefined ? "restore" : "invalid"} />;
+    return (
+      <SessionProvider
+        key={randomUUID()}
+        {...account}
+        mode={search.org === undefined ? "restore" : "invalid"}
+      />
+    );
   if (roles && !roles.includes(org.role))
     return (
       <SessionProvider
-        key={`${account.user.id}:${org.id}:${org.role}`}
+        key={randomUUID()}
         {...account}
         org={org}
         mode="company"
         analytics={process.env.ANALYTICS_ENABLED === "true"}
+        devtools={devtoolsEnabled()}
         notice={<TrainingNotice />}
       >
         <h1>Недостаточно прав</h1>
         <p>Этот раздел недоступен для вашей роли в компании «{org.name}».</p>
-        <a href={`/market?org=${org.id}`}>Перейти в каталог</a>
+        <Link href={`/market?org=${org.id}`}>Перейти в каталог</Link>
       </SessionProvider>
     );
 
@@ -91,7 +124,7 @@ export async function companyPage(
       return (
         <main className="wrap">
           <h1>Организация недоступна</h1>
-          <a href="/market">Выбрать организацию</a>
+          <Link href="/market">Выбрать организацию</Link>
         </main>
       );
     }
@@ -101,11 +134,12 @@ export async function companyPage(
 
   return (
     <SessionProvider
-      key={`${account.user.id}:${org.id}:${org.role}`}
+      key={randomUUID()}
       {...account}
       org={org}
       mode="company"
       analytics={process.env.ANALYTICS_ENABLED === "true"}
+      devtools={devtoolsEnabled()}
       notice={<TrainingNotice />}
     >
       {content}

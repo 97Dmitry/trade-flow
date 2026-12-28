@@ -1,7 +1,5 @@
+import { PendingPage } from "../../../../_providers/platform-shell";
+
 export default function AuctionLoading() {
-  return (
-    <main className="wrap" role="status">
-      Проверяем текущую цену и ставки…
-    </main>
-  );
+  return <PendingPage>Проверяем текущую цену и ставки…</PendingPage>;
 }

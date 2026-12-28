@@ -122,9 +122,9 @@ async function verifyReportAccess({ owner, session, manager, companyId, setOwner
     await first.getByRole("link", { name: "Перейти в каталог" }).click();
     await first.waitForURL(market);
     await first.getByRole("heading", { name: "Биржа лотов" }).waitFor();
-    assert.deepEqual(reads, ["/reports", "/market"]);
     await first.goBack();
     await denied(first).waitFor();
+    assert.deepEqual(reads, ["/reports"]);
     assert.equal(await visible(first).count(), 0);
 
     for (const path of ["/audit", "/auctions/new"]) {

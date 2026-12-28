@@ -2,6 +2,7 @@ profile: core
 stage: local
 mode: helm
 observability: false
+devtools: false
 tag: tf-render
 writerTag: ""
 existingSecret: tf

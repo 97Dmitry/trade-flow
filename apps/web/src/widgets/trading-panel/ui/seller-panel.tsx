@@ -1,7 +1,7 @@
 import { useSession } from "@/entities/session";
 import { usePublishAuction, PublishAuctionButton } from "@/features/publish-auction";
 import { useCancelAuction, CancelAuctionForm } from "@/features/cancel-auction";
-import { Button } from "@/shared/ui";
+import { Button, Link } from "@/shared/ui";
 import type { Schema } from "@/shared/api";
 
 type SellerProps = {
@@ -29,7 +29,9 @@ export function SellerPanel(props: SellerProps) {
       <p>Ваша партия · Принято ставок: {card.bidCount}</p>
       {card.canEdit && (
         <>
-          {!blocked && <a href={href("/auctions/" + card.id + "/edit")}>Редактировать черновик</a>}
+          {!blocked && (
+            <Link href={href("/auctions/" + card.id + "/edit")}>Редактировать черновик</Link>
+          )}
           <PublishAuctionButton card={card} disabled={blocked} onConfirm={publish.confirm} />
         </>
       )}

@@ -1,7 +1,5 @@
+import { PendingPage } from "../../../_providers/platform-shell";
+
 export default function LoadingMarket() {
-  return (
-    <main className="wrap" role="status">
-      Загружаем каталог…
-    </main>
-  );
+  return <PendingPage>Загружаем каталог…</PendingPage>;
 }

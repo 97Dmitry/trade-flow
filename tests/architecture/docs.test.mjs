@@ -98,10 +98,10 @@ test("Продуктовые ID связаны с актуальными объ�
   const read = (file) => readFileSync(file, "utf8");
   const output = matrix(read, registry, current, regressions);
   const core = registry.filter(([id]) =>
-    /^(FIN|AUTH|LOT|BID|IDEM|RACE|FAIL|LIVE|UI|REP|OPS)-/.test(id),
+    /^(FIN|AUTH|LOT|BID|IDEM|RACE|FAIL|LIVE|UI|DEV|REP|OPS)-/.test(id),
   );
 
-  assert.equal(core.length, 34);
+  assert.equal(core.length, 38);
   const criteria = read("specs/acceptance.md");
 
   for (const [id] of registry) {

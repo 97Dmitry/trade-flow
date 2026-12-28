@@ -7,7 +7,12 @@ import assert from "node:assert/strict";
 import { globSync } from "node:fs";
 import { verifyDevSsr } from "../tests/e2e/dev-ssr.mjs";
 
+assert(
+  process.argv.slice(2).every((arg) => ["--check", "--devtools"].includes(arg)),
+  "pnpm dev [--devtools]",
+);
 const check = process.argv.includes("--check");
+const devtools = process.argv.includes("--devtools");
 const id = randomBytes(8).toString("hex");
 const name = check ? `tf_test_${id}` : "tradeflow_dev";
 const secret = () => randomBytes(24).toString("hex");
@@ -21,6 +26,9 @@ const credentials = {
 const password = check ? secret() : "dev-local-runtime";
 const web = check ? randomInt(30000, 35000) : 3000;
 const api = String(check ? randomInt(35000, 40000) : 3001);
+const tools = devtools
+  ? { DEVTOOLS_ENABLED: "true", DEVTOOLS_PORT: String(check ? randomInt(40000, 45000) : 3003) }
+  : {};
 const origin = `http://127.0.0.1:${web}`;
 const command = ["compose", "--env-file", "/dev/null", "-p", name, "-f", "infra/dev.yml"];
 const compose = (...args) =>
@@ -128,6 +136,14 @@ async function verify(runtime) {
 
   await verifyDevSsr(origin, demo("demo:round"), demo("demo:catalog"));
   console.log("Dev: SSR каталога и карточки, HTTP, Redis, PostgreSQL и защита WebSocket работают");
+
+  if (devtools) {
+    const { verifyBots } = await import("../tests/e2e/devtools.mjs");
+
+    await verifyBots(origin, demo("demo:round"));
+    assert.equal(demo("ledger:check").ok, true);
+    console.log("DevTools: финансовый журнал проверен");
+  }
 }
 
 const localDocker = execFileSync(
@@ -194,11 +210,20 @@ try {
     watch(process.execPath, [...flags, `apps/${app}/dist/main.js`], runtime);
   }
 
+  if (devtools) {
+    watch(process.execPath, [cli, "devtools"], {
+      ...runtime,
+      ...tools,
+      NODE_ENV: check ? "test" : "development",
+    });
+  }
+
   const apiOrigin = `http://127.0.0.1:${api}`;
 
   if (await Promise.race([stop.promise, waitForApi(apiOrigin).then(() => true)])) {
     watch("pnpm", ["--dir", "apps/web", "dev", "--hostname", "127.0.0.1", "--port", String(web)], {
       ...mode,
+      ...tools,
       API_BASE_URL: apiOrigin,
       API_PORT: api,
     });

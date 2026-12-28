@@ -5,6 +5,25 @@ import { issue, insertUser } from "./infrastructure";
 
 export { hashPassword } from "./infrastructure";
 
+// Отзыв сессии и подтверждение выдачи упорядочиваются той же транзакцией.
+export async function lockDemoSession(m: EntityManager, sessionId: string, actorId: string) {
+  if (!m.queryRunner?.isTransactionActive) throw new Error("Demo transaction required");
+
+  const [active] = await m.query<{ id: string }[]>(
+    `
+      SELECT s.id
+      FROM sessions s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.id = $1 AND u.id = $2
+        AND s.revoked_at IS NULL AND s.csrf_token IS NOT NULL
+        AND s.expires_at > clock_timestamp() AND u.status = 'active'
+      FOR SHARE OF s
+    `,
+    [sessionId, actorId],
+  );
+  if (!active) throw new Error("Inactive demo session");
+}
+
 export async function createDemoSession(
   userId: string,
   ttlHours = 1,

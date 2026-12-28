@@ -1,5 +1,6 @@
 import { useSession } from "@/entities/session";
 import type { Schema } from "@/shared/api";
+import { Link } from "@/shared/ui";
 
 export default function AuditDetails({ event }: { event: Schema["Audit"] }) {
   const { href } = useSession();
@@ -8,7 +9,7 @@ export default function AuditDetails({ event }: { event: Schema["Audit"] }) {
     <>
       <p>Инициатор: {event.actorId ?? "Система"}</p>
       {event.entityType === "auction" ? (
-        <a href={href("/auctions/" + event.entityId)}>Лот №{event.entityId.slice(0, 8)}</a>
+        <Link href={href("/auctions/" + event.entityId)}>Лот №{event.entityId.slice(0, 8)}</Link>
       ) : (
         <p>
           {event.entityType}: {event.entityId}

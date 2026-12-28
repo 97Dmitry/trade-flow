@@ -89,7 +89,13 @@ export function headlampJob(s, name, port) {
           enableServiceLinks: false,
           securityContext: podSecurity,
           terminationGracePeriodSeconds: 5,
-          volumes: [{ name: "tmp", emptyDir: { sizeLimit: "32Mi" } }],
+          // Закреплённый Headlamp готовит файлы интерфейса в /tmp при запуске.
+          volumes: [
+            {
+              name: "tmp",
+              emptyDir: { sizeLimit: headlampResources.requests["ephemeral-storage"] },
+            },
+          ],
           containers: [
             {
               name: "headlamp",

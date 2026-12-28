@@ -21,7 +21,7 @@ function prepare(c, port) {
   validateSession(c.s, port);
   assert.equal(c.get("jobs", "-l", "app=headlamp").items.length, 0, "Панель уже запущена");
   cleanExpired(c);
-  const { free } = estimate({ ...c.s, headlamp: true }, c);
+  const { free } = estimate({ ...c.s, devtools: !!c.s.release.devtools, headlamp: true }, c);
 
   assert(
     Object.values(free).every((v) => v >= 0),
@@ -136,7 +136,9 @@ export function recordToken(c, name, operator, status) {
   }
 }
 
-function removeToken(c, name, expiredOnly) {
+function checkedFiles(c, name, expiredOnly) {
+  if (!sessionName.test(name)) return;
+
   const receipt = join(c.dir, name + ".session");
   const file = join(c.dir, name + ".token");
   if (!privateFile(receipt)) return;
@@ -176,6 +178,24 @@ function removeToken(c, name, expiredOnly) {
   if (!stat || stat.ino !== r.ino || stat.dev !== r.dev || sha(readFileSync(file)) !== r.digest)
     return;
   if (!privateFile(receipt) || readFileSync(receipt, "utf8") !== raw) return;
+
+  return { file, receipt, expires: r.expires, pod: r.operator.slice(0, -"-operator".length) };
+}
+
+export function currentToken(c, name) {
+  const files = checkedFiles(c, name, false);
+
+  assert(files && files.expires > Date.now(), "Файл входа Headlamp недоступен или устарел");
+
+  return { file: files.file, expires: files.expires, pod: files.pod };
+}
+
+function removeToken(c, name, expiredOnly) {
+  const files = checkedFiles(c, name, expiredOnly);
+  if (!files) return;
+
+  const { file, receipt } = files;
+
   rmSync(file);
   rmSync(receipt);
 }
@@ -282,6 +302,18 @@ function remove(c, job) {
   ]);
 }
 
+export async function responds(url, timeout = 3000) {
+  try {
+    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeout) });
+
+    await response.body?.cancel();
+
+    return response.status === 200;
+  } catch {
+    return false;
+  }
+}
+
 export async function withHeadlamp(c, port, use, bridge) {
   if (bridge) assert(c.s.disposable && typeof use === "function");
   prepare(c, port);
@@ -307,19 +339,17 @@ export async function withHeadlamp(c, port, use, bridge) {
     const local = await tunnel.ready;
 
     const connect = async () => {
-      const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) });
-
-      await response.body?.cancel();
-      assert(response.ok, "Headlamp не отвечает");
+      assert(await responds(url, 8000), "Headlamp не отвечает");
       const tokenFile = writeToken(c, name, operator);
 
       written = true;
-      if (use) return await use({ url, tokenFile, operator });
+      const closed = Promise.race([stopped, tunnel.closed]);
+      if (use) return await use({ name, url, tokenFile, operator }, closed);
       console.log(`Headlamp: ${url} · namespace ${c.s.namespace}`);
       console.log(
         `Токен для входа: ${tokenFile} (файл 0600). Завершение: Ctrl+C или через 30 минут.`,
       );
-      await Promise.race([stopped, tunnel.closed]);
+      await closed;
     };
 
     if (bridge) return await bridge(c, port, local, connect);

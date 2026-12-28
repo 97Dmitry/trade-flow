@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { Link } from "@/shared/ui";
 import { createSessionClient } from "./session-client";
 
 export function QueryProvider({ children }: { children: ReactNode }) {
@@ -12,7 +13,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     return (
       <main className="wrap">
         <p role="alert">Сеанс завершён.</p>
-        <a href="/login">Войти</a>
+        <Link href="/login">Войти</Link>
       </main>
     );
 

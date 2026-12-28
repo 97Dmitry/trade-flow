@@ -6,8 +6,8 @@ import { run } from "./local.mjs";
 export { profiles };
 
 export const headlampResources = {
-  requests: { cpu: "100m", memory: "128Mi" },
-  limits: { cpu: "500m", memory: "384Mi" },
+  requests: { cpu: "100m", memory: "128Mi", "ephemeral-storage": "128Mi" },
+  limits: { cpu: "500m", memory: "384Mi", "ephemeral-storage": "160Mi" },
 };
 
 export function values(
@@ -16,6 +16,7 @@ export function values(
     profile = "core",
     staging,
     observability,
+    devtools,
     mode = "helm",
     port,
     tag,
@@ -39,6 +40,7 @@ export function values(
     chart === "tradeflow"
       ? {
           mode,
+          devtools,
           publicPort: port,
           tag,
           nodeAddress,
@@ -150,10 +152,11 @@ export function budget(opts = {}, host) {
     reserve.imagesMiB += 3072;
   }
 
-  if (opts.headlamp) {
+  if (opts.headlamp || opts.devtools) {
     add(peak, headlampResources.requests, 1);
     add(peakLimits, headlampResources.limits, 1);
     reserve.imagesMiB += 512;
+    diskMiB += size(headlampResources.limits["ephemeral-storage"]);
   }
 
   const required = {
@@ -170,7 +173,7 @@ export function budget(opts = {}, host) {
     : undefined;
   const pg = {
     max: 160,
-    app: 10 * (hpa.get("api").maxReplicas + 1 + 2),
+    app: 10 * (hpa.get("api").maxReplicas + 1 + 2 + (opts.devtools ? 1 : 0)),
     jobs: 20,
     integration: (opts.profile ?? "core") === "core" ? 0 : 2 * (5 + 3 * 2 + 4),
   };

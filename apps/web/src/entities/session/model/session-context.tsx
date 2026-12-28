@@ -7,6 +7,7 @@ export type Account = {
   org?: Schema["Organization"];
   orgs: Schema["Organization"][];
   analytics?: boolean;
+  devtools?: boolean;
   api: Api;
   select(id: string): void;
   href(path: string): string;

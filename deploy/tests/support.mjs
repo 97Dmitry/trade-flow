@@ -16,7 +16,8 @@ export async function isolated(profile, options, action) {
 
   server.close();
   await once(server, "close");
-  const c = create({ ...options, profile, port, disposable: true }, "run" + random(8));
+  const scenario = options.mode === "gitops" ? "gitops" : profile;
+  const c = create({ ...options, profile, port, disposable: true }, "test" + scenario + random(4));
 
   try {
     assert(!c.s.release && c.s.disposable);

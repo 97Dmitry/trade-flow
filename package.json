@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "test:dev": "node scripts/dev.mjs --check",
+    "test:dev": "node scripts/dev.mjs --check --devtools",
     "build": "nx run-many --target=build",
     "build:node": "nx run-many --target=build --exclude=analytics",
     "test:node": "node --test k6/test/*.test.mjs && nx run-many --target=test --exclude=analytics --output-style=static",
@@ -95,6 +95,7 @@
     "k8s:rollback": "node deploy/scripts/manage.mjs rollback",
     "k8s:recover-git": "node deploy/scripts/manage.mjs recover-git",
     "k8s:down": "node deploy/scripts/manage.mjs down",
+    "k8s:destroy": "node deploy/scripts/manage.mjs destroy",
     "k8s:smoke": "node deploy/scripts/manage.mjs smoke",
     "arch:check": "pnpm build:server && node tools/architecture/check.mjs && node --test tests/architecture/*.test.*",
     "build:server": "nx run-many -t build -p api worker cli notifications-delivery search",

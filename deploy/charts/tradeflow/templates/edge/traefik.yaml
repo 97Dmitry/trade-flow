@@ -72,7 +72,9 @@ spec:
   selector: {app: edge}
   ports:
     - {name: http, port: 80, targetPort: 8080, nodePort: 30080}
-{{- range $service,$port := dict "api" 3001 "web" 3000 }}
+{{- $services := dict "api" 3001 "web" 3000 }}
+{{- if .Values.devtools }}{{- $_ := set $services "devtools" 3003 }}{{- end }}
+{{- range $service,$port := $services }}
 ---
 apiVersion: v1
 kind: Service
@@ -103,12 +105,14 @@ spec:
               service:
                 name: web
                 port: {number: 3002}
-          {{- range $path,$backend := dict "/" "web" "/api/v1/metrics" "web" "/api/v1" "api" "/socket.io/" "api" }}
+          {{- $paths := dict "/" "web" "/api/v1/metrics" "web" "/api/v1" "api" "/socket.io/" "api" }}
+          {{- if .Values.devtools }}{{- $_ := set $paths "/socket.io/devtools" "devtools" }}{{- end }}
+          {{- range $path,$backend := $paths }}
           - path: {{ $path }}
             pathType: Prefix
             backend:
               service:
                 name: {{ $backend }}
-                port: {number: {{ ternary 3000 3001 (eq $backend "web") }}}
+                port: {number: {{ get $services $backend }}}
           {{- end }}
 {{- end }}

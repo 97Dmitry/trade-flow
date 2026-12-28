@@ -1,7 +1,10 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ApiError } from "../api";
 import { Button } from "./button";
+import { Link } from "./link";
+import { LoadingRows } from "./skeleton";
 
 export function message(e: unknown) {
   if (e instanceof ApiError)
@@ -45,14 +48,16 @@ export function useAction() {
 }
 
 export function Loading({ error }: { error?: unknown }) {
+  const router = useRouter();
+
   return error ? (
     <div className="row">
       <p role="alert">⚠ {message(error)}</p>
-      <Button onClick={() => location.reload()}>Повторить</Button>
-      <a href="/login">Войти</a>
+      <Button onClick={() => router.refresh()}>Повторить</Button>
+      <Link href="/login">Войти</Link>
     </div>
   ) : (
-    <p role="status">Загружаем…</p>
+    <LoadingRows />
   );
 }
 
@@ -67,5 +72,5 @@ export function NextPage({ cursor, query }: { cursor?: string | null; query?: st
 
   p.set("cursor", cursor);
 
-  return <a href={"?" + p}>Следующая страница →</a>;
+  return <Link href={"?" + p}>Следующая страница →</Link>;
 }

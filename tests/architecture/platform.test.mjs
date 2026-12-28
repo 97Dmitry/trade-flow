@@ -154,6 +154,25 @@ test("Каталог: отдельные полномочия индексато
   assert.equal(requireChecks("3.2", plan("3.2")).get("search:evaluate").size, 1);
 });
 
+test("DEV-01: локальный Compose подключает отдельный CLI только по флагу", () => {
+  for (const profile of ["events", "search", "analytics", "full"]) {
+    const ordinary = definition(profile, true);
+    const enabled = definition(profile, true, true);
+
+    assert(!ordinary.files.includes("infra/devtools.yml"));
+    assert.deepEqual(enabled.files, [...ordinary.files, "infra/devtools.yml"]);
+  }
+
+  const { services } = parse(readFileSync("infra/devtools.yml", "utf8"));
+
+  assert.deepEqual(Object.keys(services).sort(), ["devtools", "proxy", "web"]);
+  assert.deepEqual(services.devtools.command, ["devtools"]);
+  assert.equal(services.devtools.ports, undefined);
+  assert.match(services.devtools.environment.DATABASE_URL, /\/\/tradeflow_app:/);
+  assert.equal(services.web.environment.DEVTOOLS_ENABLED, "true");
+  assert.match(services.proxy.volumes[0], /devtools\.conf:ro$/);
+});
+
 test("SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "tf-search-config-"));
   const key = join(dir, "node-key.pem");

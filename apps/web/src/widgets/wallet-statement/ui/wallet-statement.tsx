@@ -2,7 +2,7 @@
 import { exportStatement } from "@/features/export-statement";
 import { useSession } from "@/entities/session";
 import { useEntries } from "@/entities/wallet";
-import { Loading, NextPage, Period } from "@/shared/ui";
+import { Link, Loading, NextPage, Period } from "@/shared/ui";
 import { money, readPeriod } from "@/shared/lib";
 import { useDateFormatter } from "@/shared/lib/client";
 
@@ -46,9 +46,9 @@ export function WalletStatement({ query }: { query: string }) {
         {filters.auctionId && <input type="hidden" name="auctionId" value={filters.auctionId} />}
       </Period>
       {filters.auctionId && (
-        <a href={href("/auctions/" + encodeURIComponent(filters.auctionId))}>
+        <Link href={href("/auctions/" + encodeURIComponent(filters.auctionId))}>
           Только лот №{filters.auctionId.slice(0, 8)}
-        </a>
+        </Link>
       )}
       {!q.data || q.error ? (
         <Loading error={q.error} />
@@ -63,7 +63,10 @@ export function WalletStatement({ query }: { query: string }) {
                   </p>
                   <time>{date(e.createdAt)}</time>
                   {e.auctionId && (
-                    <a href={href("/auctions/" + e.auctionId)}> · Лот №{e.auctionId.slice(0, 8)}</a>
+                    <Link href={href("/auctions/" + e.auctionId)}>
+                      {" "}
+                      · Лот №{e.auctionId.slice(0, 8)}
+                    </Link>
                   )}
                   <p>
                     <small>Операция {e.transactionId}</small>

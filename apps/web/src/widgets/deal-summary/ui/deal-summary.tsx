@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/entities/session";
 import { useDateFormatter } from "@/shared/lib/client";
-import { Loading } from "@/shared/ui";
+import { Link, Loading } from "@/shared/ui";
 
 export function DealSummary({ id }: { id: string }) {
   const date = useDateFormatter();
@@ -19,7 +19,9 @@ export function DealSummary({ id }: { id: string }) {
         Контрагент: <strong>{q.data.counterparty}</strong>
       </p>
       <time>Расчёт: {date(q.data.settledAt)}</time>
-      {q.data.transactionId && <a href={href("/wallet?auctionId=" + id)}>Проводки по сделке →</a>}
+      {q.data.transactionId && (
+        <Link href={href("/wallet?auctionId=" + id)}>Проводки по сделке →</Link>
+      )}
     </div>
   );
 }

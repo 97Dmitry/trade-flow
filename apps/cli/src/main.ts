@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { eventFailure } from "./commands/event-failure";
+import { devtoolsConfig } from "./safety/devtools";
 import { requireDemoDatabase } from "./safety/require-demo-database";
 
 async function run(command: string) {
@@ -27,6 +28,13 @@ async function run(command: string) {
     return checkLedger();
   }
 
+  if (command === "devtools") {
+    const config = devtoolsConfig(url);
+    const { runDemo } = await import("./cli.module.js");
+
+    return runDemo(command, config);
+  }
+
   if (!["demo:seed", "demo:round", "demo:catalog"].includes(command)) {
     throw new Error("Unknown command");
   }
@@ -38,7 +46,8 @@ async function run(command: string) {
 }
 
 run(process.argv[2]).catch((error) => {
-  const message = String(error.message);
+  const message =
+    process.argv[2] === "devtools" ? "Local DevTools unavailable" : String(error.message);
 
   console.error(
     "Command failed:",

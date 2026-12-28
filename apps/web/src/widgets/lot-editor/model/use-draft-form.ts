@@ -1,3 +1,4 @@
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useSession } from "@/entities/session";
@@ -11,6 +12,7 @@ type Create = ReturnType<typeof createAuction>;
 type Pending = ReturnType<Create["inspect"]>;
 
 export function useDraftForm(initial?: Schema["Card"]) {
+  const router = useRouter();
   const { api, user, org, href } = useSession();
   const action = useAction();
   const [original] = useState(() => draftFields(initial));
@@ -21,6 +23,7 @@ export function useDraftForm(initial?: Schema["Card"]) {
   const [pending, setPending] = useState<Pending>();
   const [review, setReview] = useState<Awaited<ReturnType<Create["checkExpired"]>>>();
   const [storageError, fail] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
   const [timeZone, setTimeZone] = useState("");
   const lifetime = useRef<AbortController | null>(null);
@@ -56,8 +59,10 @@ export function useDraftForm(initial?: Schema["Card"]) {
     setLoginRequired(false);
 
     try {
-      const saved = await command(signal);
-      if (!signal.aborted) location.assign(href("/auctions/" + saved.id));
+      const auction = await command(signal);
+      if (signal.aborted) return;
+      setSaved(true);
+      router.push(href("/auctions/" + auction.id));
     } catch (e) {
       if (signal.aborted) return;
 
@@ -82,7 +87,8 @@ export function useDraftForm(initial?: Schema["Card"]) {
     }
   }
 
-  const blocked = action.busy || conflict || storageError || (!initial && pending !== null);
+  const blocked =
+    saved || action.busy || conflict || storageError || (!initial && pending !== null);
 
   return {
     register,
