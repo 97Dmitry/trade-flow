@@ -6,16 +6,18 @@ import { search } from "./search.mjs";
 const [command, profile, ...flags] = process.argv.slice(2);
 if (
   !["up", "down", "status"].includes(command) ||
-  flags.some((f) => f !== "--observability") ||
+  flags.some((f) => !["--observability", "--devtools"].includes(f)) ||
+  new Set(flags).size !== flags.length ||
   Boolean(profile) !== (command === "up")
 )
   throw Error(
-    "stack:up events|analytics|search|full [--observability] | stack:down | stack:status",
+    "stack:up events|analytics|search|full [--observability] [--devtools] | stack:down | stack:status",
   );
 
-const s = stack(profile, flags.includes("--observability"));
+const s = stack(profile, flags.includes("--observability"), flags.includes("--devtools"));
 
 console.log(`${s.project} (${s.profile}), http://127.0.0.1:${s.port}`);
+if (s.devtools) console.log("DevTools: /devtools для владельца компании");
 if (command === "up") {
   s.compose(["config", "--quiet"]);
   if (s.analytics)

@@ -11,6 +11,7 @@ server {
     server_name _;
 
     resolver 127.0.0.11 valid=30s;
+    include /etc/nginx/optional/*.conf;
 
     # При отсечении на прокси клиент получает тот же формат ошибки, что и у API.
     location @auth_throttled {

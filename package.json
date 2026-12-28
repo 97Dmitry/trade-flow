@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "test:dev": "node scripts/dev.mjs --check",
+    "test:dev": "node scripts/dev.mjs --check --devtools",
     "build": "nx run-many --target=build",
     "build:node": "nx run-many --target=build --exclude=analytics",
     "test:node": "node --test k6/test/*.test.mjs && nx run-many --target=test --exclude=analytics --output-style=static",

@@ -37,7 +37,7 @@ function secrets(profile) {
 
 const random = () => randomBytes(24).toString("hex");
 
-export function definition(profile, observe = false) {
+export function definition(profile, observe = false, devtools = false) {
   if (!Object.hasOwn(profiles, profile)) throw Error("Неизвестный профиль стенда");
 
   const { memory, disk, files } = profiles[profile];
@@ -45,9 +45,13 @@ export function definition(profile, observe = false) {
   return {
     memory: memory + (observe ? 3 : 0),
     disk: disk + (observe ? 4 : 0),
-    files: ["docker-compose", "kafka/cluster", "events", ...files].map(
-      (f) => "infra/" + f + ".yml",
-    ),
+    files: [
+      "docker-compose",
+      "kafka/cluster",
+      "events",
+      ...files,
+      ...(devtools ? ["devtools"] : []),
+    ].map((f) => "infra/" + f + ".yml"),
     profiles: observe ? ["observability"] : [],
   };
 }
@@ -108,7 +112,7 @@ const secretNames = [
   "GRAFANA_PASSWORD",
 ];
 
-export function stack(profile, observe = false) {
+export function stack(profile, observe = false, devtools = false) {
   local();
   const label = process.env.TF_STACK ?? "local";
   if (!/^[a-z0-9]{1,24}$/.test(label)) throw Error("Недопустимое имя TF_STACK");
@@ -125,6 +129,7 @@ export function stack(profile, observe = false) {
     const config = {
       profile,
       observe,
+      devtools,
       project: "tf_" + label + "_" + randomBytes(8).toString("hex"),
       env: {
         ...brokerSecrets(),
@@ -160,7 +165,8 @@ export function stack(profile, observe = false) {
   if (profile && (profile !== cfg.profile || observe !== cfg.observe))
     throw Error("Используйте отдельное имя TF_STACK для другого профиля");
 
-  const d = definition(cfg.profile, cfg.observe);
+  const enabled = profile ? devtools : cfg.devtools === true;
+  const d = definition(cfg.profile, cfg.observe, enabled);
   const args = [
     "compose",
     "--env-file",
@@ -256,8 +262,16 @@ export function stack(profile, observe = false) {
     return output?.trim();
   }
 
+  if (profile && enabled !== (cfg.devtools === true)) {
+    // Без дополнительного файла Compose оставил бы работающий процесс от прошлого запуска.
+    if (!enabled) compose(["-f", "infra/devtools.yml", "rm", "--stop", "--force", "devtools"]);
+    cfg.devtools = enabled;
+    save();
+  }
+
   return {
     compose,
+    devtools: enabled,
     project: cfg.project,
     profile: cfg.profile,
     port: env.PROXY_PORT,
