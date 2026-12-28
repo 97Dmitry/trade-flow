@@ -98,6 +98,7 @@ async function clickhouse(run) {
     ) {
       const out = execFileSync(binary("control"), [cmd, ...args], {
         env: credentials(generation, role),
+        maxBuffer: 32 << 20,
         encoding: "utf8",
         stdio: "pipe",
         input: data === undefined ? "" : JSON.stringify(data) + "\n",

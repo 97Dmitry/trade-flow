@@ -1,6 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "pg";
-import { channels, groupLag, partitionVector, validateVector, type Position } from "../kafka";
+import {
+  channels,
+  groupLag,
+  partitionVector,
+  validateHistory,
+  validateProgress,
+  type Position,
+} from "../kafka";
 import type { Projection } from "./export";
 
 type Group = { group_name: string; checkpoint: Position[] };
@@ -23,6 +30,7 @@ export async function healthy(db: Client, groups: Group[]) {
     FROM quarantine_cases
     WHERE group_name = ANY ($1)
       AND reconciled_at IS NULL
+      AND replaced_by IS NULL
     LIMIT 1
   `,
     [groups.map((g) => g.group_name)],
@@ -62,6 +70,32 @@ export async function requiredFacts(db: Client, consumer: Projection) {
 
 type Admin = Parameters<typeof groupLag>[0];
 
+// Эффект сохраняется до commit группы. Читаем доказательство после позиции
+// группы, диапазон брокера — последним: во время измерения может пройти ротация.
+export async function sampleProgress(
+  db: Client,
+  admin: Admin,
+  group: string,
+  target: Position[],
+  previous: Position[],
+) {
+  const positions = await groupLag(admin, group, target);
+  const { rows } = await db.query<Position>(
+    `
+      SELECT topic, topic_id AS id, partition_no AS partition, '0' AS first,
+        applied_until::text AS "offset"
+      FROM projection_progress
+      WHERE group_name = $1
+    `,
+    [group],
+  );
+  const live = await partitionVector(admin, [...new Set(target.map((p) => p.topic))]);
+
+  validateHistory(target, live);
+
+  return validateProgress(previous, positions, live, rows);
+}
+
 // Для каждой партиции двигаем нижнюю границу только по известным фактам
 // и по одному замеру прежней группы. Конец растущего топика не является целью.
 export async function liveBoundary(
@@ -73,7 +107,6 @@ export async function liveBoundary(
   facts: Fact[],
   deadline: number,
 ) {
-  const topics = [...new Set(initial.map((p) => p.topic))];
   const target = initial.map((p) => ({ ...p }));
   const last = new Map(groups.map((run) => [run.group_name, run.checkpoint]));
 
@@ -126,40 +159,28 @@ export async function liveBoundary(
   }
 
   async function sample(name: string) {
-    const offsets = await groupLag(admin, name, target);
-    const vector = offsets.map(({ topic, id, partition, first, committed }) => {
-      if (committed === null) throw Error("MISSING_OFFSET");
+    const vector = await sampleProgress(db, admin, name, target, last.get(name)!);
 
-      return { topic, id, partition, first, offset: committed };
-    });
-
-    validateVector(last.get(name)!, vector);
     last.set(name, vector);
 
     return vector;
   }
 
   async function confirm(catchUp: boolean) {
-    for (const g of groups) {
-      if (g.group_name === group) continue;
-
-      const previous = await sample(g.group_name);
-      if (catchUp) for (const p of previous) advance(p.topic, p.partition, BigInt(p.offset));
-    }
+    let measure = catchUp;
 
     for (;;) {
       if (Date.now() >= deadline) throw Error("PROJECTION_BEHIND");
 
-      const applied = await sample(group);
-      const now = await partitionVector(admin, topics);
-
-      validateVector(initial, now);
-      validateVector(target, now);
-
       for (const g of groups) {
-        validateVector(g.checkpoint, now);
-        validateVector(last.get(g.group_name)!, now);
+        if (g.group_name === group) continue;
+
+        const previous = await sample(g.group_name);
+        if (measure) for (const p of previous) advance(p.topic, p.partition, BigInt(p.offset));
       }
+
+      measure = false;
+      const applied = await sample(group);
 
       await healthy(db, groups);
       if (applied.every((p, i) => BigInt(p.offset) >= BigInt(target[i].offset))) return;

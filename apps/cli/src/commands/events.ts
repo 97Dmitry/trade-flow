@@ -2,8 +2,9 @@ import { parseArgs } from "node:util";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdir, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { brokerAccess } from "@tradeflow/platform";
+import { reconciliation } from "./reconciliation.js";
 import {
   bootstrapTopics,
   bootstrapData,
@@ -18,6 +19,14 @@ import {
 
 const name = /^[a-z0-9-]{1,48}$/;
 
+function replacement(action?: string, id?: string, hash?: string) {
+  if (!action && hash === undefined) return;
+  if (!id || (action !== "preview" && action !== "apply" && action !== "abandon"))
+    throw Error("INVALID_REPLACEMENT");
+
+  return { action, id, hash } as const;
+}
+
 export async function runEvents(command: string, args: string[]) {
   if (command === "events:bootstrap" && !args.length)
     return bootstrapTopics(brokerAccess("ddl"), Number(process.env.TF_RF ?? "1"));
@@ -27,7 +36,7 @@ export async function runEvents(command: string, args: string[]) {
 
   if (command === "events:check-search") {
     const {
-      values: { generation, activate, operation, from, live },
+      values: { generation, activate, operation, from, live, replace, plan, withdraw },
     } = parseArgs({
       args,
       options: {
@@ -36,6 +45,9 @@ export async function runEvents(command: string, args: string[]) {
         operation: { type: "string" },
         from: { type: "string" },
         live: { type: "boolean" },
+        replace: { type: "string" },
+        plan: { type: "string" },
+        withdraw: { type: "boolean" },
       },
     });
     if (!generation || !/^g\d{4,6}$/.test(generation) || !process.env.SEARCH_PASSWORD)
@@ -47,6 +59,7 @@ export async function runEvents(command: string, args: string[]) {
         !/^(none|g\d{4,6})$/.test(from ?? ""))
     )
       throw Error("INVALID_SWITCH");
+    if (withdraw && (!operation || !activate || replace || plan)) throw Error("INVALID_SWITCH");
 
     // Передаём только разрешённые поисковые документы. У дочернего процесса
     // нет параметров подключения к основной БД, Kafka и исходному архиву.
@@ -88,6 +101,7 @@ export async function runEvents(command: string, args: string[]) {
       activate
         ? {
             id: operation,
+            withdraw,
             from: from === "none" ? null : from,
             read: async () => search("alias"),
             move: async (previous) => {
@@ -96,6 +110,7 @@ export async function runEvents(command: string, args: string[]) {
           }
         : undefined,
       live ? async (pairs) => search("compare", null, pairs) : undefined,
+      replacement(replace, operation, plan),
     );
   }
 
@@ -106,10 +121,14 @@ export async function runEvents(command: string, args: string[]) {
         generation: { type: "string" },
         activate: { type: "boolean" },
         live: { type: "boolean" },
+        operation: { type: "string" },
+        replace: { type: "string" },
+        plan: { type: "string" },
       },
     });
     const g = values.generation;
     if (!g || !process.env.CH_PASSWORD) throw Error("INVALID_CONFIGURATION");
+    if (values.operation && !values.replace) throw Error("INVALID_REPLACEMENT");
 
     return verifyAnalytics(
       url,
@@ -119,6 +138,7 @@ export async function runEvents(command: string, args: string[]) {
         const r = spawnSync("/usr/local/bin/control", ["reconcile"], {
           input: JSON.stringify(expected),
           encoding: "utf8",
+          maxBuffer: 32 << 20,
           timeout: 300000,
           env: {
             CH_GENERATION: g,
@@ -128,21 +148,11 @@ export async function runEvents(command: string, args: string[]) {
           },
         });
 
-        if (r.status !== 0) {
-          const msg = r.stderr?.trim() ?? "";
-          if (
-            /^control: MISMATCH conflicts=\d+ gaps=\d+(?: (?:bid|lot|deal|report):[0-9a-f-]{36}(?:,(?:bid|lot|deal|report):[0-9a-f-]{36}){0,7})?$/.test(
-              msg,
-            )
-          )
-            console.error(msg);
-          throw Error("ANALYTICS_MISMATCH");
-        }
-
-        return JSON.parse(r.stdout);
+        return reconciliation(r);
       },
       values.activate,
       values.live,
+      replacement(values.replace, values.operation, values.plan),
     );
   }
 
@@ -235,8 +245,8 @@ export async function runEvents(command: string, args: string[]) {
   const target = join("/outgoing", consumer, v.generation);
   const temp = target + "." + randomUUID();
 
-  await mkdir(temp, { mode: 0o700, recursive: true });
   let parts = 0;
+  let digest = "";
   const checksums: string[] = [];
   const group = await bootstrapData(
     url,
@@ -246,6 +256,8 @@ export async function runEvents(command: string, args: string[]) {
     dir,
     v.hash,
     async (part) => {
+      if (!parts) await mkdir(temp, { mode: 0o700, recursive: true });
+
       const events = part.events.filter(
         (e) => (e.eventType === "AuctionSearchDocumentChanged") === (consumer === "search"),
       );
@@ -257,12 +269,33 @@ export async function runEvents(command: string, args: string[]) {
       checksums.push(createHash("sha256").update(bytes).digest("hex"));
       await writeFile(join(temp, `${parts++}.ndjson`), bytes, { mode: 0o600, flag: "wx" });
     },
+    async (group, previous) => {
+      if (previous) {
+        const bytes = await readFile(join(target, "manifest.json"));
+
+        digest = createHash("sha256").update(bytes).digest("hex");
+        if (digest !== previous) throw Error("STAGED_MISMATCH");
+
+        const report = JSON.parse(bytes.toString());
+        if (report.archive !== archive || report.group !== group || report.hash !== v.hash)
+          throw Error("ARCHIVE_MISMATCH");
+        parts = report.parts;
+
+        return digest;
+      }
+
+      if (!parts) await mkdir(temp, { mode: 0o700, recursive: true });
+
+      const report = { consumer, group, parts, archive, hash: v.hash, status: "staged" };
+      const manifest = JSON.stringify({ ...report, checksums });
+
+      await writeFile(join(temp, "manifest.json"), manifest, { mode: 0o600, flag: "wx" });
+      await rename(temp, target);
+      digest = createHash("sha256").update(manifest).digest("hex");
+
+      return digest;
+    },
   );
-  const report = { consumer, group, parts, archive, hash: v.hash, status: "staged" };
-  const manifest = JSON.stringify({ ...report, checksums });
 
-  await writeFile(join(temp, "manifest.json"), manifest, { mode: 0o600, flag: "wx" });
-  await rename(temp, target);
-
-  return { ...report, digest: createHash("sha256").update(manifest).digest("hex") };
+  return { consumer, group, parts, archive, hash: v.hash, status: "staged", digest };
 }

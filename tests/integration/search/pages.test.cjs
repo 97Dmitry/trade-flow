@@ -1,9 +1,11 @@
 require("../../support/database.cjs");
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { rig } = require("./rig.cjs");
 const { Worker } = require("node:worker_threads");
 const { once } = require("node:events");
 const { randomUUID } = require("node:crypto");
+const { replacement: replaceProjection, missingSource } = require("../../support/replacement.cjs");
 const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
 const { whenPending } = require("../../support/pending-delivery.cjs");
@@ -173,7 +175,7 @@ async function snapshotBudget({ f, admin, logs }) {
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#snapshotBudget");
 }
 
-async function pages({ f, first, admin, publish, draft }) {
+async function pages({ f, first, admin, publish, draft, rotate, logs }) {
   const filters = { sort: "price_asc", phase: "LIVE", limit: 10 };
   const a = await page(f, filters);
 
@@ -194,6 +196,16 @@ async function pages({ f, first, admin, publish, draft }) {
     assert.equal((await page(f, { ...more, ...changed }, 409)).code, "SEARCH_RESTART_REQUIRED");
   }
 
+  assert.equal((await page(f, more, 409, 2)).code, "SEARCH_RESTART_REQUIRED");
+  await rotate();
+  const second = await page(f, more);
+
+  assert.deepEqual(ids(await page(f, more)), ids(second));
+  assert.deepEqual(
+    [...ids(a), ...ids(second)],
+    corpus.slice(0, 20).map((item) => item.id),
+  );
+  assert.equal(logs.join("").match(/TF-PIT-OPEN/g)?.length, 1);
   assert.equal((await page(f, more, 409, 2)).code, "SEARCH_RESTART_REQUIRED");
   f.clock(f.start + 4000);
   await Promise.all([cancel(f, corpus[10].id), bid(f, corpus[11].id), publishLot(f, draft.id)]);
@@ -461,6 +473,7 @@ async function generations(env) {
   await switchTo(first, replacement);
   assert.equal(await currentAlias(admin), replacement.index);
   assert.equal((await status.post("status", {})).generation, "g0003");
+  await env.rotate();
   const continued = await page(f, { sort: "price_asc", limit: 5, cursor: before.nextCursor });
 
   assert.deepEqual(
@@ -566,7 +579,17 @@ async function outage({ f, os, first, publish, admin, reader }) {
 
 // Последняя проверка одноразового брокера: за границей архива истёк
 // диапазон, уже обработанный рабочей группой, но не кандидатом.
-async function lostSwitchRange({ f, first, build, publish, expireRange, status, admin }) {
+async function lostSwitchRange({
+  f,
+  first,
+  build,
+  publish,
+  expireRange,
+  status,
+  admin,
+  operator,
+  os,
+}) {
   const candidate = await build("g0004");
   const id = await draftLot(f, "Принтер T-952");
 
@@ -583,6 +606,40 @@ async function lostSwitchRange({ f, first, build, publish, expireRange, status, 
     candidate.verify(true, (v) => v, true),
     /RANGE_LOST/,
   );
+  const p = missed[0];
+  const cli = spawnSync(
+    process.execPath,
+    [
+      "apps/cli/dist/main.js",
+      "events:check-search",
+      "--generation",
+      "g0004",
+      "--live",
+      "--activate",
+      "--from",
+      "g0002",
+      "--operation",
+      randomUUID(),
+    ],
+    {
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        ...os.env("admin"),
+        KAFKA_BROKERS: operator.auth.bootstrapBrokers.join(","),
+        KAFKA_USERNAME: "search",
+        KAFKA_PASSWORD: operator.auth.password,
+        OPERATOR_DATABASE_URL: operator.db,
+      },
+    },
+  );
+
+  assert.equal(cli.status, 1);
+  assert.equal(cli.stdout, "");
+  assert.equal(
+    cli.stderr.trim(),
+    `Command failed: RANGE_LOST ${p.topic}:${p.partition} next=${p.committed} range=[${p.offset},${p.offset}]`,
+  );
   const after = await candidate.lag();
 
   assert.deepEqual(
@@ -595,7 +652,97 @@ async function lostSwitchRange({ f, first, build, publish, expireRange, status, 
 
   assert.equal(result.source, "opensearch");
   assert(ids(result).includes(id));
+  await first.fence();
+  assert.equal(await first.repeat(), first.group);
+  const fresh = await build("g0005");
+
+  await fresh.fence();
+  await fresh.verify(true, (v) => v, true);
+  assert.equal(await currentAlias(admin), fresh.index);
+  assert.equal((await status.post("status", {})).generation, "g0005");
+  await first.verify(true, (v) => v, true);
+  assert.equal(await currentAlias(admin), first.index);
+  assert.equal((await status.post("status", {})).generation, "g0002");
+  assert(ids(await page(f, { q: "T-952" })).includes(id));
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#lostSwitchRange");
+}
+
+async function replaceDamaged(env) {
+  const { f, first, build, admin, status, publish, expireRange } = env;
+  const intent = { id: randomUUID(), from: first.gen };
+  const current = await replaceProjection({
+    f,
+    consumer: "search",
+    source: first,
+    build: async (gen) => {
+      const run = await build(gen);
+
+      await run.fence();
+
+      if (gen === "g0006") {
+        const execute = (withdraw) =>
+          run.verify(true, undefined, false, undefined, false, { ...intent, withdraw });
+
+        await assert.rejects(execute(false), /OPEN_QUARANTINE/);
+        assert.equal((await execute(true)).phase, "abandoned");
+        assert.equal((await execute(true)).phase, "abandoned");
+        await assert.rejects(execute(false), /STALE_SWITCH/);
+        assert.equal(await currentAlias(admin), first.index);
+      }
+
+      return run;
+    },
+    apply: (run, plan) => run.verify(true, undefined, true, plan),
+    inspect: async (run) => assert.equal(await currentAlias(admin), run.index),
+    afterEffect: async (run, operation) => {
+      await assert.rejects(run.verify(true, undefined, true, operation, true), /REPLY_LOST/);
+      assert.equal(await currentAlias(admin), run.index);
+      await assert.rejects(status.post("status", {}));
+    },
+  });
+
+  // Позиция уже активной группы недоступна. Потребитель A не перезапускается.
+  await env.rotate();
+  const filters = { phase: "LIVE", sort: "price_asc", limit: 5 };
+  const before = await page(f, filters);
+
+  assert.equal(before.source, "opensearch");
+  assert.ok(before.nextCursor);
+  const id = await draftLot(f, "Принтер T-953");
+
+  await publishLot(f, id);
+  await publish();
+  const missed = (await current.lag()).filter((p) => p.committed !== p.offset);
+
+  assert.equal(missed.length, 1);
+  await expireRange(missed[0]);
+  const next = await build("g0008");
+
+  await next.fence();
+  await assert.rejects(next.verify(true, undefined, true), /RANGE_LOST/);
+  const preview = await next.verify(true, undefined, true, { action: "preview", id: randomUUID() });
+
+  assert.equal(preview.lost.length, 1);
+  await next.verify(true, undefined, true, { action: "apply", id: preview.id, hash: preview.hash });
+  assert.equal(await currentAlias(admin), next.index);
+  assert.equal((await status.post("status", {})).generation, next.gen);
+  await env.rotate();
+  assert.equal(
+    (await page(f, { ...filters, cursor: before.nextCursor }, 409)).code,
+    "SEARCH_RESTART_REQUIRED",
+  );
+  assert.equal(
+    (await current.lag()).find((p) => p.partition === missed[0].partition).committed,
+    missed[0].committed,
+  );
+  await assert.rejects(current.verify(true, undefined, true), /PROJECTION_NOT_READY/);
+  const reserve = await build("g0009");
+
+  await missingSource(f, next, "search-documents", () =>
+    reserve.verify(true, undefined, true, { action: "preview", id: randomUUID() }),
+  );
+  assert.equal(await currentAlias(admin), next.index);
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#replaceDamaged");
 }
 
 rig(async function pagination(env) {
@@ -606,6 +753,7 @@ rig(async function pagination(env) {
   await generations(env);
   await outage(env);
   await lostSwitchRange(env);
+  await replaceDamaged(env);
 }).catch((e) => {
   console.error(e);
   process.exitCode = 1;

@@ -209,6 +209,22 @@ export async function projectionRollback(c, session, positions) {
 
   assert.equal(interrupted.s.transition.action, "rollback");
   assert.equal(revision(interrupted), source.revision + 1);
+  const state = () => readFileSync(`${interrupted.dir}/state.json`, "utf8");
+  const saved = state();
+
+  for (let i = 0; i < 2; i++) {
+    const current = JSON.parse(
+      run(process.execPath, ["deploy/scripts/manage.mjs", "status"], { env, quiet: true }),
+    );
+
+    assert.equal(current.helm.status, "deployed");
+    assert.equal(current.helm.revision, source.revision + 1);
+    assert.equal(current.helm.tag, target.tag);
+    assert.equal(current.accepted.tag, source.tag);
+    assert.equal(current.recovery.id, interrupted.s.transition.id);
+    assert(state() === saved);
+  }
+
   checkImages(interrupted, target);
   run(process.execPath, ["deploy/scripts/manage.mjs", "rollback"], { env, timeout: 700000 });
   const resumed = open(key);

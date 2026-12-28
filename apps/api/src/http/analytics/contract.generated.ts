@@ -73,6 +73,14 @@ export const schemas = {
                 "type": "null"
               }
             ]
+          },
+          "winRateStatus": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "none",
+              "incomplete"
+            ]
           }
         },
         "required": [

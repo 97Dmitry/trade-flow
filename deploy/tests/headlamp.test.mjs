@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import * as sessions from "../scripts/headlamp-session.mjs";
 import { parseArgs } from "../scripts/cluster.mjs";
 import { budget } from "../scripts/render.mjs";
 import { lock } from "../scripts/local.mjs";
@@ -78,6 +90,62 @@ test("KUBE-11: только Pod текущего выпуска с подтве�
   rs.metadata.ownerReferences[0].uid = "old-deployment";
   assert.deepEqual(applicationPods(state, [deployment], [rs], pods), []);
 });
+
+function staleSession(t) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
+  const dir = mkdtempSync(join(tmpdir(), "tf-headlamp-"));
+
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let live = true;
+  const c = {
+    dir,
+    s: { ...state, uid: "namespace-A", hash: "config-A" },
+    guard() {},
+    kube(args) {
+      assert.equal(args[0], "get");
+
+      return live ? "exists" : "";
+    },
+  };
+
+  const issue = (n) => {
+    const name = `tf-headlamp-${String(n).padStart(12, "0")}`;
+
+    return sessions.recordToken(c, name, name + "-abcde-operator", {
+      expirationTimestamp: new Date(Date.now() + 1800000).toISOString(),
+      token: "fixture-" + n,
+    });
+  };
+
+  const first = issue(1);
+  const symlink = issue(2);
+  const hardlink = issue(3);
+  const changed = issue(4);
+  const stranger = join(dir, "tf-headlamp-999999999999.token");
+
+  writeFileSync(stranger, "foreign", { mode: 0o600 });
+  rmSync(symlink);
+  symlinkSync(stranger, symlink);
+  linkSync(hardlink, join(dir, "alias"));
+  writeFileSync(changed, "different");
+  t.mock.timers.tick(1800000);
+  const active = issue(5);
+
+  sessions.cleanExpired(c);
+  assert(existsSync(first));
+  live = false;
+  sessions.cleanExpired({ ...c, s: { ...c.s, uid: "another-namespace" } });
+  sessions.cleanExpired({ ...c, s: { ...c.s, hash: "another-config" } });
+  assert(existsSync(first));
+  sessions.cleanExpired(c);
+  sessions.cleanExpired(c);
+  assert(!existsSync(first));
+  for (const file of [symlink, hardlink, changed, active, stranger]) assert(existsSync(file));
+  assert.equal(readFileSync(stranger, "utf8"), "foreign");
+  console.log("TF-CHECK deploy/tests/headlamp.test.mjs#staleSession");
+}
+
+test("KUBE-11: после аварии удаляется только подтверждённый истёкший файл стенда", staleSession);
 
 function operatorPolicy() {
   const name = "tf-headlamp-abcdef";

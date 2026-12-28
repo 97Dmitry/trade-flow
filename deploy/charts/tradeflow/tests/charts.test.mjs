@@ -14,6 +14,61 @@ function documents(raw) {
     .filter(Boolean);
 }
 
+function roleAlerts() {
+  for (const profile of profiles)
+    for (const [observability, paused] of [
+      [true, false],
+      [true, true],
+      [false, false],
+    ]) {
+      const opts = { profile, observability, paused };
+      const yaml = render("tradeflow", opts);
+
+      assert.equal(yaml, render("tradeflow", opts));
+      const items = documents(yaml);
+      const config = items.find((r) => r.kind === "ConfigMap" && r.metadata.name === "telemetry");
+
+      if (!observability) {
+        assert(!config);
+        continue;
+      }
+
+      const roles = items
+        .filter(
+          (r) =>
+            r.kind === "Deployment" &&
+            r.metadata.labels?.["tradeflow.local/tier"] === "application" &&
+            r.metadata.name !== "web",
+        )
+        .map((r) => r.metadata.name)
+        .sort();
+      const jobs = documents(config.data["prometheus.yml"])[0].scrape_configs.map(
+        (job) => job.job_name,
+      );
+      const rules = documents(config.data["alerts.yml"])[0].groups.flatMap((g) => g.rules);
+
+      assert.deepEqual(jobs.sort(), roles);
+      assert.equal(new Set(jobs).size, jobs.length);
+      assert.equal(
+        rules.filter(
+          (r) => r.alert === "TradeFlowScrapeDown" && r.expr === "up == 0" && r.for === "30s",
+        ).length,
+        1,
+      );
+      const missing = rules.filter((r) => r.alert === "TradeFlowRoleMissing");
+
+      assert.deepEqual(
+        missing.map((r) => r.expr).sort(),
+        paused ? [] : roles.map((role) => `absent(up{job="${role}"})`),
+      );
+      assert(missing.every((r) => r.for === "90s"));
+    }
+
+  console.log("TF-CHECK deploy/charts/tradeflow/tests/charts.test.mjs#roleAlerts");
+}
+
+test("KUBE-01: отдельная тревога исчезновения каждой роли профиля", roleAlerts);
+
 function renderProfiles() {
   for (const chart of ["local-data", "tradeflow"]) {
     execFileSync("helm", ["lint", "--strict", "deploy/charts/" + chart]);

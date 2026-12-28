@@ -24,6 +24,35 @@ import (
 
 var id = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+type summaryReport struct {
+	analytics.Summary
+	RateStatus string `json:"winRateStatus"`
+}
+
+func rate(s analytics.Summary, known bool) summaryReport {
+	s.Percent = nil
+	if !known || s.Won > s.Participated {
+		return summaryReport{s, "incomplete"}
+	}
+	if s.Participated == 0 {
+		return summaryReport{s, "none"}
+	}
+	s.Percent = analytics.Percent(s.Won, s.Participated)
+	return summaryReport{s, "confirmed"}
+}
+
+func defects(status *recovery.Status, check clickhouse.Check) {
+	if check.Conflicts > 0 {
+		status.Add("PROJECTION_MISMATCH")
+	}
+	if check.Gaps > 0 {
+		status.Add("INCOMPLETE_HISTORY")
+	}
+	if check.MissingDeadline > 0 {
+		status.Add("MISSING_DEADLINE")
+	}
+}
+
 type scope struct {
 	jwt.RegisteredClaims
 	Operation  string `json:"operation"`
@@ -165,26 +194,24 @@ func New(reader clickhouse.Reader, generation string, key []byte, control *recov
 			sctx, done := context.WithTimeout(ctx, 600*time.Millisecond)
 			status := control.Status(sctx)
 			done()
+			if status.Blocked {
+				reject(w, 503, "ANALYTICS_UNAVAILABLE")
+				return
+			}
 			if status.LastVerified != nil {
 				verified.Set(float64(status.LastVerified.Unix()))
 			} else {
 				verified.Set(0)
 			}
+			// Delivery incidents have no reliable time or organization bounds.
+			delivery := status.ParticipationKnown()
 			check := monitor.Before(ctx)
-			if check.Conflicts > 0 {
-				status.Add("PROJECTION_MISMATCH")
-			}
-			if check.Gaps > 0 {
-				status.Add("INCOMPLETE_HISTORY")
-			}
-			if check.MissingDeadline > 0 {
-				status.Add("MISSING_DEADLINE")
-			}
+			defects(&status, check)
 			var data any
 			var err error
 			switch op {
 			case "summary":
-				data, err = reader.Summary(ctx, org, q.period, check.Known && status.ParticipationKnown())
+				data, err = reader.Summary(ctx, org, q.period, false)
 			case "turnover":
 				data, err = reader.Turnover(ctx, org, q.period, q.side, q.bucket, q.group)
 			case "activity":
@@ -203,12 +230,16 @@ func New(reader clickhouse.Reader, generation string, key []byte, control *recov
 			}
 			// A later snapshot may invalidate an earlier observation. It can
 			// never upgrade the freshness of the already computed report.
-			if err == nil && !monitor.Unchanged(ctx, check) {
+			unchanged := err == nil && monitor.Unchanged(ctx, check)
+			if !unchanged {
 				status.Add("TELEMETRY_UNAVAILABLE")
-				if summary, ok := data.(analytics.Summary); ok {
-					summary.Percent = nil
-					data = summary
+			}
+			if summary, ok := data.(analytics.Summary); ok && err == nil {
+				if !unchanged && check.Known && delivery {
+					summary, check, err = monitor.RetrySummary(ctx, check, org, q.period)
+					defects(&status, check)
 				}
+				data = rate(summary, delivery && check.Covers(org, q.period))
 			}
 			if err != nil || ctx.Err() != nil {
 				slog.Warn("report unavailable", "operation", op, "errorType", fmt.Sprintf("%T", err), "cancelled", ctx.Err() != nil)

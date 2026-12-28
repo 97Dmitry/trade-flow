@@ -27,12 +27,23 @@ func report(ctx context.Context, org string, p analytics.Period) context.Context
 }
 
 func (r Reader) Summary(ctx context.Context, org string, p analytics.Period, complete bool) (analytics.Summary, error) {
+	return r.summary(ctx, org, p, complete, nil)
+}
+
+func (r Reader) summary(ctx context.Context, org string, p analytics.Period, complete bool, health *Integrity) (analytics.Summary, error) {
 	var s analytics.Summary
-	err := r.DB.QueryRow(report(ctx, org, p), summarySQL).Scan(
+	fields := []any{
 		&s.Purchases.Count, &s.Purchases.Sum,
 		&s.Sales.Count, &s.Sales.Sum,
 		&s.Participated,
-	)
+	}
+	query := summarySQL
+	if health != nil {
+		query = "SELECT report.*, health.* FROM (" + summarySQL + ") AS report CROSS JOIN (" + integritySQL +
+			") AS health SETTINGS enable_shared_storage_snapshot_in_query=1"
+		fields = append(fields, health.fields()...)
+	}
+	err := r.DB.QueryRow(report(ctx, org, p), query).Scan(fields...)
 	if err != nil {
 		return s, err
 	}

@@ -16,6 +16,10 @@ const tables = {
   integration_events: "event_id",
   event_deliveries: "event_id, destination",
   projection_runs: "consumer, generation",
+  projection_progress: "group_name, topic, partition_no",
+  projection_checks: "id",
+  projection_replacements: "operation_id",
+  search_withdrawals: "operation_id",
   ledger_reconciliations: "job_name, slot_start",
 };
 const hashes = Object.entries(tables)

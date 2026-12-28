@@ -11,6 +11,12 @@ export function ReportFreshness({ meta }: { meta: ReportMeta }) {
   return (
     <div className={meta.freshness === "caught_up" ? "sync" : "warning"} role="status">
       <p>{status[meta.freshness]}</p>
+      {meta.gaps.includes("MISSING_DEADLINE") && (
+        <p>
+          Для части ставок неизвестен прежний срок торгов. Это влияет на расчёт активности и
+          продлений.
+        </p>
+      )}
       <p>
         Отчёт: {format(meta.computedAt)} · Сверка: {format(meta.lastVerifiedAt)}
         {age !== null && age > 60 && ` · На момент расчёта проверке ${age} с`}

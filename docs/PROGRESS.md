@@ -685,3 +685,215 @@ TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1
 TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm k8s:check | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | KUBE-01 KUBE-11 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles","deploy/tests/headlamp.test.mjs#operatorPolicy"]
 TF-RUN | sha256:5aa98729f1f39e288e7f6626b4ba512ee7684347aa82b53fed67b1fd75f485c1 | pnpm k8s:test:headlamp | linux/x64 Node v26.15.1 Docker Desktop, kind 0.33.0, Kubernetes 1.35.8, Helm 3.22.2, Chromium, Headlamp 0.47.0 | pass | KUBE-11 | ["deploy/tests/headlamp.mjs#headlampSession"]
 ```
+
+<a id="r37"></a>
+## R37 · 27.12.2026 · Доступ OpenSearch к сертификатам при разных UID
+
+SE-05, рабочая копия поверх `f99196b`. С прежними файловыми монтированиями узел OpenSearch 3.5.0 (UID 1000) завершался с `Unable to read the file ca.pem`, когда файлы `0600` принадлежали UID 1001. Ошибка совпала с [ошибкой в CI](https://github.com/97Dmitry/trade-flow/actions/runs/52169831563/job/161322092630). Фактический UID того runner не установлен.
+
+Теперь `prepareConfig` передаёт шесть файлов через стандартный ввод одноразового контейнера без сети. Пользователь образа создаёт закрытые файлы в томе конфигурации. Узел подключает его только для чтения. Клиентам Compose доступен отдельный том с `ca.pem`. Ключ CA в контейнеры не передаётся. Сохранение томов при остановке описано в [инструкции поиска](runbooks/search-reindex.md).
+
+До исправления проверки Compose и `privateConfig` выявили отсутствие отдельного тома. После исправления дополнительно проверен запуск только узла OpenSearch в конфигурациях `search` и `full` с UID 1001 у запускающего процесса и 1000 у узла: ключ узла `0600`, TLS без авторизации — `401`, с правами подготовки — `200`. Повторная подготовка успешна. После удаления одноразовых стендов сохранились те же 10 томов.
+
+Проверки: `pnpm arch:check` — 204/204; `pnpm test:search` — 13/13 модульных проверок и три изолированных запуска с `privateConfig`, включая браузер, восстановление и лимит PIT. Собраны свидетельства для SE-01…08 и архитектурной части BASE-01, BASE-06…08.
+
+```sh
+environment='Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium'
+env CI=true NX_DAEMON=false NX_NO_CLOUD=true TMPDIR=/tmp/opencode node scripts/evidence.mjs "$environment" pnpm arch:check
+flock -n artifacts env -u DATABASE_URL -u REDIS_URL -u TF_STACK -u TF_KIND CI=true NX_DAEMON=false NX_NO_CLOUD=true NEXT_TELEMETRY_DISABLED=1 TMPDIR=/tmp/opencode node scripts/evidence.mjs "$environment" pnpm test:search
+node scripts/evidence.mjs --report arch:check=BASE-01,BASE-06,BASE-07,BASE-08,SE-05 test:search=SE-01,SE-02,SE-03,SE-04,SE-05,SE-06,SE-07,SE-08
+pnpm lint
+pnpm format:check
+pnpm docs:generate
+pnpm docs:check
+git diff --check HEAD
+```
+
+Следующий шаг после публикации — подтвердить `events (search)` на GitHub Actions. Удалённый запуск, `pnpm search:evaluate`, `pnpm smoke:search` и общая приёмка на этой версии не выполнялись.
+
+```text
+TF-RUN | sha256:5e3b512a018c34579ab617f97b6e34993802ca774254a9b8202c711ef803ec03 | pnpm arch:check | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | BASE-01 BASE-06 BASE-07 BASE-08 SE-05 | ["tests/architecture/delivery.test.mjs#BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub","tests/architecture/nx-graph.test.mjs#BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера","tests/architecture/go-project.test.mjs#BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета","tests/architecture/nx-graph.test.mjs#свежий граф Nx: все проекты, теги и зависимости, включая web → contracts","tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs.test.mjs#BASE-07: из README доступны путь ставки, full, проверка отказа и измерения","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон","tests/architecture/platform.test.mjs#BASE-08: версия, профиль и обязательные команды проверяются до старта стенда","tests/architecture/platform.test.mjs#SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку","tests/architecture/platform.test.mjs#SE-05: Compose передаёт клиентам поиска только сертификат CA"]
+TF-RUN | sha256:5e3b512a018c34579ab617f97b6e34993802ca774254a9b8202c711ef803ec03 | pnpm test:search | linux/x64 Node v26.15.1 Docker Desktop, PostgreSQL 18, Redis 8, Kafka 4.2.1, OpenSearch 3.5.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 SE-06 SE-07 SE-08 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет","tests/support/opensearch.cjs#privateConfig","tests/integration/search/pages.test.cjs#pages","tests/integration/search/pages.test.cjs#snapshotBudget","tests/e2e/search.mjs#emptyNavigation","tests/e2e/search.mjs#continuationBrowser","tests/integration/search/pages.test.cjs#outage","tests/integration/search/pages.test.cjs#generations","tests/integration/search/pages.test.cjs#recoverSwitch","tests/integration/search/pages.test.cjs#liveSwitch","tests/integration/search/pages.test.cjs#lostSwitchRange"]
+```
+
+<a id="r38"></a>
+## R38 · 28.12.2026 · v4.3 · Восстановление проекций и выпусков, отчёты и поиск
+
+На старте `main` и `origin/main` указывали на `f99196b463ff999359188ff9cb8322b5adcc99ee`. В дереве были изменения R37 и локальные материалы задания. R37 сохранён отдельно (`7e245e0`). Работа велась в `fix/tradeflow-v4-3-recovery`. Порядок: A — F01, F03, F02; B — F04, F06, F08; C — F05, F07, F09; D — совместные сценарии и проверка выпуска. Правила ставок, проводки и порядок блокировок сделки не менялись.
+
+### Регрессии
+
+Файлы тестов и команды по каждому критерию перечислены в [матрице](TRACEABILITY.md). В таблице приведены точки, на которых можно воспроизвести дефекты.
+
+| Задача и критерии | Наблюдение до исправления | Сценарий и реализация | Именованные проверки и команда |
+| --- | --- | --- | --- |
+| F01 · EV-09, AN-06, SE-08 | Повтор импорта нарушал уникальность группы. После ротации проверенный старт давал `RANGE_LOST` | [История и позиция](../specs/integration-events/replay.md): `validateProgress` проверяет фактическое следующее чтение и подтверждённую обработку; `sampleProgress` повторяет замер | `lostRange` — `pnpm test:events`; `liveAnalytics` — `pnpm test:analytics`; `lostSwitchRange` — `pnpm test:search` |
+| F02 · EV-06, EV-09, AN-06, SE-08 | `OPEN_QUARANTINE` на A не позволял проверить замену | [Решение о замене](decisions/0012-projection-switch.md): `replacement` сверяет план, `verifyGeneration` фиксирует состояние и аудит под блокировкой | `replacement` — `pnpm test:analytics`; `replaceDamaged` — `pnpm test:search`; `quarantine` — `pnpm test:events` |
+| F03 · AN-02…04, AN-06 | Фильтрация по ID снимка скрывала вторую продажу: в PostgreSQL 11 000 000 коп., в ClickHouse 22 000 000 | [Сверка](../specs/analytics/recovery.md): `Reader.atSnapshot` проверяет весь срез, `confirmAdditional` сопоставляет дополнения с журналом и фактами торгов | `bidirectional`, `closingAtBoundary`, `liveAnalytics` — `pnpm test:analytics` |
+| F04 · KUBE-08, KUBE-09 | У неудачной B отсутствовал проверяемый переход к принятой A | [Возврат GitOps](decisions/0011-local-release.md): `recoverGit` связывает намерение с UID, ревизиями и проверенной копией; `publish` создаёт компенсирующий коммит | `failedRelease`, `resumeOperation` — `pnpm k8s:test:gitops` |
+| F05 · SE-06, SE-07 | При остановке удалялся уже выданный PIT; можно было открыть новый во время завершения | [Продолжение страницы](../specs/search/pagination.md): `CatalogSnapshots.close` освобождает ресурсы реплики и оставляет выданный снимок до исходного срока | `pages`, `generations`, `snapshotBudget`, `replaceDamaged` — `pnpm test:search` |
+| F06 · KUBE-08 | Чтение статуса требовало `deployed` | [Принятый и наблюдаемый выпуски](../specs/deployment/rollback.md): `observedRelease` возвращает состояние либо безопасную причину отсутствия данных | `pendingUpgrade`, `upgrade` — `pnpm k8s:test:core`; состояния и ошибки чтения — `pnpm k8s:check` |
+| F07 · AN-06, AN-08 | Обёртка CLI теряла ключ контрольного среза | [Диагностика оператора](runbooks/analytics-rebuild.md): `newMismatch` сортирует и ограничивает детали, `reconciliation` проверяет контракт перед выводом | `operatorMismatch`, `dimensions` — `pnpm test:analytics`; отрицательные примеры — `pnpm arch:check` |
+| F08 · KUBE-01, KUBE-05 | При пустом наборе целей выражение `up == 0` не давало сигнала | [Исчезновение роли](../specs/deployment/rollout.md): `TradeFlowRoleMissing` использует `absent` для каждой ожидаемой роли | `roleAlerts` — `pnpm k8s:check`; `promtool`, `roleFailure` — `pnpm k8s:test:core` |
+| F09 · AN-03…05, AN-07, AN-08 | Отсутствующая февральская ставка скрывала подтверждённые 100% за январь | [Полнота доли](../specs/analytics/company-reports.md): `Check.Covers` проверяет границы периода и компанию, `Monitor.RetrySummary` повторяет чтение при изменении входов | `scoped`, `integrity`, `TestRevisionBarrier` — `pnpm test:analytics` |
+
+### Между этапами
+
+- Удаление данных Kafka проверялось по изменившемуся первому доступному смещению. Для повторного импорта используются манифест и сохранённая граница. Новый импорт проверяет доступность исходного диапазона. Миграция 0018 переносит подтверждённые границы и вводит журнал проверок; 0019 хранит происхождение восстановленных событий; 0020 связывает замену с группами и случаями карантина. Проверялись пустая БД и обновление со старой схемы.
+- Дополнительная сверка показала, что предварительный просмотр при подтверждении мог создать новый план из-за опечатки в UUID. Теперь проверяется переданный хеш. Затерянный ответ после смены alias проверяется повтором с тем же UUID. В CLI отдельно проверена диагностическая строка с партицией и границами, посторонний текст скрывается.
+- Изменение только времени сделки на 1 мс при сохранении старого времени закрытия создавало противоречие. Первоначально отчёт показывал 66,67%. Для такого лота период не доказан: процент скрывается. Отдельный тест с согласованным сдвигом обоих времён по-прежнему выявляет ошибку суточного и месячного срезов.
+- В первом прогоне GitOps проверка отпечатка остановила сборку из-за правки исходников. В браузере дважды истекло ожидание списка при возврате назад до завершения перенаправления формы. Тест теперь дожидается канонического URL, результатов и значений фильтров до возврата. Эти попытки не засчитаны в результаты итогового дерева.
+- На `sha256:4e81ced42c88e330ef1aadc1f9cc75aeb43a95fecc5b6ddf28ee01a7db001645` проверка Headlamp прошла реальное истечение токена, затем получила `403` через SSH. Тест менял порт в `Host`: закреплённый образ принял `127.0.0.1:4466` и отверг другой порт. Теперь на клиентской стороне SSH сохраняется порт 4466, временный порт выбирает `kubectl` на loopback тестового стенда. Занятый клиентский порт проверен отдельным отказом до открытия сеанса. Политика Headlamp сохранена.
+
+### Совместные сценарии
+
+**Строгое переключение.** В [сценарии аналитики](../tests/integration/analytics/recovery.test.cjs) для `tf.local.analytics.g0001 → tf.local.analytics.g0002 → tf.local.analytics.g0001` обе группы догнали конечную позицию каждой партиции. Смещения первой группы не уменьшились. С непустой очередью переход остановлен, при подмене суммы активной осталась `g0001`. После каждого успешного перехода единственная `active` в PostgreSQL и `meta.generation` ответа через NestJS совпали. В отчёте одна покупка на `11000000` коп. и доля 100%.
+
+В [каталоге](../tests/integration/search/pages.test.cjs) группы `tf.local.search.g0002 → tf.local.search.g0003 → tf.local.search.g0002` соответствовали физическим индексам `tradeflow-auctions-v001-000002 → …000003 → …000002` под `tradeflow-auctions-read`. Проверены содержимое документов, состояние читателя и `committed = offset` по партициям обеих групп. При обрыве после изменения alias или фиксации в PostgreSQL повтор с исходным ID завершал ту же операцию. При неоднозначном alias каталог использовал PostgreSQL.
+
+**Kafka, замена и сверка.** В `liveAnalytics` штатная смена `g0001 → g0002` и возврат `g0002 → g0001` прошли с настоящей продажей во время каждой проверки. В обоих случаях четырём дополнительным фактам соответствовал один пакет проверки в PostgreSQL. Полное время переходов — 2967 и 2639 мс. После первой продажи и конкурентной продажи той же цены повторная доставка сохранила `22000000` коп. При замене после ротации лишняя продажа заблокировала `g0006`, открытые случаи исходной группы сохранились. Для `tf.local.analytics.g0001 → tf.local.analytics.g0007` решение `committed` записано один раз. Позиции `auctions` по партициям 0…5: `[0,0,0,4,5,4]`, `settlements`: `[0,0,0,1,1,1]`, каналы восстановления — нули. До и после замены читатель показал три контрольные сделки на `22011000` коп.:
+
+- `936eb59c-96c4-4143-abeb-ab347699f1f3` — `11000000`;
+- `abed0a12-4f7f-4cf3-a83d-6c81f1efc1b9` — `11000`;
+- `be1d5e51-8986-40f0-94e6-bf74583c05e6` — `11000000`.
+
+**Поиск и продолжение страниц.** Во время обычного переключения и возврата поступило 11 фактов. После ротации `tradeflow-auctions-read` проходил через `tradeflow-auctions-v001-000002 → …000005 → …000002`. Для повреждённой `tf.local.search.g0002` кандидат `g0006` отклонён, `g0007` принят. После обрыва ответа фактический индекс `tradeflow-auctions-v001-000007` совпал с решением `committed`; позиции `search-documents` — `[1,9,8,2,6,1]`, канал восстановления — нули. Потеря непрочитанного диапазона в партиции потребовала свежего снимка `g0008`, старое смещение не сдвинуто вручную. Читатель перешёл на `tradeflow-auctions-v001-000008`. При недоказанном источнике `g0009` не принят.
+
+После `SIGTERM` здоровый курсор воспроизводил страницу на новой реплике. Для повреждённого поколения получен `409 SEARCH_RESTART_REQUIRED`. В `snapshotBudget` четыре замера дали по 32 активных снимка, 96 пакетов, при достижении лимита 128 открытие отклонено, после истечения осталось 0.
+
+**Оператор и отчёт.** Проверены отдельное и смешанное расхождения контрольных срезов по цепочке CLI → TypeScript → Go. Оператор получил проверенные ключи, активация отклонена. Через NestJS и браузер при общем `incomplete` январская доля сохранилась на уровне 100%, у проигравшего — 0%. До подтверждения февральской ставки за оба месяца процент отсутствовал, после доставки и повтора — 50%. При изменении данных между чтениями один повтор с общей границей сохранил подтверждённый результат. Отдельно проверены восемь одновременных читателей под `-race`.
+
+На одинаковом малом наборе `scoped` первый запрос занял 308,37 мс до исправления и 363,64 мс после, среднее десяти последующих — 61,92 и 60,02 мс соответственно. При стабильном срезе число запросов ClickHouse не изменилось: четыре с пустым кешем проверки, три с заполненным. Если версия изменилась, добавляются один совместный запрос отчёта и целостности и одна повторная проверка версии. Эти замеры характеризуют локальный сценарий, по ним нельзя судить о предельной нагрузке.
+
+### Как повторить проверки
+
+Отпечаток исходников: `sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec`. Итоговый прогон начат на `175b305333060c48215bb9df8b06fcc9a1ec2ca7`. В дереве оставались предварительно сгенерированная матрица и неотслеживаемые локальные материалы задания. Матрица и журнал исключены из входов отпечатка. Для архива этого коммита и рабочего дерева получен один и тот же отпечаток.
+
+Команды выполнялись из корня последовательно с блокировкой каталога `artifacts`. Для повторения подготовьте этот каталог, задайте `TF_BIN` с путём к `helm`, `kind` и `kubectl`, а также `TF_TMP` с путём к приватному временному каталогу. Для миграций использовался изолированный экземпляр PostgreSQL. При изменении схемы ответа сначала выполнен `pnpm api:generate`.
+
+```sh
+set -eu
+umask 077
+unset DATABASE_URL REDIS_URL TF_STACK TF_KIND DOCKER_HOST KUBECONFIG
+export PATH="$TF_BIN:$PATH" TMPDIR="$TF_TMP"
+export NX_NO_CLOUD=true NX_DAEMON=false NX_SKIP_NX_CACHE=true CI=true NEXT_TELEMETRY_DISABLED=1
+environment='WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium'
+exec 9<artifacts
+flock -n 9
+node scripts/docs.mjs --version
+for task in lint format:check typecheck arch:check events:check test:go:contracts \
+  test:go:race check:go api:check test k8s:check
+do
+  node scripts/evidence.mjs "$environment" pnpm "$task"
+done
+pnpm k8s:budget --profile core --headlamp
+node scripts/evidence.mjs "$environment" pnpm k8s:test:headlamp
+for task in test:events test:notifications test:race test:analytics test:search \
+  test:dev test:e2e test:observability
+do
+  node scripts/evidence.mjs "$environment" pnpm "$task"
+done
+```
+
+Архитектурные тесты — 209/209, `pnpm test` — 119/119, статические проверки Kubernetes — 33/33. В `test:race` прошли 20 серий RACE-01…06. Для `test:search` проверены три изолированных запуска с правами `0600` на конфигурацию узла. Для `test:analytics` проверены Go с детектором гонок, пересборка, сверка, HTTP и браузер.
+
+В обычном `test:go:race`, в том числе внутри `test:analytics`, два теста пропускаются без изолированных сервисов. Их запускают интеграционные сценарии `test:analytics`. Для [TestRevisionBarrier](../apps/analytics/internal/clickhouse/integrity_test.go) это [revisionBarrier](../tests/integration/analytics/http.test.cjs) в составе `scoped` с тестовым бинарным файлом, собранным с `-race`. Для [TestInterrupt](../apps/analytics/internal/kafka/consumer_test.go) это [restart](../tests/integration/analytics/analytics.test.cjs): после `INSERTED` процесс остановлен через `SIGKILL`. После повтора и восстановления из архива при 18 физических строках остались три ставки и одна сделка.
+
+В `pnpm test:dev` вложенная сборка `build:server` использовала локальный кеш Nx для 14 целей `build`: [скрипт](../scripts/dev.mjs) задаёт собственное окружение сборки. [verifyDevSsr](../tests/e2e/dev-ssr.mjs) выполнил запросы каталога и карточки, включая проверки гостя и чужой компании. Этот сценарий относится к регрессиям ревью и не даёт отдельного подтверждения в матрице приёмки.
+
+### Одноразовые кластеры
+
+Для следующих команд использованы те же `environment` и параметры запуска. Перед каждым стендом проверялся бюджет, профили запускались последовательно.
+
+```sh
+pnpm k8s:budget --profile core --observability
+node scripts/evidence.mjs "$environment" pnpm k8s:test:core
+pnpm k8s:budget --gitops
+node scripts/evidence.mjs "$environment" pnpm k8s:test:gitops
+for profile in events analytics search; do pnpm k8s:budget --profile "$profile"; done
+pnpm k8s:budget --profile full --observability
+node scripts/evidence.mjs "$environment" pnpm k8s:test:profiles
+```
+
+**Helm и мониторинг.** На принятой ревизии 4 два чтения статуса показали `pending-upgrade` ревизии 5, прежнюю цель и один ID перехода. Содержимое локального файла не изменилось. Отказ `9999_reject.sql` привёл к автоматическому возврату на ревизии 6. Проверены последующий выпуск 8, откат 9, финансовая сверка и единственный `SETTLE`. В `resumeWithData` после замены Pod PostgreSQL подключился прежний PVC: две ставки, одна сделка, один расчёт. Этот сценарий выполнен внутри `pnpm k8s:test:core`. Отдельный `pnpm k8s:test:resume` требует уже созданного стенда.
+
+`promtool` проверил правила всех пяти профилей. При двух недоступных целях worker Prometheus показал два `up=0`. На момент замера один `TradeFlowScrapeDown` был в состоянии `firing`, второй — `pending`; `TradeFlowRoleMissing` оставался `inactive`. После восстановления обе цели дали `up=1`. При переходе `2 → 1 → 0 → 1` сигнал отсутствия роли сработал только при пустом списке целей после выдержки 90 с и снялся после возвращения worker.
+
+**Первая попытка GitOps.** На итоговом отпечатке Argo CD достиг `Synced/Healthy`, но проброс порта Headlamp завершился до выдачи токена. В отчёте для Pod Headlamp зафиксирован `Evicted`. По сохранённой диагностике причину вытеснения установить нельзя. Условия проверены повторно: `pnpm k8s:budget --gitops --headlamp` показал бюджет 10 144 МиБ и расчётный остаток 5441 МиБ. После `pnpm k8s:budget --gitops` на новом одноразовом стенде повторена вся команда `node scripts/evidence.mjs "$environment" pnpm k8s:test:gitops` без изменения исходников. Повтор завершился успешно за 1565 с.
+
+**Argo CD.** Отказ PreSync повторили на двух выпусках B. SHA приведены для изолированного репозитория стенда. В обоих случаях после обрывов запись операции восстановлена, проверены хуки, статика, образы и финансовые данные. Фактически наблюдаемый SHA совпал с новым принятым SHA, сохранился один расчёт.
+
+| Предыдущая версия P | Принятая A | Неудачная B | Возврат к содержимому A |
+| --- | --- | --- | --- |
+| Нет | `7b21082a9b3ddd2abba8165102d0a271dd1ba0b9` | `40aff518eb13177eb108d9e8d070fe46d8c48897` | `0932bf1f8ac85157896e1a3b4b0cf13008201af3` |
+| `0932bf1f8ac85157896e1a3b4b0cf13008201af3` | `ba8e8e4a8f31234a4f3188f3c801665696eeb99c` | `2568f0cb40568fe37d84a5816ce6c9429d357cfe` | `f73dda181766ca9b2325613c81579065f736004e` |
+
+В [gitopsRound](../deploy/tests/gitops.mjs) проверены дрейф worker и возврат `OutOfSync → Synced`, пауза, повторный запуск и обычный откат. После восстановления установлен исправленный выпуск `b575a85db7b674076c790d95664bfb475b510bb2`. Посторонний коммит остановил следующее обновление без смены принятого выпуска. Сохранились история ставок и сделок, контрольные суммы финансовых данных.
+
+**Профили (KUBE-10).** За 2839 с [profileRounds](../deploy/tests/profiles.mjs) прошёл `events`, `analytics`, `search` и `full` на отдельных стендах. Для каждого профиля проверены сделка, один повтор доставки, одно уведомление, сохранение отметки прочтения и финансовая сверка. При возобновлении `full` сохранились все 42 позиции с идентификаторами топиков, идентификатор KRaft, PVC и тома PostgreSQL, Kafka, ClickHouse и OpenSearch. Redis был создан заново. Проекции совпали с исходными, расчёт остался один.
+
+В [projectionRollback](../deploy/tests/projection-rollback.mjs) отставание индексатора и затем неверный хеш документа при нулевом отставании по отдельности блокировали откат `search`. После прерывания уже выполненного отката два чтения показали принятую прежнюю версию и наблюдаемый целевой тег в состоянии `deployed` на следующей ревизии Helm. ID перехода и файл состояния не изменились. Повтор завершил операцию без новой ревизии. Проверены три дополнительные ставки, один новый расчёт, отсутствие активного резерва по лоту, сохранение прежних сделок и отсутствие регресса позиций.
+
+**Headlamp (KUBE-11).** На одноразовом `core` команда `pnpm k8s:test:headlamp` заняла 2074 с. В [crash](../deploy/tests/headlamp.mjs) `TokenReview` сначала подтвердил полномочия. Оператора завершили через `SIGKILL`, до истечения токена оставалось 1799 с при лимите 1800 с. Файл с правами `0600` пережил остановку. После реального истечения срока Job и ServiceAccount исчезли, `TokenReview` отклонил старый токен, порт 4466 был закрыт. Следующий запуск удалил подтверждённые файлы завершённой сессии и выдал новые полномочия. В [staleSession](../deploy/tests/headlamp.test.mjs) отдельно проверены действующий сеанс, чужой и изменённый файлы, символическая и жёсткая ссылки, смена UID namespace и отпечатка kubeconfig.
+
+В [headlampSession](../deploy/tests/headlamp.mjs) выполнен вход в Chromium через [локальный OpenSSH](../deploy/tests/ssh-loopback.mjs). Оба проброса слушали только loopback, внешний SSH-сервер не использовался. Занятый порт 4466 привёл к отказу до передачи управления сеансу. Оператор ограничен своим namespace и проверенными Pod выпуска; Secret и exec недоступны. При замене единственной реплики `web` зафиксированы перерыв в доступности формы входа и её восстановление. Новый Pod не унаследовал разрешения на удаление и чтение логов. После штатного выхода проверены отзыв разрешений, удаление файла и закрытие порта. В `argoHeadlamp` проверены вход через loopback и ограничения оператора на стенде Argo CD. В обоих режимах принятая ревизия сохранилась.
+
+**Уборка.** После завершения сценариев тестовых контейнеров не осталось. Удалены 63 временных тега итогового прогона: 61 сопоставлен со строками сборки, ещё два — с тестовыми образами `cli` и `web` из `pendingUpgrade` того же стенда. После уборки набор из 40 исходных записей образов и перечень 10 томов Docker совпали с исходными. Из каталогов стендов остался только существовавший ранее `gate40`. Локальные журналы прогонов в Git не включены.
+
+### Свидетельства и границы проверки
+
+Пройдены 23 команды в одной среде на одном отпечатке. Подтверждены все 17 критериев, связанных с девятью исправлениями и регрессией KUBE-11: EV-06, EV-09, AN-02, AN-03, AN-04, AN-05, AN-06, AN-07, AN-08, SE-06, SE-07, SE-08, KUBE-01, KUBE-05, KUBE-08, KUBE-09, KUBE-11. По полному реестру есть результаты всех обязательных проверок для **46 из 82** критериев. Для остальных 36 на этом отпечатке отсутствует как минимум одна из команд: `pnpm demo:proof`, `pnpm search:evaluate`, `pnpm test:integration`, `pnpm test:load`, `pnpm test:smoke`. Результаты R35–R37 относятся к своим версиям.
+
+Повторные генерации `docs/TRACEABILITY.md` дали одинаковые байты, SHA-256 `ec943dff369147d84e435b9e3f3cb5373295415f733001bae306ccb442ce37d8`. `pnpm docs:check` проверил 79 документов и 82 требования. `git diff --check` завершился без ошибок.
+
+Для общей приёмки по отдельному запросу: `TF_ENVIRONMENT="$environment" pnpm platform:check --through 4.0`. Нагрузочные профили не запускались.
+
+Первые три строки ниже фиксируют остановки на предыдущих версиях: расхождение дат в `dimensions`, таймаут перехода назад в `catalogBrowser` и отказ Headlamp при несовпадении порта в заголовке Host. Четвёртая строка — первая неудачная попытка GitOps на итоговой версии. Для той же среды и версии учтён результат повторного запуска команды целиком. Успешные строки получены после сверки именованных проверок:
+
+```sh
+node scripts/evidence.mjs --report \
+  test:e2e=AUTH-01,AUTH-02,AUTH-04,IDEM-01,LIVE-01,LIVE-02,LIVE-03,UI-01,BASE-02,BASE-03,BASE-04,KUBE-03 \
+  test=LOT-03,BASE-03,SE-06 \
+  arch:check=BASE-01,BASE-06,BASE-07,BASE-08,EV-09,AN-06,SE-05,SE-08 \
+  test:events=EV-03,EV-04,EV-05,EV-06,EV-08,EV-09 \
+  events:check=EV-07 \
+  test:go:contracts=EV-07 \
+  test:go:race=EV-07,AN-02,AN-03,AN-05 \
+  test:notifications=NT-01,NT-02,NT-03 \
+  test:analytics=AN-01,AN-02,AN-03,AN-04,AN-05,AN-06,AN-07,AN-08 \
+  test:search=SE-01,SE-02,SE-03,SE-04,SE-05,SE-06,SE-07,SE-08 \
+  k8s:check=KUBE-01,KUBE-11
+node scripts/evidence.mjs --report \
+  k8s:test:core=KUBE-02,KUBE-03,KUBE-04,KUBE-05,KUBE-06,KUBE-07,KUBE-08 \
+  k8s:test:gitops=KUBE-09,KUBE-11 \
+  k8s:test:profiles=KUBE-10 \
+  k8s:test:headlamp=KUBE-11
+pnpm docs:generate
+sha256sum docs/TRACEABILITY.md
+pnpm docs:generate
+sha256sum docs/TRACEABILITY.md
+pnpm docs:check
+git diff --check
+```
+
+```text
+TF-RUN | sha256:7cb9a41a7b520843ba50a5cd6c15738c83114cdae48c62f3cd1f47d045efd4ea | pnpm test:analytics | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | fail | AN-06
+TF-RUN | sha256:a2d7df1338013421723a926a9b9a37dcdc4bd72f3003cf97c18eefbceda5fa96 | pnpm test:search | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | fail | SE-01 SE-05
+TF-RUN | sha256:4e81ced42c88e330ef1aadc1f9cc75aeb43a95fecc5b6ddf28ee01a7db001645 | pnpm k8s:test:headlamp | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | fail | KUBE-11
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm k8s:test:gitops | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | fail | KUBE-09 KUBE-11
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:e2e | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | AUTH-01 AUTH-02 AUTH-04 IDEM-01 LIVE-01 LIVE-02 LIVE-03 UI-01 BASE-02 BASE-03 BASE-04 KUBE-03 | ["tests/e2e/session-context.mjs#verifyReportAccess","tests/e2e/session-context.mjs#revokeOnFocus","tests/e2e/session-context.mjs#verifySessionContext","tests/e2e/auction-round.mjs#exercise","tests/e2e/auction-round.mjs#fits","tests/e2e/previous-build.mjs#composeAssets"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | LOT-03 BASE-03 SE-06 | ["libs/backend/auction/test/trading.test.cjs#LOT-03: 31, 30, 8 секунд и жёсткая граница","apps/web/test/session-focus.test.mjs#BASE-03: неизвестный 403 скрывает данные до проверки и отменяет запоздалый ответ","apps/web/test/session-access.test.mjs#BASE-03: отказ операции не сбрасывает другую компанию и не перезагружает вкладку","apps/web/test/marketplace-session.test.mjs#SE-06: фокус и восстановление сети обновляют одну страницу без нового PIT","apps/web/test/marketplace-session.test.mjs#SE-06: 32 каталога обновляют видимые карточки без новых PIT и смены курсора"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm arch:check | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | BASE-01 BASE-06 BASE-07 BASE-08 EV-09 AN-06 SE-05 SE-08 | ["tests/architecture/delivery.test.mjs#BASE-01: цепочки security и verify, исходный SHA и отдельный статус GitHub","tests/architecture/nx-graph.test.mjs#BASE-06: коллизия, незарегистрированный проект, утечка адаптера и клиент брокера","tests/architecture/go-project.test.mjs#BASE-06: go list проверяет внутренний граф и зависимость от схем без npm-пакета","tests/architecture/nx-graph.test.mjs#свежий граф Nx: все проекты, теги и зависимости, включая web → contracts","tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs.test.mjs#BASE-07: из README доступны путь ставки, full, проверка отказа и измерения","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон","tests/architecture/platform.test.mjs#BASE-08: версия, профиль и обязательные команды проверяются до старта стенда","tests/architecture/platform.test.mjs#EV-09: CLI показывает границу утраченной партиции и скрывает посторонний текст","tests/architecture/platform.test.mjs#AN-06: CLI проверяет диагностику Go и скрывает повреждённый ответ","tests/architecture/platform.test.mjs#AN-06: повтор замены после обрыва перезапуска читателя","tests/architecture/platform.test.mjs#SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку","tests/architecture/platform.test.mjs#SE-05: Compose передаёт клиентам поиска только сертификат CA","tests/architecture/platform.test.mjs#SE-08: отзыв намерения требует своего UUID и доказанного отсутствия эффекта"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:events | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | EV-03 EV-04 EV-05 EV-06 EV-08 EV-09 | ["tests/integration/events/events.test.cjs#brokerOutage","tests/integration/events/events.test.cjs#ackCrash","tests/integration/events/events.test.cjs#ordering","tests/integration/events/recovery.cjs#quarantine","tests/integration/events/archive.test.cjs#upgrade","tests/integration/events/recovery.cjs#lostRange"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm events:check | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | EV-07 | ["tests/contracts/events/events.test.mjs#EV-07: канонические суммы, версии, закрытый документ и совместимый читатель"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:go:contracts | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | EV-07 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:go:race | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | EV-07 AN-02 AN-03 AN-05 | ["tradeflow.local/analytics/internal/contracts#TestCompatibility","tradeflow.local/analytics/internal/ingestion#TestPrefix","tradeflow.local/analytics/internal/recovery#TestReportMeasurementScope","tradeflow.local/analytics/internal/httpapi#TestContext"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:notifications | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | NT-01 NT-02 NT-03 | ["tests/integration/notifications/notifications.test.cjs#crash","tests/integration/notifications/notifications.test.cjs#recover","tests/integration/notifications/notifications.test.cjs#rollback"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:analytics | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 | ["tests/integration/analytics/analytics.test.cjs#golden","tests/integration/analytics/analytics.test.cjs#restart","tests/integration/analytics/analytics.test.cjs#incident","tests/integration/analytics/analytics.test.cjs#conflicts","tests/integration/analytics/http.test.cjs#scoped","tests/integration/analytics/http.test.cjs#integrity","tests/integration/analytics/analytics.test.cjs#reorder","tests/integration/analytics/http.test.cjs#reports","tests/integration/analytics/http.test.cjs#revoke","tests/integration/analytics/http.test.cjs#outage","tests/integration/analytics/recovery.test.cjs#recover","tests/integration/analytics/recovery.test.cjs#dimensions","tests/integration/analytics/recovery.test.cjs#operatorMismatch","tests/integration/analytics/recovery.test.cjs#bidirectional","tests/integration/analytics/recovery.test.cjs#closingAtBoundary","tests/integration/analytics/recovery.test.cjs#liveAnalytics","tests/support/replacement.cjs#replacement","tests/e2e/analytics.mjs#browser","tests/integration/analytics/http.test.cjs#partial","tests/integration/analytics/http.test.cjs#activity"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm test:search | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | SE-01 SE-02 SE-03 SE-04 SE-05 SE-06 SE-07 SE-08 | ["tests/integration/search/search.test.cjs#shadow","tests/e2e/search.mjs#catalogBrowser","tests/integration/search/search.test.cjs#replay","apps/search/test/search.test.cjs#SE-04: после частичного отказа повторяется только 429, неожиданный размер ответа останавливает пакет","tests/support/opensearch.cjs#privateConfig","apps/search/test/pits.test.cjs#SE-06: остановка реплики сохраняет выданный PIT и отменяет открытие","tests/integration/search/pages.test.cjs#pages","tests/integration/search/pages.test.cjs#snapshotBudget","tests/e2e/search.mjs#emptyNavigation","tests/e2e/search.mjs#continuationBrowser","tests/integration/search/pages.test.cjs#outage","tests/integration/search/pages.test.cjs#generations","tests/integration/search/pages.test.cjs#recoverSwitch","tests/integration/search/pages.test.cjs#liveSwitch","tests/integration/search/pages.test.cjs#lostSwitchRange","tests/integration/search/pages.test.cjs#replaceDamaged"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm k8s:check | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | KUBE-01 KUBE-11 | ["deploy/charts/tradeflow/tests/charts.test.mjs#renderProfiles","deploy/charts/tradeflow/tests/charts.test.mjs#roleAlerts","deploy/tests/headlamp.test.mjs#operatorPolicy","deploy/tests/headlamp.test.mjs#staleSession"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm k8s:test:core | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | KUBE-02 KUBE-03 KUBE-04 KUBE-05 KUBE-06 KUBE-07 KUBE-08 | ["deploy/tests/core.mjs#coldStart","deploy/tests/edge.mjs#originCheck","deploy/tests/edge.mjs#edgeRound","deploy/tests/upgrade.mjs#webUpgrade","deploy/tests/rolling.mjs#rolling","deploy/tests/discrepancy.mjs#discrepancy","deploy/tests/scale.mjs#scale","deploy/tests/network.mjs#independentSeries","deploy/tests/network.mjs#roleFailure","deploy/tests/promtool.mjs#promtool","deploy/tests/network.mjs#network","deploy/tests/network.mjs#telemetry","deploy/tests/resume.mjs#resumeWithData","deploy/tests/upgrade.mjs#upgrade","deploy/tests/upgrade.mjs#pendingUpgrade"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm k8s:test:gitops | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | KUBE-09 KUBE-11 | ["deploy/tests/gitops.mjs#gitopsRound","deploy/tests/gitops.mjs#resumeOperation","deploy/tests/gitops.mjs#failedRelease","deploy/tests/headlamp.mjs#argoHeadlamp"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm k8s:test:profiles | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | KUBE-10 | ["deploy/tests/profiles.mjs#profileRounds","deploy/tests/projection-rollback.mjs#projectionRollback"]
+TF-RUN | sha256:7108d8ed1861f20b7824c82e18a5f5a65c43ff55f7a2b59ff851c826327a3eec | pnpm k8s:test:headlamp | linux/x64 Node v26.15.1 WSL2, Docker Desktop 29.5.3 16 CPU 15585 MiB, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0, Go 1.27.5, kind 0.33.0, Chromium | pass | KUBE-11 | ["deploy/tests/headlamp.mjs#crash","deploy/tests/headlamp.mjs#headlampSession"]
+```

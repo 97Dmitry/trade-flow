@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { load, pinned } from "./addons.mjs";
@@ -13,13 +13,14 @@ import {
   serverAccess,
   validateSession,
 } from "./headlamp.mjs";
-import { docker, lock, random } from "./local.mjs";
+import { docker, lock, random, sha } from "./local.mjs";
 import { checkImages, estimate } from "./release.mjs";
 
 function prepare(c, port) {
   c.guard();
   validateSession(c.s, port);
   assert.equal(c.get("jobs", "-l", "app=headlamp").items.length, 0, "Панель уже запущена");
+  cleanExpired(c);
   const { free } = estimate({ ...c.s, headlamp: true }, c);
 
   assert(
@@ -82,7 +83,113 @@ function grant(c, pod) {
   return access[0].metadata.name;
 }
 
-function writeToken(c, operator, file) {
+const sessionName = /^tf-headlamp-[a-f0-9]{12}$/;
+
+function privateFile(path) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+
+  if (
+    stat?.isFile() &&
+    stat.nlink === 1 &&
+    stat.uid === process.getuid() &&
+    (stat.mode & 0o7777) === 0o600 &&
+    stat.size > 0 &&
+    stat.size <= 16384
+  )
+    return stat;
+}
+
+export function recordToken(c, name, operator, status) {
+  assert(sessionName.test(name) && new RegExp(`^${name}-[a-z0-9]{5}-operator$`).test(operator));
+  const expires = Date.parse(status?.expirationTimestamp);
+  const ttl = expires - Date.now();
+
+  assert(
+    typeof status?.token === "string" && status.token && ttl > 0 && ttl <= lifetime * 1000,
+    "Недопустимый срок действия токена",
+  );
+  const file = join(c.dir, name + ".token");
+  const options = { flag: "wx", mode: 0o600 };
+
+  writeFileSync(file, status.token, options);
+
+  try {
+    const { dev, ino } = privateFile(file);
+    const receipt = {
+      name,
+      operator,
+      expires,
+      cluster: c.s.id,
+      uid: c.s.uid,
+      hash: c.s.hash,
+      dev,
+      ino,
+      digest: sha(status.token),
+    };
+
+    writeFileSync(join(c.dir, name + ".session"), JSON.stringify(receipt), options);
+
+    return file;
+  } catch {
+    if (privateFile(file) && sha(readFileSync(file)) === sha(status.token)) rmSync(file);
+    throw Error("Не удалось записать сведения о сеансе Headlamp");
+  }
+}
+
+function removeToken(c, name, expiredOnly) {
+  const receipt = join(c.dir, name + ".session");
+  const file = join(c.dir, name + ".token");
+  if (!privateFile(receipt)) return;
+
+  const raw = readFileSync(receipt, "utf8");
+  let r;
+
+  try {
+    r = JSON.parse(raw);
+  } catch {
+    return;
+  }
+
+  if (
+    r?.name !== name ||
+    r.cluster !== c.s.id ||
+    r.uid !== c.s.uid ||
+    r.hash !== c.s.hash ||
+    !new RegExp(`^${name}-[a-z0-9]{5}-operator$`).test(r.operator) ||
+    !Number.isSafeInteger(r.expires) ||
+    r.expires <= 0
+  )
+    return;
+
+  if (expiredOnly) {
+    if (r.expires > Date.now()) return;
+    for (const [kind, resource] of [
+      ["job", name],
+      ["serviceaccount", r.operator],
+    ])
+      if (c.kube(["get", kind, resource, "--ignore-not-found", "-o", "name"], { quiet: true }))
+        return;
+  }
+
+  // Сверяем обе записи после сетевых запросов: имя файла само по себе не доказывает владение.
+  const stat = privateFile(file);
+  if (!stat || stat.ino !== r.ino || stat.dev !== r.dev || sha(readFileSync(file)) !== r.digest)
+    return;
+  if (!privateFile(receipt) || readFileSync(receipt, "utf8") !== raw) return;
+  rmSync(file);
+  rmSync(receipt);
+}
+
+export function cleanExpired(c) {
+  c.guard();
+
+  for (const entry of readdirSync(c.dir)) {
+    const name = entry.slice(0, -".session".length);
+    if (entry.endsWith(".session") && sessionName.test(name)) removeToken(c, name, true);
+  }
+}
+
+function writeToken(c, name, operator) {
   const raw = c.kube(["create", "token", operator, `--duration=${lifetime}s`, "-o", "json"], {
     quiet: true,
   });
@@ -95,13 +202,10 @@ function writeToken(c, operator, file) {
     throw Error("Не удалось проверить срок действия токена");
   }
 
-  const ttl = Date.parse(status?.expirationTimestamp) - Date.now();
-
-  assert(status?.token && ttl > 0 && ttl <= lifetime * 1000, "Недопустимый срок действия токена");
-  writeFileSync(file, status.token, { flag: "wx", mode: 0o600 });
+  return recordToken(c, name, operator, status);
 }
 
-function forward(c, pod, port) {
+function forward(c, pod, port, local) {
   c.guard();
   assert.equal(
     c.get("pod", pod.metadata.name).metadata.uid,
@@ -121,7 +225,7 @@ function forward(c, pod, port) {
       "--address",
       "127.0.0.1",
       "pod/" + pod.metadata.name,
-      `${port}:${port}`,
+      `${local}:${port}`,
     ],
     {
       stdio: ["ignore", "pipe", "ignore"],
@@ -145,9 +249,14 @@ function forward(c, pod, port) {
     child.stdout.on("data", (chunk) => {
       output = (output + chunk).slice(-512);
 
-      if (output.includes(`Forwarding from 127.0.0.1:${port} -> ${port}`)) {
+      const match = /^Forwarding from 127\.0\.0\.1:(\d{1,5}) -> (\d{1,5})\r?\n/m.exec(output);
+      if (!match || Number(match[2]) !== port) return;
+
+      const bound = Number(match[1]);
+
+      if (bound >= 1024 && bound <= 65535 && (!local || bound === local)) {
         clearTimeout(timeout);
-        resolve();
+        resolve(bound);
       }
     });
     closed.then(() => {
@@ -173,10 +282,10 @@ function remove(c, job) {
   ]);
 }
 
-export async function withHeadlamp(c, port, use) {
+export async function withHeadlamp(c, port, use, bridge) {
+  if (bridge) assert(c.s.disposable && typeof use === "function");
   prepare(c, port);
   const name = "tf-headlamp-" + random(6);
-  const tokenFile = join(c.dir, name + ".token");
   const url = `http://127.0.0.1:${port}`;
   const { promise: stopped, resolve: stop } = Promise.withResolvers();
   let job,
@@ -192,26 +301,40 @@ export async function withHeadlamp(c, port, use) {
     const pod = await serverPod(c, job);
     const operator = grant(c, pod);
 
-    tunnel = forward(c, pod, port);
-    await tunnel.ready;
-    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) });
+    // На одноразовом стенде оба конца SSH находятся на одной машине.
+    // Внешний порт должен совпадать с портом Headlamp для проверки Host.
+    tunnel = forward(c, pod, port, bridge ? "" : port);
+    const local = await tunnel.ready;
 
-    await response.body?.cancel();
-    assert(response.ok, "Headlamp не отвечает");
-    writeToken(c, operator, tokenFile);
-    written = true;
-    if (use) return await use({ url, tokenFile, operator });
-    console.log(`Headlamp: ${url} · namespace ${c.s.namespace}`);
-    console.log(
-      `Токен для входа: ${tokenFile} (файл 0600). Завершение: Ctrl+C или через 30 минут.`,
-    );
-    await Promise.race([stopped, tunnel.closed]);
+    const connect = async () => {
+      const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) });
+
+      await response.body?.cancel();
+      assert(response.ok, "Headlamp не отвечает");
+      const tokenFile = writeToken(c, name, operator);
+
+      written = true;
+      if (use) return await use({ url, tokenFile, operator });
+      console.log(`Headlamp: ${url} · namespace ${c.s.namespace}`);
+      console.log(
+        `Токен для входа: ${tokenFile} (файл 0600). Завершение: Ctrl+C или через 30 минут.`,
+      );
+      await Promise.race([stopped, tunnel.closed]);
+    };
+
+    if (bridge) return await bridge(c, port, local, connect);
+
+    return await connect();
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     tunnel?.stop();
-    if (written) rmSync(tokenFile, { force: true });
-    if (job) remove(c, job);
-    await tunnel?.closed;
+
+    try {
+      if (written) removeToken(c, name, false);
+    } finally {
+      if (job) remove(c, job);
+      await tunnel?.closed;
+    }
   }
 }

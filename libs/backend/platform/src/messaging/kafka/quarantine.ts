@@ -19,7 +19,7 @@ export type FailedRecord = {
 };
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 
-function digest(key: Buffer | null, value: Buffer | null, headers: string[][]) {
+export function digest(key: Buffer | null, value: Buffer | null, headers: string[][]) {
   return sha(JSON.stringify([key?.toString("base64"), value?.toString("base64"), headers]));
 }
 
@@ -128,6 +128,7 @@ export async function redrive(url: string, auth: BrokerAccess, caseId: string, a
         WHERE case_id = $1
           AND q.expires_at > clock_timestamp()
           AND reconciled_at IS NULL
+          AND replaced_by IS NULL
       `,
       [caseId],
     );

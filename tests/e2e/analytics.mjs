@@ -210,6 +210,17 @@ export async function browser(f, revoke, integrity) {
     await a.goto(link(org));
     await hasSale(a);
     await integrity({
+      async outside() {
+        await a.reload();
+        const card = summary(a);
+
+        await card.getByText("100,00 %", { exact: true }).waitFor();
+        await card.getByText(/В аналитике есть пропуски/).waitFor();
+        assert.doesNotMatch(
+          await card.innerText(),
+          /за период неполны|Недостаточно данных для расчёта доли/,
+        );
+      },
       async convergence(complete) {
         await a.reload();
         await summary(a)
@@ -220,10 +231,10 @@ export async function browser(f, revoke, integrity) {
           .waitFor();
 
         if (complete) {
-          assert.doesNotMatch(await summary(a).innerText(), /Данные за период неполны/);
+          assert.doesNotMatch(await summary(a).innerText(), /В аналитике есть пропуски/);
         } else {
           await summary(a)
-            .getByText(/Данные за период неполны/)
+            .getByText(/Недостаточно данных для расчёта доли/)
             .waitFor();
           assert.doesNotMatch(await summary(a).innerText(), /2 из 1|200,00 %/);
         }
@@ -247,7 +258,11 @@ export async function browser(f, revoke, integrity) {
 
             await card.getByText(label, { exact: true }).waitFor();
             await card.getByText(value, { exact: true }).waitFor();
-            assert.doesNotMatch(await card.innerText(), /Данные за период неполны/);
+            assert.doesNotMatch(
+              await card.innerText(),
+              /В аналитике есть пропуски|Недостаточно данных для расчёта доли/,
+            );
+            if (!who) await card.getByText(/Нет участия в проданных лотах/).waitFor();
           } finally {
             await context.close();
           }

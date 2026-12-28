@@ -94,6 +94,8 @@ export async function readPage(
   db: Client,
   cursor: string | null,
   size: number,
+  selected?: string[],
+  reconstructed?: Set<string>,
 ): Promise<ArchivePart> {
   const { rows: lots } = await db.query<Lot>(
     `
@@ -119,6 +121,7 @@ export async function readPage(
       JOIN organizations o ON o.id = a.seller_org_id
       JOIN categories c ON c.id = a.category_id
       WHERE a.published_at IS NOT NULL
+        AND ($3::uuid[] IS NULL OR a.id = ANY ($3))
         AND (
           $1::uuid IS NULL
           OR a.id > $1
@@ -126,7 +129,7 @@ export async function readPage(
       ORDER BY a.id
       LIMIT $2
     `,
-    [cursor, size],
+    [cursor, size, selected],
   );
   const ids = [lots.map((l) => l.id)];
   const events: IntegrationEvent[] = [];
@@ -177,8 +180,14 @@ export async function readPage(
   );
   const { rows: journal } = await db.query(
     `
-      SELECT e.payload, d.status
+      SELECT
+        e.payload, d.status, e.event_id, e.event_type, e.schema_version,
+        e.occurred_at, e.aggregate_id, e.aggregate_version::text, e.stream,
+        e.partition_key, e.business_ref, e.stream_seq::text,
+        (row_number() OVER (PARTITION BY e.stream, e.partition_key ORDER BY e.aggregate_version))::text AS seq,
+        count(*) OVER (PARTITION BY e.stream, e.partition_key) = s.last_seq AS complete
       FROM integration_events e
+      LEFT JOIN event_sequences s USING (stream, partition_key)
       LEFT JOIN event_deliveries d ON d.event_id = e.event_id
         AND d.destination = 'kafka'
       WHERE e.aggregate_id = ANY ($1)
@@ -192,6 +201,22 @@ export async function readPage(
 
   for (const row of journal) {
     const event = validateEvent(row.payload);
+    const route = routing(event);
+    if (
+      !row.complete ||
+      row.seq !== row.stream_seq ||
+      row.event_id !== event.eventId ||
+      row.event_type !== event.eventType ||
+      row.schema_version !== event.schemaVersion ||
+      row.aggregate_id !== event.auctionId ||
+      row.aggregate_version !== event.aggregateVersion ||
+      row.occurred_at.toISOString() !== event.occurredAt ||
+      row.partition_key !== route.partitionKey ||
+      row.stream !== route.stream ||
+      row.business_ref !== route.businessRef ||
+      recorded.has(key(event))
+    )
+      throw Error("JOURNAL_DISAGREEMENT");
     if (!row.status) throw Error("MISSING_DELIVERY");
     if (row.status !== "published") part.pending.push(event.eventId);
     recorded.set(key(event), event);
@@ -307,6 +332,8 @@ export async function readPage(
         const k = key(draft);
         const found = recorded.get(k);
         const event = { ...draft, eventId: found?.eventId ?? v5(k, namespace) };
+        if (!found && eventType !== "AuctionSearchDocumentChanged")
+          reconstructed?.add(event.eventId);
         if (found && !isDeepStrictEqual(event, found)) throw Error("FACT_CONFLICT");
         recorded.delete(k);
         events.push(found ?? event);

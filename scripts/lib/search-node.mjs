@@ -1,20 +1,50 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync, unlinkSync, chmodSync } from "node:fs";
+import { mkdirSync, writeFileSync, unlinkSync, chmodSync, lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
 export const image =
   "opensearchproject/opensearch:3.5.0@sha256:dbb01641baadae5104e18acd888bf05e8fdd9af3567fd30624a76ba3e5a31dec";
-const root = "/usr/share/opensearch/config";
 
-export function mounts(directory) {
-  return [
-    `${resolve("infra/opensearch/opensearch.yml")}:${root}/opensearch.yml:ro`,
-    `${resolve("infra/opensearch/roles_mapping.yml")}:${root}/opensearch-security/roles_mapping.yml:ro`,
-    `${directory}/users.yml:${root}/opensearch-security/internal_users.yml:ro`,
-    ...["ca.pem", "node.pem", "node-key.pem"].map(
-      (name) => `${directory}/${name}:${root}/${name}:ro`,
-    ),
-  ];
+// Файлы читает их владелец на хосте. В том их записывает штатный пользователь
+// образа: UID этих двух пользователей на CI и локально могут различаться.
+export function prepareConfig(directory, args, env) {
+  const files = ["ca.pem", "node.pem", "node-key.pem", "users.yml"];
+
+  for (const file of files) {
+    const stat = lstatSync(resolve(directory, file));
+    if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600)
+      throw Error(`Небезопасный файл OpenSearch: ${file}`);
+  }
+
+  const input = execFileSync("tar", [
+    "-cf",
+    "-",
+    "-C",
+    directory,
+    ...files,
+    "-C",
+    resolve("infra/opensearch"),
+    "opensearch.yml",
+    "roles_mapping.yml",
+  ]);
+  // Только у инициализатора Compose на месте data смонтирован отдельный том CA.
+  // Секреты передаются через stdin, в аргументах команды их нет.
+  const install = `
+    umask 077
+    test "$(id -u)" != 0
+    tmp=$(mktemp -d)
+    tar --no-same-owner -xf - -C "$tmp"
+    install -C -m 600 "$tmp"/{ca.pem,node.pem,node-key.pem,opensearch.yml} config/
+    install -C -m 600 "$tmp/users.yml" config/opensearch-security/internal_users.yml
+    install -C -m 600 "$tmp/roles_mapping.yml" config/opensearch-security/
+    install -C -m 600 "$tmp/ca.pem" data/ca.pem
+    if [ ! -f config/opensearch.keystore ]; then
+      bin/opensearch-keystore create
+    fi
+    chmod 600 config/opensearch.keystore
+  `;
+
+  execFileSync("docker", [...args, install], { env, input, stdio: "pipe" });
 }
 
 // Private test PKI. The CA key is never mounted and is removed after issuance.

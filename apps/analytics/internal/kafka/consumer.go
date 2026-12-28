@@ -20,6 +20,7 @@ type Sink interface {
 type Incidents interface {
 	Store(context.Context, string, *kgo.Record) error
 	Applied(context.Context, string, string, string) error
+	Progress(context.Context, []*kgo.Record, []*kgo.Record) error
 }
 type Consumer struct {
 	Sink      Sink
@@ -189,6 +190,14 @@ func (c *Consumer) process(ctx context.Context, cl *kgo.Client, group string, ro
 	}
 	if id, gen := cl.GroupMetadata(); c.lost.Load() || id != member || gen != epoch {
 		return errors.New("STALE_ASSIGNMENT")
+	}
+	if c.Incidents != nil {
+		if err := c.Incidents.Progress(ctx, rows, last); err != nil {
+			return errors.New("PROGRESS_NOT_RECORDED")
+		}
+		if id, gen := cl.GroupMetadata(); c.lost.Load() || id != member || gen != epoch {
+			return errors.New("STALE_ASSIGNMENT")
+		}
 	}
 	err := cl.CommitRecords(ctx, last...)
 	c.observe("commit", err == nil)

@@ -1,10 +1,52 @@
+import { isDeepStrictEqual } from "node:util";
+import type { IntegrationEvent } from "@tradeflow/contracts/events";
 import type { Client } from "pg";
 import { verifyGeneration } from "./generation";
+import type { Replacement } from "./replacement";
+import { readPage } from "./legacy";
 import type { BrokerAccess } from "../kafka";
+
+const limit = 32 << 20;
+const batch = 250;
+
+// Повторно строим историю из outbox, торговых таблиц и журнала на одном
+// снимке. Внешних обращений внутри транзакции нет.
+async function history(db: Client, ids: string[], generation?: string) {
+  const events: IntegrationEvent[] = [];
+  const restored = new Set<string>();
+  let bytes = 0;
+
+  for (let i = 0; i < ids.length; i += batch) {
+    const keys = ids.slice(i, i + batch);
+    const part = await readPage(db, null, batch, keys, restored);
+    if (part.baseline.length || part.lots.length !== keys.length)
+      throw Error("ANALYTICS_UNKNOWN_HISTORY");
+
+    for (const event of part.events) {
+      if (event.eventType === "AuctionSearchDocumentChanged") continue;
+      bytes += Buffer.byteLength(JSON.stringify(event));
+      if (bytes > limit) throw Error("ANALYTICS_REFERENCE_TOO_LARGE");
+      events.push(event);
+    }
+  }
+
+  if (restored.size) {
+    if (!generation) throw Error("ANALYTICS_UNKNOWN_HISTORY");
+
+    const provenance = await db.query(
+      `SELECT archived_events FROM projection_runs WHERE consumer = 'analytics' AND generation = $1`,
+      [generation],
+    );
+    const trusted = new Set(provenance.rows[0]?.archived_events);
+    if ([...restored].some((id) => !trusted.has(id))) throw Error("ANALYTICS_UNKNOWN_HISTORY");
+  }
+
+  return events;
+}
 
 // The reference is deliberately independent of the event log and read models.
 // Amounts are text all the way to the offline verifier, including SQL sums.
-async function reference(db: Client) {
+async function reference(db: Client, generation: string) {
   const bids = await db.query(`
     SELECT
       b.id,
@@ -129,6 +171,11 @@ async function reference(db: Client) {
   `);
 
   return {
+    events: await history(
+      db,
+      lots.rows.map((row) => row.id),
+      generation,
+    ),
     bids: bids.rows,
     deals: deals.rows,
     lots: lots.rows,
@@ -137,15 +184,95 @@ async function reference(db: Client) {
   };
 }
 
+type Reconciliation = {
+  counts: Record<string, number>;
+  proof: { version: number; observed: number; additional: IntegrationEvent[] };
+};
+
+// Формат внутреннего контракта Go содержит также нулевые поля остальных
+// вариантов события. Сравниваем всю запись, включая эти поля.
+function canonical(event: IntegrationEvent) {
+  return {
+    ...event,
+    data: {
+      snapshot: null,
+      bidId: "",
+      ordinal: 0,
+      bidderOrgId: "",
+      amountMinor: "",
+      acceptedAt: "",
+      previousEndsAt: "",
+      closedAt: "",
+      winningBidId: null,
+      dealId: "",
+      sellerOrgId: "",
+      buyerOrgId: "",
+      settledAt: "",
+      recordedAt: "",
+      document: null,
+      ...event.data,
+    },
+  };
+}
+
+async function confirmAdditional(
+  db: Client,
+  required: IntegrationEvent[],
+  extra: IntegrationEvent[],
+) {
+  const seen = new Set(required.map((event) => event.eventId));
+  const ids = new Set<string>();
+  const last = new Map<string, bigint>();
+
+  for (const event of extra) {
+    if (
+      !event ||
+      typeof event.eventId !== "string" ||
+      seen.has(event.eventId) ||
+      typeof event.auctionId !== "string" ||
+      !/^[0-9a-f-]{36}$/.test(event.auctionId) ||
+      typeof event.aggregateVersion !== "string" ||
+      !/^[1-9]\d{0,18}$/.test(event.aggregateVersion)
+    )
+      throw Error("ANALYTICS_BAD_PROOF");
+    seen.add(event.eventId);
+    ids.add(event.auctionId);
+    const version = BigInt(event.aggregateVersion);
+    if (version > (last.get(event.auctionId) ?? 0n)) last.set(event.auctionId, version);
+  }
+
+  if (!ids.size) return 0;
+
+  await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  await db.query("SET LOCAL transaction_timeout = '1min'");
+  const events = await history(db, [...ids]);
+
+  await db.query("COMMIT");
+  const actual = new Map(events.map((event) => [event.eventId, canonical(event)]));
+
+  // Новые записи после чтения ClickHouse не входят в срез. Но у наблюдаемой
+  // версии должны быть все предшественники, включая пару закрытие/сделка.
+  for (const event of events)
+    if (BigInt(event.aggregateVersion) <= last.get(event.auctionId)! && !seen.has(event.eventId))
+      throw Error("ANALYTICS_INCOMPLETE_HISTORY");
+
+  for (const event of extra)
+    if (!isDeepStrictEqual(actual.get(event.eventId), event))
+      throw Error("ANALYTICS_UNCONFIRMED_FACT");
+
+  return Math.ceil(ids.size / batch);
+}
+
 export async function verifyAnalytics(
   url: string,
   auth: BrokerAccess,
   generation: string,
   check: (
     expected: Awaited<ReturnType<typeof reference>> & { live?: boolean; eventIds?: string[] },
-  ) => Promise<Record<string, number>>,
+  ) => Promise<Reconciliation>,
   activate = false,
   live = false,
+  request?: Replacement,
 ) {
   if (!/^g[0-9]{1,16}$/.test(generation)) throw Error("BAD_GENERATION");
 
@@ -154,17 +281,36 @@ export async function verifyAnalytics(
     auth,
     "analytics",
     generation,
-    reference,
-    async (expected, _db, eventIds) => {
+    (db) => reference(db, generation),
+    async (expected, db, eventIds) => {
       const counts = Object.fromEntries(Object.entries(expected).map(([k, v]) => [k, v.length]));
-      const result = await check(live ? { ...expected, live: true, eventIds } : expected);
-      if (!result || Object.entries(counts).some(([key, n]) => result[key] !== n))
-        throw Error("ANALYTICS_MISMATCH");
+      const input = live ? { ...expected, live: true, eventIds } : expected;
+      if (Buffer.byteLength(JSON.stringify(input)) > limit)
+        throw Error("ANALYTICS_REFERENCE_TOO_LARGE");
 
-      return result;
+      const result = await check(input);
+      if (!result || !isDeepStrictEqual(counts, result.counts)) throw Error("ANALYTICS_MISMATCH");
+
+      const proof = result.proof;
+      if (
+        !proof ||
+        proof.version !== 1 ||
+        !Array.isArray(proof.additional) ||
+        !isDeepStrictEqual(Object.keys(proof).sort(), ["additional", "observed", "version"]) ||
+        !isDeepStrictEqual(Object.keys(result).sort(), ["counts", "proof"]) ||
+        proof.observed !== counts.events + proof.additional.length ||
+        (!live && proof.additional.length) ||
+        Buffer.byteLength(JSON.stringify(result)) > limit
+      )
+        throw Error("ANALYTICS_BAD_PROOF");
+
+      const batches = await confirmAdditional(db, expected.events, proof.additional);
+
+      return { ...counts, additional: proof.additional.length, batches };
     },
     activate,
     undefined,
     live,
+    request,
   );
 }

@@ -119,7 +119,7 @@ function stage(c, { action, parent, target }) {
     action === "pause"
       ? `sed -i 's/^  "paused": false$/  "paused": true/' '${environment}'
 git add -- '${environment}'`
-      : action === "revert" || action === "resume"
+      : ["revert", "resume", "recover"].includes(action)
         ? revert(c, parent, target.revision)
         : writeFiles(c, target);
 
@@ -140,15 +140,20 @@ ${change}
 ${parent ? "if git diff --cached --quiet; then exit 1; fi" : ""}`;
 }
 
-export function prepare(c, action, target) {
+export function prepare(c, action, target, details = {}) {
   c.guard();
-  assert(["initial", "release", "revert", "pause", "resume"].includes(action));
-  const parent = c.s.pauseRevision ?? c.s.release?.revision ?? null;
+  assert(["initial", "release", "revert", "pause", "resume", "recover"].includes(action));
+  const parent =
+    action === "recover"
+      ? details.failed.revision
+      : (c.s.pauseRevision ?? c.s.release?.revision ?? null);
   const current = head(c);
 
   assert.equal(current?.revision ?? null, parent, "Посторонний HEAD в Git стенда");
+  if (action === "recover") confirmHead(c, details.failed, current);
+
   const id = random(12);
-  const intent = { id, action, target, parent, phase: "prepared" };
+  const intent = { ...details, id, action, target, parent, phase: "prepared" };
 
   intent.tree = exec(
     c,
@@ -194,7 +199,7 @@ export function publish(c, intent) {
 
   assert.match(id, /^[a-f0-9]{24}$/);
   assert.match(tree, oid);
-  assert(["initial", "release", "revert", "pause", "resume"].includes(action));
+  assert(["initial", "release", "revert", "pause", "resume", "recover"].includes(action));
 
   if (needsCommit(c, intent)) {
     exec(

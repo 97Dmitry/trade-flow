@@ -29,6 +29,7 @@ export function parseArgs([command, ...args]) {
       "status",
       "smoke",
       "rollback",
+      "recover-git",
       "down",
       "gitops",
       "backup",

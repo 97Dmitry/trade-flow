@@ -58,15 +58,17 @@ export async function startSearch(host: string, port: number) {
     { logger: false, abortOnError: false },
   );
   const stop = await workerMetrics();
+  let closing: Promise<void> | undefined;
 
   await app.listen(port, host);
 
   return {
     address: await app.getUrl(),
-    async close() {
-      await app.close();
-      await snapshots.close();
-      await Promise.all([node.close(), stop()]);
+    close() {
+      return (closing ??= (async () => {
+        await Promise.all([app.close(), snapshots.close()]);
+        await Promise.all([node.close(), stop()]);
+      })());
     },
   };
 }

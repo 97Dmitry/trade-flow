@@ -170,7 +170,14 @@ async function rig(action, existing, documents) {
           },
           crash,
         );
-      const verify = (activate = false, transform = (v) => v, live = false) =>
+      const verify = (
+        activate = false,
+        transform = (v) => v,
+        live = false,
+        replacement,
+        loseReply = false,
+        intent,
+      ) =>
         verifySearch(
           db,
           auth,
@@ -178,20 +185,31 @@ async function rig(action, existing, documents) {
           async (events) => reconcile(admin, gen, await transform(events), live),
           activate
             ? {
+                ...intent,
                 read: () => currentAlias(admin),
-                move: (previous) => switchAlias(admin, gen, previous ? physical(previous) : null),
+                move: async (previous) => {
+                  await switchAlias(admin, gen, previous ? physical(previous) : null);
+                  if (loseReply) throw Error("REPLY_LOST");
+                },
               }
             : undefined,
           live ? async (pairs) => confirmDocuments(pairs) : undefined,
+          replacement,
         );
       const result = {
         index,
+        gen,
+        control: new ProjectionClient(control.address, secret, "search", group),
         group,
         start,
         verify,
         lag: async () =>
           groupLag(kafka, group, await partitionVector(kafka, projectionTopics("search"))),
         fence: () => waitForFence(db, auth, "search", group, path, hash, 45000),
+        repeat: () =>
+          bootstrapData(db, auth, "search", gen, path, hash, async () =>
+            assert.fail("replayed an imported archive"),
+          ),
         read: async (id) => (await admin.request("GET", `/${index}/_doc/${id}`))._source,
       };
 
@@ -234,13 +252,14 @@ async function rig(action, existing, documents) {
     const port = randomInt(37000, 40500);
     const SEARCH_API_KEY = password();
     const address = "http://127.0.0.1:" + port;
-    const reader = child("main", {
-      ...os.env("reader"),
-      SEARCH_API_KEY,
-      SEARCH_STATUS_KEY: statusSecret,
-      SEARCH_HOST: "127.0.0.1",
-      SEARCH_PORT: String(port),
-    });
+    const startReader = () =>
+      child("main", {
+        ...os.env("reader"),
+        SEARCH_API_KEY,
+        SEARCH_STATUS_KEY: statusSecret,
+        SEARCH_HOST: "127.0.0.1",
+        SEARCH_PORT: String(port),
+      });
 
     Object.assign(process.env, {
       SEARCH_API_KEY,
@@ -248,17 +267,21 @@ async function rig(action, existing, documents) {
       SEARCH_URL: address,
       CATALOG_ENGINE: "shadow",
     });
-    await until(async () => {
-      if (reader.exitCode !== null) throw Error("Search did not start");
+    let reader = startReader();
+    const ready = () =>
+      until(async () => {
+        if (reader.exitCode !== null) throw Error("Search did not start");
 
-      const res = await fetch(address + "/internal/v1/auctions/search", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      }).catch(() => null);
+        const res = await fetch(address + "/internal/v1/auctions/search", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        }).catch(() => null);
 
-      return res?.status === 401;
-    }, "reader auth");
+        return res?.status === 401;
+      }, "reader auth");
+
+    await ready();
     const { candidates } = api("./dist/http/search/search-client.js");
     const lookup = (query, time = f.start) =>
       candidates(
@@ -300,7 +323,14 @@ async function rig(action, existing, documents) {
       admin,
       publish,
       logs,
-      reader,
+      get reader() {
+        return reader;
+      },
+      async rotate() {
+        assert.deepEqual(await reader.stop(), [0, null]);
+        reader = startReader();
+        await ready();
+      },
       generations,
       draft,
     }).catch((e) => {

@@ -29,7 +29,10 @@ if (command === "up") {
     analytics(s, "switch", id);
   }
 
-  if (s.search && (!s.search.active || s.search.pending)) {
+  if (s.analytics?.pending) analytics(s, "replace", { ...s.analytics.pending, action: "apply" });
+
+  if (s.search?.pending?.hash) search(s, "replace", { ...s.search.pending, action: "apply" });
+  else if (s.search && (!s.search.active || s.search.pending)) {
     const id = s.search.pending?.to ?? s.search.known[0] ?? search(s, "rebuild");
 
     search(s, "switch", id);
@@ -39,9 +42,9 @@ if (command === "up") {
   if (s.analytics) console.log("Аналитика:", s.analytics);
 
   if (s.search) {
-    const { engine, active, previous, known } = s.search;
+    const { engine, active, previous, known, pending } = s.search;
 
-    console.log("Поиск:", { engine, active, previous, known });
+    console.log("Поиск:", { engine, active, previous, known, pending });
   }
 
   events(s, "status", []);

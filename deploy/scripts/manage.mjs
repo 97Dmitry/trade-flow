@@ -1,6 +1,17 @@
+import { openSync, closeSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { create, open, parseArgs } from "./cluster.mjs";
 import { candidate, deploy, down, estimate, rollback, smoke, status, up } from "./release.mjs";
-import { application, gitops, pauseGit, revertGit, stateOf, updateGit } from "./gitops.mjs";
+import {
+  application,
+  gitops,
+  pauseGit,
+  recoverGit,
+  recoveryStatus,
+  revertGit,
+  stateOf,
+  updateGit,
+} from "./gitops.mjs";
 import { verifiedBackup } from "./backup.mjs";
 import { report } from "./report.mjs";
 import { withHeadlamp } from "./headlamp-session.mjs";
@@ -9,10 +20,23 @@ const opts = parseArgs(process.argv.slice(2));
 
 if (opts.command === "budget") console.log(JSON.stringify(estimate(opts), null, 2));
 else {
-  const c = ["up", "gitops"].includes(opts.command)
+  let c = ["up", "gitops"].includes(opts.command)
     ? create({ ...opts, mode: opts.command === "up" ? "helm" : "gitops" })
     : open();
   const viaGit = c.s.mode === "gitops";
+  let fd;
+
+  if (!["status", "headlamp"].includes(opts.command)) {
+    // Блокируем каталог, поскольку state.json сохраняется через rename.
+    fd = openSync(c.dir, "r");
+    const lock = spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", fd] });
+    if (lock.status !== 0) throw Error("Не получена блокировка стенда (flock)");
+
+    const current = open();
+    if (current.s.id !== c.s.id || current.s.mode !== c.s.mode)
+      throw Error("Сменился владелец стенда");
+    c = current;
+  }
 
   try {
     switch (opts.command) {
@@ -37,6 +61,9 @@ else {
         if (viaGit) await revertGit(c);
         else await rollback(c);
         break;
+      case "recover-git":
+        await recoverGit(c);
+        break;
       case "backup":
         await verifiedBackup(c);
         break;
@@ -53,7 +80,19 @@ else {
             phase: c.s.pendingGit.phase,
             revision: c.s.pendingGit.revision,
           };
-        if (viaGit && c.s.release) current.argo = stateOf(application(c));
+
+        if (viaGit) {
+          current.recovery = recoveryStatus(c);
+
+          if (c.s.release) {
+            try {
+              current.argo = stateOf(application(c));
+            } catch {
+              current.argo = { phase: "Unknown" };
+            }
+          }
+        }
+
         console.log(JSON.stringify(current, null, 2));
         break;
       }
@@ -73,5 +112,7 @@ else {
     }
 
     throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }

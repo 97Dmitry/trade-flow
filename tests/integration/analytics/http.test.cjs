@@ -1,5 +1,7 @@
 const { round } = require("../../support/platform-round.cjs");
-const { clickhouse } = require("../../support/clickhouse.cjs");
+const { clickhouse, binary } = require("../../support/clickhouse.cjs");
+const { spawn } = require("node:child_process");
+const { createInterface } = require("node:readline");
 const { api } = require("../../support/apps.cjs");
 const assert = require("node:assert/strict");
 const { randomUUID, randomInt } = require("node:crypto");
@@ -163,6 +165,10 @@ async function partial(f, ch, events) {
   assert.equal(data.seller.nearDeadlinePercent, null);
   assert.equal(meta.freshness, "incomplete");
   assert.ok(meta.gaps.includes("MISSING_DEADLINE"));
+  const summary = await f.request(1, "/analytics/summary?" + period(f.start, f.start + 180000));
+
+  assert.equal(summary.data.winRatePercent, 100);
+  assert.equal(summary.data.winRateStatus, "confirmed");
   console.log("AN-08: previous deadlines unavailable for 3/3, percentage null");
 }
 
@@ -244,9 +250,87 @@ async function revoke(f) {
   console.log("AN-05: role changed before delivery, 403 and no second service call");
 }
 
+async function revisionBarrier(ch, org, deliver) {
+  const child = spawn(binary("summary-test"), ["-test.run=^TestRevisionBarrier$"], {
+    env: { ...ch.credentials("g0001", "reader"), TF_RUN: process.env.TF_RUN, TF_SUMMARY_ORG: org },
+    timeout: 30000,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const done = once(child, "exit");
+  const lines = createInterface({ input: child.stdout });
+  let delivered = false;
+
+  try {
+    for await (const line of lines) {
+      if (line === "DELIVER") {
+        assert(!delivered);
+        deliver();
+        delivered = true;
+        child.stdin.end("DONE\n");
+      } else if (line.includes("integrity_test.go:")) console.log(line);
+    }
+
+    assert.deepEqual(await done, [0, null]);
+    assert(delivered);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
+}
+
+async function scoped(f, signal, ch, duplicateLot, put, settled, outside) {
+  const edge = Date.parse("2025-02-01T00:00:00.000Z");
+  const shifted = (reverse, time) =>
+    JSON.parse(JSON.stringify(duplicateLot(reverse)), (_, v) =>
+      typeof v === "string" && /^\d{4}-.+Z$/.test(v) ? iso(Date.parse(v) - settled + time) : v,
+    );
+  const january = shifted(false, edge - 1);
+  const february = shifted(true, edge);
+  const missing = february.find((e) => e.data.ordinal === 2);
+  const sale = february.find((e) => e.eventType === "DealSettled");
+  const read = (who, from, to) => f.request(who, "/analytics/summary?" + period(from, to));
+  const jan = () => read(1, edge - 1, edge);
+  const both = () => read(1, edge - 1, edge + 1);
+
+  assert.equal(missing.data.bidderOrgId, f.accounts[1].orgId);
+  put(january);
+  put(february.filter((e) => e !== missing && e !== sale));
+  assert.equal((await jan()).data.winRatePercent, null);
+  put([sale]);
+  const begin = performance.now();
+  const first = await jan();
+  const cold = performance.now() - begin;
+  const warm = performance.now();
+
+  for (let i = 0; i < 10; i++) await jan();
+  console.log("AN-03 scoped timing", { cold, warmMean: (performance.now() - warm) / 10 });
+  assert.equal(first.meta.freshness, "incomplete");
+  assert.equal(first.data.winRatePercent, 100);
+  assert.equal(first.data.winRateStatus, "confirmed");
+  assert.equal((await read(2, edge - 1, edge)).data.winRatePercent, 0);
+  assert.equal((await read(0, edge - 1, edge + 1)).data.winRateStatus, "none");
+  assert.throws(() => ch.control("g0001", "verify"));
+  const partial = await both();
+
+  assert.equal(partial.data.winRatePercent, null);
+  assert.equal(partial.data.winRateStatus, "incomplete");
+  await outside();
+  await revisionBarrier(ch, f.accounts[1].orgId, () => put([sale]));
+
+  for (const reason of ["RANGE_LOST", "QUARANTINE"]) {
+    signal.gaps = [reason];
+    assert.equal((await jan()).data.winRateStatus, "incomplete");
+  }
+
+  signal.gaps = [];
+  put([missing, missing]);
+  assert.equal((await both()).data.winRatePercent, 50);
+  assert.equal((await read(1, edge, edge + 1)).data.winRatePercent, 0);
+  assert.equal((await jan()).meta.freshness, "caught_up");
+}
+
 // Контролируем только сигнал доставки: запросы проходят через настоящие NestJS,
 // Go и ClickHouse. До явного put недостающие сообщения доставиться не могут.
-async function integrity(f, ch, events, signal, { convergence, rates }) {
+async function integrity(f, ch, events, signal, { convergence, rates, outside }) {
   const settled = Date.parse(events.find((e) => e.eventType === "DealSettled").data.settledAt);
   const q = period(settled, settled + 1);
   const path = "/analytics/summary?" + q;
@@ -284,6 +368,7 @@ async function integrity(f, ch, events, signal, { convergence, rates }) {
   };
 
   signal.enabled = true;
+  await scoped(f, signal, ch, duplicateLot, put, settled, outside);
   const second = duplicateLot(false);
   const deal = second.find((e) => e.eventType === "DealSettled");
 
@@ -325,6 +410,18 @@ async function integrity(f, ch, events, signal, { convergence, rates }) {
   }
 
   await rates();
+
+  // Закрытие попадает в окно, а спорная дата расчёта уже за его пределами.
+  const ambiguous = duplicateLot(true);
+  const shifted = ambiguous.find((e) => e.eventType === "DealSettled");
+
+  shifted.occurredAt = shifted.data.settledAt = iso(settled + 1);
+  put(ambiguous);
+  const uncertain = await read();
+
+  assert.equal(uncertain.meta.freshness, "incomplete");
+  assert.equal(uncertain.data.winRatePercent, null);
+  assert.equal(uncertain.data.winRateStatus, "incomplete");
 
   const conflict = structuredClone(deal);
 
@@ -383,7 +480,7 @@ async function main() {
         measuredAt: iso(Date.now()),
         lastVerifiedAt: null,
         lagRecords: signal.lag,
-        gaps: [],
+        gaps: signal.gaps ?? [],
         freshness: signal.lag === "0" ? "caught_up" : "lagging",
       }),
     );
@@ -421,7 +518,15 @@ async function main() {
       () => revoke(f),
       (screen) => integrity(f, ch, events, signal, screen),
     );
-    for (const name of ["reports", "partial", "activity", "outage", "revoke", "integrity"])
+    for (const name of [
+      "reports",
+      "partial",
+      "activity",
+      "outage",
+      "revoke",
+      "integrity",
+      "scoped",
+    ])
       console.log("TF-CHECK tests/integration/analytics/http.test.cjs#" + name);
   } finally {
     control.close();

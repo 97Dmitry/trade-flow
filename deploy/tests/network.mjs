@@ -81,6 +81,120 @@ const query = (c, expression) =>
   get(c, "http://prometheus:9090/api/v1/query?query=" + encodeURIComponent(expression))?.data
     ?.result;
 
+async function workerState(c, count, failure) {
+  return until(
+    `worker: ${count} целей, ${failure}`,
+    () => {
+      const targets = get(c, "http://prometheus:9090/api/v1/targets?state=active")?.data
+        ?.activeTargets;
+      if (!targets || !targets.some((t) => t.labels.job === "api" && t.health === "up")) return;
+
+      const workers = targets.filter((t) => t.labels.job === "worker");
+      if (workers.length !== count) return;
+
+      const up = query(c, 'up{job="worker"}');
+      if (up?.length !== count) return;
+
+      const groups = get(c, "http://prometheus:9090/api/v1/rules?type=alert")?.data?.groups;
+      if (!groups) return;
+
+      const rules = groups.flatMap((g) => g.rules);
+      const missing = rules.filter(
+        (r) => r.name === "TradeFlowRoleMissing" && r.labels.job === "worker",
+      );
+      const down = rules.find((r) => r.name === "TradeFlowScrapeDown");
+
+      assert.equal(missing.length, 1);
+      assert.equal(missing[0].duration, 90);
+      assert(down);
+
+      const alerts = down.alerts?.filter((a) => a.labels.job === "worker") ?? [];
+      if (failure === "down") {
+        if (
+          !up.some((t) => t.value[1] === "0") ||
+          !workers.some((t) => t.health === "down") ||
+          !alerts.some((a) => a.state === "firing")
+        )
+          return;
+      } else if (alerts.length || !up.every((t) => t.value[1] === "1")) return;
+
+      const rule = missing[0];
+      if (failure === "missing") {
+        if (rule.state !== "firing") return;
+        assert.equal(rule.alerts.length, 1);
+        assert(Date.parse(rule.lastEvaluation) - Date.parse(rule.alerts[0].activeAt) >= 90000);
+      } else if (rule.state !== "inactive") return;
+
+      console.log(
+        JSON.stringify({
+          worker: count,
+          up: up.map((t) => t.value[1]),
+          scrape: alerts.map((a) => a.state),
+          missing: rule.state,
+        }),
+      );
+
+      return true;
+    },
+    failure === "missing" ? 430 : 120,
+    3000,
+  );
+}
+
+export async function roleFailure(c) {
+  c.guard();
+  assert(c.s.disposable && c.s.mode === "helm" && c.s.observability && c.s.profile === "core");
+  assert(!c.get("hpa").items.some((h) => h.spec.scaleTargetRef.name === "worker"));
+  const worker = c.get("deployment", "worker");
+  const policy = c.get("networkpolicy", "to-worker-9091");
+
+  assert.equal(worker.spec.replicas, 1);
+  assert.deepEqual(policy.spec.podSelector.matchExpressions[0].values, ["prometheus"]);
+  assert.equal(policy.spec.egress[0].to[0].podSelector.matchLabels.app, "worker");
+
+  function patch(kind, resource, ...ops) {
+    c.guard();
+    c.kube([
+      "patch",
+      kind,
+      resource.metadata.name,
+      "--type=json",
+      "-p",
+      JSON.stringify([{ op: "test", path: "/metadata/uid", value: resource.metadata.uid }, ...ops]),
+    ]);
+  }
+
+  const scale = (value) =>
+    patch("deployment", worker, { op: "replace", path: "/spec/replicas", value });
+
+  try {
+    // Новая реплика даёт отдельное TCP-соединение даже при сохранении старого в conntrack.
+    try {
+      patch("networkpolicy", policy, { op: "replace", path: "/spec/egress", value: [] });
+      scale(2);
+      await workerState(c, 2, "down");
+    } finally {
+      patch("networkpolicy", policy, {
+        op: "add",
+        path: "/spec/egress",
+        value: policy.spec.egress,
+      });
+    }
+
+    await workerState(c, 2, "healthy");
+    scale(1);
+    await workerState(c, 1, "healthy");
+    scale(0);
+    await workerState(c, 0, "missing");
+  } finally {
+    scale(1);
+  }
+
+  await workerState(c, 1, "healthy");
+  await targetsForPods(c);
+  console.log("TF-CHECK deploy/tests/network.mjs#roleFailure");
+}
+
 export async function targetsForPods(c, replicas) {
   assert(c.s.observability);
   const ports = new Map(

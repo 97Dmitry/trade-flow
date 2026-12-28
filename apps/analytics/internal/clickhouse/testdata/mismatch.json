@@ -1,0 +1,15 @@
+{
+  "code": "ANALYTICS_MISMATCH",
+  "conflicts": 12,
+  "gaps": 3,
+  "details": [
+    "bid:032e58fb-987a-4f2a-8995-a10f26c104e2",
+    "control:activity:2024-02-29:92bc13fa-04ea-4b66-b75b-c193effb2f5b",
+    "control:turnover:2025-01-31:equipment",
+    "control:turnover:2025-02:parts",
+    "deal:d5054bb5-18ae-4500-b534-16eae35fc913",
+    "lot:565bce50-fc15-428b-8f2c-84360188e814",
+    "report:92bc13fa-04ea-4b66-b75b-c193effb2f5b"
+  ],
+  "truncated": false
+}

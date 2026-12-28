@@ -315,6 +315,10 @@ export const registry = [
     `${backend}/platform/src/messaging/kafka/positions.ts`,
     "validateVector",
     ["tests/integration/events/recovery.cjs", "lostRange", "pnpm test:events"],
+    architecture(
+      "platform",
+      "EV-09: CLI показывает границу утраченной партиции и скрывает посторонний текст",
+    ),
   ],
   [
     "NT-01",
@@ -361,6 +365,7 @@ export const registry = [
     "apps/analytics/migrations/0002_canonical_views.sql",
     "line:CREATE VIEW IF NOT EXISTS deal_groups AS",
     ["tests/integration/analytics/analytics.test.cjs", "conflicts", "pnpm test:analytics"],
+    ["tests/integration/analytics/http.test.cjs", "scoped", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "integrity", "pnpm test:analytics"],
     [
       "apps/analytics/internal/recovery/client_test.go",
@@ -380,6 +385,7 @@ export const registry = [
     "AN-05",
     "apps/api/src/http/analytics/analytics.controller.ts",
     "AnalyticsController.checked",
+    ["tests/integration/analytics/http.test.cjs", "scoped", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "reports", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "revoke", "pnpm test:analytics"],
     ["tests/integration/analytics/http.test.cjs", "outage", "pnpm test:analytics"],
@@ -396,8 +402,13 @@ export const registry = [
     "verifyAnalytics",
     ["tests/integration/analytics/recovery.test.cjs", "recover", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "dimensions", "pnpm test:analytics"],
+    ["tests/integration/analytics/recovery.test.cjs", "operatorMismatch", "pnpm test:analytics"],
+    architecture("platform", "AN-06: CLI проверяет диагностику Go и скрывает повреждённый ответ"),
+    ["tests/integration/analytics/recovery.test.cjs", "bidirectional", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "closingAtBoundary", "pnpm test:analytics"],
     ["tests/integration/analytics/recovery.test.cjs", "liveAnalytics", "pnpm test:analytics"],
+    ["tests/support/replacement.cjs", "replacement", "pnpm test:analytics"],
+    architecture("platform", "AN-06: повтор замены после обрыва перезапуска читателя"),
   ],
   [
     "AN-07",
@@ -449,11 +460,22 @@ export const registry = [
     "CatalogEngine.list",
     ["tests/e2e/search.mjs", "catalogBrowser", "pnpm test:search"],
     ["tests/integration/search/search.test.cjs", "replay", "pnpm test:search"],
+    ["tests/support/opensearch.cjs", "privateConfig", "pnpm test:search"],
+    architecture(
+      "platform",
+      "SE-05: OpenSearch отклоняет доступный группе ключ узла и символьную ссылку",
+    ),
+    architecture("platform", "SE-05: Compose передаёт клиентам поиска только сертификат CA"),
   ],
   [
     "SE-06",
     "apps/api/src/http/search/catalog-engine.ts",
     "CatalogEngine.indexed",
+    [
+      "apps/search/test/pits.test.cjs",
+      "SE-06: остановка реплики сохраняет выданный PIT и отменяет открытие",
+      "pnpm test:search",
+    ],
     ["tests/integration/search/pages.test.cjs", "pages", "pnpm test:search"],
     ["tests/integration/search/pages.test.cjs", "snapshotBudget", "pnpm test:search"],
     unit(
@@ -481,6 +503,11 @@ export const registry = [
     ["tests/integration/search/pages.test.cjs", "recoverSwitch", "pnpm test:search"],
     ["tests/integration/search/pages.test.cjs", "liveSwitch", "pnpm test:search"],
     ["tests/integration/search/pages.test.cjs", "lostSwitchRange", "pnpm test:search"],
+    ["tests/integration/search/pages.test.cjs", "replaceDamaged", "pnpm test:search"],
+    architecture(
+      "platform",
+      "SE-08: отзыв намерения требует своего UUID и доказанного отсутствия эффекта",
+    ),
   ],
   [
     "SE-09",
@@ -493,6 +520,7 @@ export const registry = [
     "deploy/scripts/render.mjs",
     "render",
     ["deploy/charts/tradeflow/tests/charts.test.mjs", "renderProfiles", "pnpm k8s:check"],
+    ["deploy/charts/tradeflow/tests/charts.test.mjs", "roleAlerts", "pnpm k8s:check"],
   ],
   [
     "KUBE-02",
@@ -522,6 +550,8 @@ export const registry = [
     "line:kind: HorizontalPodAutoscaler",
     ["deploy/tests/scale.mjs", "scale", "pnpm k8s:test:core"],
     ["deploy/tests/network.mjs", "independentSeries", "pnpm k8s:test:core"],
+    ["deploy/tests/network.mjs", "roleFailure", "pnpm k8s:test:core"],
+    ["deploy/tests/promtool.mjs", "promtool", "pnpm k8s:test:core"],
   ],
   [
     "KUBE-06",
@@ -541,6 +571,7 @@ export const registry = [
     "deploy/charts/tradeflow/templates/jobs/schema.yaml",
     "line:helm.sh/hook: pre-install,pre-upgrade",
     ["deploy/tests/upgrade.mjs", "upgrade", "pnpm k8s:test:core"],
+    ["deploy/tests/upgrade.mjs", "pendingUpgrade", "pnpm k8s:test:core"],
   ],
   [
     "KUBE-09",
@@ -548,6 +579,7 @@ export const registry = [
     "sync",
     ["deploy/tests/gitops.mjs", "gitopsRound", "pnpm k8s:test:gitops"],
     ["deploy/tests/gitops.mjs", "resumeOperation", "pnpm k8s:test:gitops"],
+    ["deploy/tests/gitops.mjs", "failedRelease", "pnpm k8s:test:gitops"],
   ],
   [
     "KUBE-10",
@@ -561,7 +593,10 @@ export const registry = [
     "deploy/scripts/headlamp.mjs",
     "operatorAccess",
     ["deploy/tests/headlamp.test.mjs", "operatorPolicy", "pnpm k8s:check"],
+    ["deploy/tests/headlamp.test.mjs", "staleSession", "pnpm k8s:check"],
+    ["deploy/tests/headlamp.mjs", "crash", "pnpm k8s:test:headlamp"],
     ["deploy/tests/headlamp.mjs", "headlampSession", "pnpm k8s:test:headlamp"],
+    ["deploy/tests/headlamp.mjs", "argoHeadlamp", "pnpm k8s:test:gitops"],
   ],
 ];
 

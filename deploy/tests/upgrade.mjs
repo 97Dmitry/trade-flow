@@ -19,6 +19,16 @@ function failingImage(c) {
   assert(parent.startsWith(`tf-${c.s.id}-`));
   const tag = `tf-${c.s.id}-${random(6)}`;
   const image = "tradeflow-cli:" + tag;
+  // Только одноразовый образ с заведомо неуспешной миграцией.
+  const gate = `
+    const timeout = setTimeout(() => process.exit(74), 90000);
+    process.once('SIGUSR2', () => {
+      clearTimeout(timeout);
+      process.argv.splice(1, 0, 'apps/cli/dist/main.js');
+      require('./apps/cli/dist/main.js');
+    });
+    console.log('TF_WAIT_FOR_STATUS');
+  `;
 
   run(
     "docker",
@@ -34,7 +44,7 @@ function failingImage(c) {
       "deploy/tests/migrations",
     ],
     {
-      input: `FROM tradeflow-cli:${parent}\nCOPY 9999_reject.sql /app/db/migrations/9999_reject.sql\n`,
+      input: `FROM tradeflow-cli:${parent}\nCOPY 9999_reject.sql /app/db/migrations/9999_reject.sql\nENTRYPOINT ${JSON.stringify(["node", "-e", gate, "--"])}\n`,
     },
   );
   const web = "tradeflow-web:" + tag;
@@ -48,25 +58,36 @@ function failingImage(c) {
 // Helm выполняется синхронно. Внешний наблюдатель проверяет файл, когда
 // одновременно готовы обе реплики, а не после завершения обновления.
 async function overlap(c, asset, change) {
-  const key = basename(c.dir).slice(".env.tf-kind-".length);
-  const watcher = spawn(
-    process.execPath,
-    ["deploy/tests/observe-web.mjs", key, new URL(asset.url).pathname, asset.sha],
-    {
-      stdio: ["ignore", "inherit", "inherit"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, KUBECONFIG: "/dev/null" },
-    },
+  await observe(
+    c,
+    ["deploy/tests/observe-web.mjs", new URL(asset.url).pathname, asset.sha],
+    change,
   );
+}
+
+async function observe(c, [script, ...args], change) {
+  const key = basename(c.dir).slice(".env.tf-kind-".length);
+  const watcher = spawn(process.execPath, [script, key, ...args], {
+    stdio: ["ignore", "inherit", "inherit"],
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, KUBECONFIG: "/dev/null" },
+  });
   const result = once(watcher, "exit");
 
   try {
     await change(c);
     const [code] = await result;
 
-    assert.equal(code, 0, "Не подтверждена загрузка JS при пересечении версий");
+    assert.equal(code, 0, `Не прошло наблюдение: ${script}`);
   } finally {
     if (watcher.exitCode === null) watcher.kill();
   }
+}
+
+export async function pendingUpgrade(c, tag) {
+  await observe(c, ["deploy/tests/observe-helm.mjs", tag], () =>
+    assert.rejects(deploy(c), /helm:/),
+  );
+  console.log("TF-CHECK deploy/tests/upgrade.mjs#pendingUpgrade");
 }
 
 export async function webUpgrade(c, session, prior, before, foreign) {
@@ -103,7 +124,7 @@ export async function upgrade(c, session, foreign) {
   const bad = failingImage(c);
 
   c.s.candidate = bad;
-  await assert.rejects(deploy(c), /helm:/);
+  await pendingUpgrade(c, bad.tag);
   assert.equal(revision(c), prior.revision + 2, "--atomic уже восстановил предыдущий выпуск");
   assert.equal(c.s.transition, undefined);
   const hook = c.get("job", "schema-migrate");

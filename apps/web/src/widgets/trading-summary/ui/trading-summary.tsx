@@ -36,6 +36,8 @@ export function TradingSummary({
           ],
         ]}
       />
+      {d.winRateStatus === "none" && <p>Нет участия в проданных лотах за выбранный период.</p>}
+      {d.winRateStatus === "incomplete" && <p>Недостаточно данных для расчёта доли побед.</p>}
       {!d.purchases.count && !d.sales.count && (
         <p>За выбранный период у компании нет завершённых сделок.</p>
       )}

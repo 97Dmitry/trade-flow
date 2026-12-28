@@ -38,7 +38,9 @@ function decode(raw: string): Snapshot {
 // A continuation is carried by the API's sealed cursor. The timer on the
 // opening process is only for cleanup; another replica may serve a retry.
 export class CatalogSnapshots {
-  private readonly timers = new Map<string, NodeJS.Timeout>();
+  private readonly timers = new Map<string, { timer: NodeJS.Timeout; issued: boolean }>();
+  private readonly shutdown = new AbortController();
+  private readonly pending = new Set<Promise<unknown>>();
   private opening = 0;
 
   constructor(
@@ -46,12 +48,23 @@ export class CatalogSnapshots {
     private readonly capacity = 128,
   ) {}
 
+  private async track<T>(operation: Promise<T>): Promise<T> {
+    this.pending.add(operation);
+
+    try {
+      return await operation;
+    } finally {
+      this.pending.delete(operation);
+    }
+  }
+
   private async release(id: string) {
-    const timer = this.timers.get(id);
-    if (!timer) return;
-    clearTimeout(timer);
+    const entry = this.timers.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
     this.timers.delete(id);
     metrics.pit.dec();
+    if (entry.issued && this.shutdown.signal.aborted) return;
 
     try {
       await this.node.request(
@@ -66,10 +79,13 @@ export class CatalogSnapshots {
   }
 
   async close() {
+    this.shutdown.abort(Error("SEARCH_SHUTDOWN"));
+    while (this.pending.size) await Promise.allSettled(this.pending);
     await Promise.all([...this.timers.keys()].map((id) => this.release(id)));
   }
 
   private async open(generation: string, signal: AbortSignal): Promise<Snapshot> {
+    signal.throwIfAborted();
     if (this.timers.size + this.opening >= this.capacity) throw Error("PIT_LIMIT");
     this.opening++;
 
@@ -85,10 +101,12 @@ export class CatalogSnapshots {
 
       const id = r.pit_id;
 
-      this.timers.set(
-        id,
-        setTimeout(() => void this.release(id), Math.max(0, expires - Date.now())).unref(),
-      );
+      const timer = setTimeout(
+        () => void this.track(this.release(id)),
+        Math.max(0, expires - Date.now()),
+      ).unref();
+
+      this.timers.set(id, { timer, issued: false });
       metrics.pit.inc();
 
       if (r._shards?.failed !== 0) {
@@ -102,7 +120,12 @@ export class CatalogSnapshots {
     }
   }
 
-  readonly lookup: Lookup = async (query, generation, signal) => {
+  readonly lookup: Lookup = (query, generation, signal, retained) =>
+    this.track(
+      this.read(query, generation, AbortSignal.any([signal, this.shutdown.signal]), retained),
+    );
+
+  private readonly read: Lookup = async (query, generation, signal, retained) => {
     signal.throwIfAborted();
     // Проверка _index у попаданий ничего не говорит о пустой выдаче.
     if (!query.continuation && (await currentAlias(this.node, signal)) !== physical(generation))
@@ -117,6 +140,13 @@ export class CatalogSnapshots {
 
     try {
       signal.throwIfAborted();
+      if (
+        snapshot &&
+        snapshot.generation !== generation &&
+        !retained?.includes(snapshot.generation)
+      )
+        throw Error("SEARCH_RESTART_REQUIRED");
+
       const body = queryBody(query);
       const result = await this.node.request<Hits>(
         "POST",
@@ -147,6 +177,13 @@ export class CatalogSnapshots {
           throw Error("INVALID_SORT");
         next = Buffer.from(JSON.stringify({ ...snapshot, after })).toString("base64url");
         if (next.length > 2800) throw Error("PIT_TOO_LARGE");
+
+        if (!query.continuation) {
+          const entry = this.timers.get(snapshot.id);
+          if (!entry || snapshot.expires <= Date.now()) throw Error("SEARCH_CURSOR_EXPIRED");
+          entry.issued = true;
+        }
+
         keep = true;
       }
 
@@ -160,7 +197,7 @@ export class CatalogSnapshots {
         throw Error("SEARCH_CURSOR_EXPIRED");
       throw e;
     } finally {
-      if (snapshot && !keep) void this.release(snapshot.id);
+      if (snapshot && !keep) void this.track(this.release(snapshot.id));
     }
   };
 }

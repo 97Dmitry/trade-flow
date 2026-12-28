@@ -12,9 +12,11 @@ export {
   groupLag,
   pendingRecords,
   partitionVector,
+  validateHistory,
+  validateProgress,
   validateVector,
   type Position,
 } from "./positions";
-export { ProjectionConflict } from "./quarantine";
+export { ProjectionConflict, digest as incidentDigest, identifier } from "./quarantine";
 export { ProjectionReader, type EventSource } from "./reader";
 export { KafkaRelay, queueSelection } from "./relay";
