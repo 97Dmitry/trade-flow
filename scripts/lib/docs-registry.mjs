@@ -589,7 +589,10 @@ export const registry = [
     "deploy/scripts/headlamp.mjs",
     "operatorAccess",
     ["deploy/tests/headlamp.test.mjs", "operatorPolicy", "pnpm k8s:check"],
+    ["deploy/tests/headlamp.test.mjs", "staleSession", "pnpm k8s:check"],
+    ["deploy/tests/headlamp.mjs", "crash", "pnpm k8s:test:headlamp"],
     ["deploy/tests/headlamp.mjs", "headlampSession", "pnpm k8s:test:headlamp"],
+    ["deploy/tests/headlamp.mjs", "argoHeadlamp", "pnpm k8s:test:gitops"],
   ],
 ];
 

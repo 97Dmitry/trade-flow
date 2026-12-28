@@ -16,6 +16,7 @@ import {
 } from "../scripts/gitops.mjs";
 import { applications, smoke } from "../scripts/release.mjs";
 import { report } from "../scripts/report.mjs";
+import { argoHeadlamp } from "./headlamp.mjs";
 import { history, inspectDb, isolated, preserved, until } from "./support.mjs";
 
 const worker = (c) => c.get("deployment", "worker");
@@ -260,6 +261,7 @@ export async function gitopsRound(c) {
   assert(c.s.disposable && c.s.mode === "gitops" && c.s.profile === "core");
   const first = await gitops(c);
 
+  await argoHeadlamp(c);
   assert.throws(() => applications(c, first));
   assert.deepEqual(
     JSON.parse(c.helm(["list", "-o", "json"])).map((r) => r.name),

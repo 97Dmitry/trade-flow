@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { checkAnchor, matrix, journal } from "../../scripts/lib/docs-matrix.mjs";
 import { registry, regressions } from "../../scripts/lib/docs-registry.mjs";
@@ -22,11 +22,45 @@ test("BASE-07: из README доступны путь ставки, full, про�
 
   const { scripts } = JSON.parse(read("package.json"));
 
-  for (const file of ["README.md", "deploy/README.md", "docs/evidence/performance.md"]) {
+  const runbooks = readdirSync("docs/runbooks")
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => `docs/runbooks/${file}`);
+
+  for (const file of [
+    "README.md",
+    "deploy/README.md",
+    "docs/evidence/performance.md",
+    ...runbooks,
+  ]) {
     for (const [, command] of read(file).matchAll(/\bpnpm ([a-z][\w:-]*)/g)) {
       if (command !== "install")
         assert(Object.hasOwn(scripts, command), `${file}: pnpm ${command}`);
     }
+  }
+});
+
+test("Регрессии v4.3 связаны с действующими критериями и командами проверок", () => {
+  for (const [id, name, command] of [
+    ["EV-09", "lostRange", "test:events"],
+    ["AN-06", "replacement", "test:analytics"],
+    ["SE-08", "replaceDamaged", "test:search"],
+    ["AN-06", "bidirectional", "test:analytics"],
+    ["KUBE-09", "failedRelease", "k8s:test:gitops"],
+    ["SE-06", "pages", "test:search"],
+    ["KUBE-08", "pendingUpgrade", "k8s:test:core"],
+    ["AN-06", "operatorMismatch", "test:analytics"],
+    ["KUBE-01", "roleAlerts", "k8s:check"],
+    ["KUBE-05", "roleFailure", "k8s:test:core"],
+    ["AN-03", "scoped", "test:analytics"],
+    ["KUBE-11", "crash", "k8s:test:headlamp"],
+    ["KUBE-11", "argoHeadlamp", "k8s:test:gitops"],
+  ]) {
+    const checks = registry.find(([key]) => key === id)?.slice(3);
+
+    assert(
+      checks?.some(([, test, root]) => test === name && root === `pnpm ${command}`),
+      `${id}: ${name}`,
+    );
   }
 });
 
