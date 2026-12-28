@@ -5,6 +5,7 @@ import { parse, stringify } from "yaml";
 import { run, save, sha, text, random, docker, checkDocker, lock } from "./local.mjs";
 
 export const profiles = ["core", "events", "analytics", "search", "full"];
+export const defaultHeadlampPort = 4466;
 
 export function label(value = process.env.TF_KIND ?? "local") {
   assert(/^[a-z][a-z0-9]{0,23}$/.test(value), "Недопустимый TF_KIND");
@@ -13,11 +14,24 @@ export function label(value = process.env.TF_KIND ?? "local") {
 }
 
 function checkMode(options) {
+  if (options.devtools)
+    assert(options.mode !== "gitops" && !options.staging, "DevTools: только локальный Helm");
   if (options.mode === "gitops")
     assert(
       (options.profile ?? "core") === "core" && !options.observability && !options.staging,
       "GitOps: отдельный локальный профиль core",
     );
+}
+
+export function panelPort(s) {
+  const port = s.headlampPort ?? defaultHeadlampPort;
+
+  assert(
+    Number.isInteger(port) && port >= 1024 && port <= 65535 && port !== (s.port ?? 18091),
+    "Для Headlamp нужен отдельный порт от 1024 до 65535",
+  );
+
+  return port;
 }
 
 export function parseArgs([command, ...args]) {
@@ -39,7 +53,7 @@ export function parseArgs([command, ...args]) {
   );
   const result = { command, disposable: false, staging: false, observability: false };
   if (command === "gitops") result.mode = "gitops";
-  if (command === "headlamp") result.port = 4466;
+  if (command === "headlamp") result.port = defaultHeadlampPort;
 
   const seen = new Set();
 
@@ -50,6 +64,11 @@ export function parseArgs([command, ...args]) {
     seen.add(opt);
     if (opt === "--disposable" && ["up", "down", "gitops"].includes(command))
       result.disposable = true;
+    else if (opt === "--devtools" && ["up", "deploy", "budget"].includes(command))
+      result.devtools = true;
+    else if (opt === "--headlamp-port" && command === "up")
+      result.headlampPort = Number(args.shift());
+    else if (opt === "--stop" && command === "headlamp") result.stop = true;
     else if (command === "budget" && opt === "--gitops") result.mode = "gitops";
     else if (command === "budget" && opt === "--headlamp") result.headlamp = true;
     else if (opt === "--port" && ["up", "budget", "gitops", "headlamp"].includes(command)) {
@@ -66,6 +85,14 @@ export function parseArgs([command, ...args]) {
   }
 
   checkMode(result);
+
+  if (command === "headlamp") {
+    result.explicitPort = seen.has("--port");
+    assert(!result.stop || !result.explicitPort, "Для остановки Headlamp порт не нужен");
+  }
+
+  if (result.headlampPort !== undefined) assert(result.devtools, "Добавьте --devtools");
+  if (command === "up" && result.devtools) panelPort(result);
 
   return result;
 }
@@ -350,6 +377,8 @@ export function create(options = {}, key) {
 
   if (existsSync(p.dir)) {
     const c = open(key);
+    if (options.headlampPort !== undefined)
+      assert.equal(panelPort(c.s), options.headlampPort, "Другой порт Headlamp");
     for (const k of ["mode", "profile", "port"])
       if (options[k] !== undefined) assert.equal(c.s[k], options[k], `Другой ${k}`);
     for (const k of ["disposable", "observability", "staging"])
@@ -369,6 +398,7 @@ export function create(options = {}, key) {
     profile: options.profile ?? "core",
     mode: options.mode ?? "helm",
     port: options.port ?? 18091,
+    headlampPort: options.headlampPort ?? defaultHeadlampPort,
     disposable: !!options.disposable,
     staging: !!options.staging,
     observability: !!options.observability,
@@ -376,6 +406,7 @@ export function create(options = {}, key) {
 
   assert(profiles.includes(s.profile) && ["helm", "gitops"].includes(s.mode));
   assert(Number.isInteger(s.port) && s.port >= 1024 && s.port <= 65535);
+  if (options.devtools || options.headlampPort !== undefined) panelPort(s);
   assert(capacity.cpu >= 2 && capacity.memoryMiB >= 4096, "Недостаточно ресурсов для kind");
   assert(!docker("ps", "-aq", "--filter", "label=io.x-k8s.kind.cluster=" + name), "Имя занято");
   const spec = parse(text("deploy/kind/cluster.yaml"));

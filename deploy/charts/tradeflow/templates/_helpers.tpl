@@ -1,5 +1,11 @@
 {{- define "tf.roles" -}}
 {{- $roles := list "api" "web" "worker" -}}
+{{- if .Values.devtools -}}
+{{- if or (ne .Values.stage "local") (ne .Values.mode "helm") .Values.writerTag -}}
+{{- fail "DevTools requires a local Helm release with all writers updated" -}}
+{{- end -}}
+{{- $roles = append $roles "devtools" -}}
+{{- end -}}
 {{- if ne .Values.profile "core" -}}
 {{- $roles = concat $roles (list "relay" "notifications-delivery") -}}
 {{- end -}}
@@ -50,6 +56,6 @@ httpGet: {path: /health/{{ .path }}, port: 8090}
 {{- else if eq .role "web" -}}
 httpGet: {path: /login, port: 3000}
 {{- else -}}
-tcpSocket: {port: {{ get (dict "search" 9320 "analytics-consumer" 9320) .role | default 9091 }}}
+tcpSocket: {port: {{ get (dict "search" 9320 "analytics-consumer" 9320 "devtools" 3003) .role | default 9091 }}}
 {{- end -}}
 {{- end -}}

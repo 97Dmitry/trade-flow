@@ -4,10 +4,14 @@ import { once } from "node:events";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { chromium } from "playwright-core";
+import { open } from "../scripts/cluster.mjs";
+import { evict } from "../scripts/evict.mjs";
+import { control } from "../scripts/headlamp-auto.mjs";
 import { withHeadlamp } from "../scripts/headlamp-session.mjs";
+import { run } from "../scripts/local.mjs";
 import { base, revision, up } from "../scripts/release.mjs";
 import { isolated, running, until } from "./support.mjs";
-import { occupiedPort, tunnel } from "./ssh-loopback.mjs";
+import { freePort, occupiedPort, tunnel } from "./ssh-loopback.mjs";
 
 async function servesLogin(c) {
   const response = await fetch(base(c) + "/login", {
@@ -168,7 +172,7 @@ async function headlampSession(c, stale) {
 
   await withHeadlamp(
     c,
-    4466,
+    c.s.headlampPort,
     async (details) => {
       session = details;
       assert.notEqual(stale.operator, details.operator);
@@ -198,7 +202,7 @@ export async function argoHeadlamp(c) {
   const accepted = c.s.release.revision;
   let operator;
 
-  await withHeadlamp(c, 4466, async (details) => {
+  await withHeadlamp(c, await freePort(), async (details) => {
     operator = details.operator;
     await exercise(c, details);
   });
@@ -237,15 +241,20 @@ async function crash(c) {
   c.guard();
   assert(c.s.disposable && c.s.mode === "helm");
   assert(!readdirSync(c.dir).some((entry) => entry.endsWith(".session")));
-  const child = spawn(process.execPath, ["deploy/scripts/manage.mjs", "headlamp"], {
-    env: {
-      TF_KIND: basename(c.dir).slice(".env.tf-kind-".length),
-      HOME: process.env.HOME,
-      PATH: process.env.PATH,
-      KUBECONFIG: "/dev/null",
+  const port = c.s.headlampPort;
+  const child = spawn(
+    process.execPath,
+    ["deploy/scripts/manage.mjs", "headlamp", "--port", String(port)],
+    {
+      env: {
+        TF_KIND: basename(c.dir).slice(".env.tf-kind-".length),
+        HOME: process.env.HOME,
+        PATH: process.env.PATH,
+        KUBECONFIG: "/dev/null",
+      },
+      stdio: "ignore",
     },
-    stdio: "ignore",
-  });
+  );
   const exit = once(child, "exit");
 
   try {
@@ -285,7 +294,7 @@ async function crash(c) {
     );
     assert.equal(authenticated(c, file, operator), false);
     await assert.rejects(
-      fetch("http://127.0.0.1:4466", { signal: AbortSignal.timeout(2000) }),
+      fetch(`http://127.0.0.1:${port}`, { signal: AbortSignal.timeout(2000) }),
       /fetch failed/,
     );
     assert(existsSync(file));
@@ -299,9 +308,133 @@ async function crash(c) {
   }
 }
 
+// Все переходы проходят через отдельный процесс CLI. Панель должна пережить его выход.
+async function automaticSession(c) {
+  c.guard();
+  assert(c.s.disposable && c.s.mode === "helm" && c.s.profile === "core");
+  const key = basename(c.dir).slice(".env.tf-kind-".length);
+  const url = `http://127.0.0.1:${c.s.headlampPort}`;
+  const command = (...args) =>
+    run(process.execPath, ["deploy/scripts/manage.mjs", ...args], {
+      env: { TF_KIND: key },
+      quiet: true,
+      timeout: 900000,
+    });
+  const status = () => JSON.parse(command("status"));
+
+  async function ready() {
+    const current = status();
+
+    assert.equal(current.headlamp.state, "ready");
+    assert.equal(current.headlamp.url, url);
+    assert.equal(current.devtools, true);
+    assert.equal(current.helm.revision, current.accepted.revision);
+    const jobs = c.get("jobs", "-l", "app=headlamp").items;
+
+    assert.equal(jobs.length, 1);
+    const name = jobs[0].metadata.name;
+
+    assert.equal(await control(c, "status"), name);
+    const receipt = join(c.dir, name + ".session");
+    const file = join(c.dir, name + ".token");
+    const { operator, expires } = JSON.parse(readFileSync(receipt, "utf8"));
+
+    assert.equal(new Date(expires).toISOString(), current.headlamp.expires);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert(authenticated(c, file, operator));
+    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(5000) });
+
+    await response.body?.cancel();
+    assert(response.ok);
+
+    return { name, receipt, file, operator };
+  }
+
+  async function closed(session, state) {
+    assert.equal(status().headlamp.state, state);
+    assert.equal(await control(c, "status"), null);
+    assert(!existsSync(session.file) && !existsSync(session.receipt));
+    assert.equal(c.get("jobs", "-l", "app=headlamp").items.length, 0);
+    await until(
+      "удаление привязки автоматического сеанса",
+      () => !c.get("rolebindings").items.some((r) => r.metadata.name === session.operator),
+    );
+    await assert.rejects(fetch(url, { signal: AbortSignal.timeout(2000) }), /fetch failed/);
+  }
+
+  try {
+    assert.equal(status().headlamp.state, "off");
+    command("deploy", "--devtools");
+    const first = await ready();
+    const revisionBefore = revision(c);
+
+    assert(command("headlamp").includes(first.file));
+    assert.deepEqual(await ready(), first);
+    const [pod] = c.get("pods", "-l", `tradeflow.local/session=${first.name}`).items;
+
+    assert.equal(pod.metadata.name + "-operator", first.operator);
+    assert.equal(pod.spec.serviceAccountName, first.name);
+    c.guard();
+    evict(c, pod);
+    await until(
+      "замена утраченного Pod Headlamp",
+      () => {
+        // При пересоздании Job контроллер занят синхронными проверками стенда.
+        // Ждём готовности нового Pod и HTTP через тот же статус, что видит оператор.
+        const current = status();
+
+        assert.equal(current.helm.revision, revisionBefore);
+
+        return current.headlamp.state === "ready" && !existsSync(first.receipt);
+      },
+      120,
+    );
+    const replacement = await ready();
+
+    assert.notEqual(replacement.operator, first.operator);
+    assert(!existsSync(first.file) && !existsSync(first.receipt));
+    await until(
+      "отзыв роли утраченного Pod",
+      () => !c.get("rolebindings").items.some((r) => r.metadata.name === first.operator),
+    );
+    console.log("KUBE-11: после потери Pod выдан новый сеанс, прежняя роль удалена");
+    command("headlamp", "--stop");
+    await closed(replacement, "stopped");
+    command("headlamp");
+    const next = await ready();
+
+    assert.notEqual(next.operator, first.operator);
+    assert.equal(revision(c), revisionBefore);
+    command("down");
+    await closed(next, "off");
+    command("up", "--devtools", "--headlamp-port", String(c.s.headlampPort));
+    const resumed = await ready();
+
+    assert.notEqual(resumed.operator, next.operator);
+    command("rollback");
+    await closed(resumed, "off");
+    assert.equal(status().devtools, false);
+    command("rollback");
+    const restored = await ready();
+
+    assert.notEqual(restored.operator, resumed.operator);
+    command("up");
+    await closed(restored, "off");
+    assert.equal(status().devtools, false);
+    console.log("KUBE-11: автозапуск, повтор, остановка, пауза, возврат и обычный режим проверены");
+    console.log("TF-CHECK deploy/tests/headlamp.mjs#automaticSession");
+  } finally {
+    command("headlamp", "--stop");
+  }
+
+  return open(key);
+}
+
 if (import.meta.main)
-  await isolated("core", {}, async (c) => {
-    await up(c);
+  await isolated("core", { headlampPort: await freePort() }, async (initial) => {
+    await up(initial);
+    const c = await automaticSession(initial);
+
     await occupiedPort(c);
     const stale = await crash(c);
 

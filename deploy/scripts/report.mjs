@@ -39,6 +39,45 @@ function pending(event) {
   );
 }
 
+// События остаются после удаления краткоживущей Job. Сообщение kubelet
+// может содержать локальные пути и другие сведения о соседних процессах.
+export function lastPanelEviction(c) {
+  const events = c.get("events", "--field-selector=reason=Evicted", "--request-timeout=5s");
+  let last;
+
+  for (const event of events.items) {
+    const pod = event.involvedObject;
+    if (
+      event.reason !== "Evicted" ||
+      pod?.kind !== "Pod" ||
+      pod.namespace !== c.s.namespace ||
+      !/^tf-headlamp-[a-f0-9]{12}-[a-z0-9]{5}$/.test(pod.name)
+    )
+      continue;
+
+    const date = Date.parse(
+      event.series?.lastObservedTime ??
+        event.lastTimestamp ??
+        event.eventTime ??
+        event.metadata?.creationTimestamp,
+    );
+    if (!Number.isFinite(date)) continue;
+
+    const at = new Date(date).toISOString();
+    if (last && last.at >= at) continue;
+
+    const text = event.message ?? "";
+    const cause = /emptydir/i.test(text)
+      ? "emptyDir"
+      : (text.match(/\b(?:memory|ephemeral-storage|pid|inodes)\b/i)?.[0].toLowerCase() ??
+        "unknown");
+
+    last = { at, cause };
+  }
+
+  return last;
+}
+
 export function report(c, stage) {
   c.guard();
   const peak = peaks(c);

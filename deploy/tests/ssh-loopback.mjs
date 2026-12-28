@@ -9,7 +9,7 @@ import { until } from "./support.mjs";
 
 const host = "127.0.0.1";
 
-async function freePort() {
+export async function freePort() {
   const server = createServer().listen(0, host);
 
   await once(server, "listening");
@@ -48,7 +48,7 @@ async function stop(child) {
 export async function tunnel(c, local, target, use) {
   c.guard();
   assert(c.s.disposable);
-  assert.equal(local, 4466);
+  assert.equal(local, c.s.headlampPort);
   assert(Number.isInteger(target) && target >= 1024 && target <= 65535 && target !== local);
   const { username, uid } = userInfo();
 
@@ -149,7 +149,8 @@ export async function tunnel(c, local, target, use) {
 export async function occupiedPort(c) {
   c.guard();
   assert(c.s.disposable);
-  const busy = createServer((socket) => socket.destroy()).listen(4466, host);
+  const local = c.s.headlampPort;
+  const busy = createServer((socket) => socket.destroy()).listen(local, host);
 
   await once(busy, "listening");
 
@@ -158,7 +159,7 @@ export async function occupiedPort(c) {
     let connected = false;
 
     await assert.rejects(
-      tunnel(c, 4466, target, () => {
+      tunnel(c, local, target, () => {
         connected = true;
       }),
       (error) =>

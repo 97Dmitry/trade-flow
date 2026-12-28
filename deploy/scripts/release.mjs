@@ -85,6 +85,7 @@ export function status(c) {
     name: c.s.name,
     profile: c.s.profile,
     mode: c.s.mode,
+    devtools: !c.s.paused && c.s.release?.devtools === true,
     url: base(c),
     accepted,
     helm: actual,
@@ -157,7 +158,13 @@ export function data(c, paused = false, started = performance.now()) {
 
 export function applications(c, release, options = {}) {
   assert.equal(c.s.mode, "helm", "Владелец приложения — GitOps");
-  const params = { ...c.s, tag: release.tag, paused: false, ...options };
+  const params = {
+    ...c.s,
+    tag: release.tag,
+    devtools: !!release.devtools,
+    paused: false,
+    ...options,
+  };
 
   c.helm(
     [
@@ -252,7 +259,7 @@ export function revision(c) {
 
 export function checkImages(c, release, writer = release) {
   const apps = c.get("deployments", "-l", "tradeflow.local/tier=application").items;
-  const images = applicationImages(c.s.profile);
+  const images = applicationImages(c.s.profile, release.devtools);
 
   assert.deepEqual(
     apps.map((a) => a.metadata.name).sort(),
@@ -300,6 +307,18 @@ function installed(c) {
   const rev = revision(c);
 
   return { revision: rev, config: configuration(c, rev) };
+}
+
+export function verifyDevtools(c) {
+  const actual = installed(c);
+
+  assert(
+    actual.revision === c.s.release?.revision &&
+      actual.config.tag === c.s.release.tag &&
+      actual.config.devtools === true &&
+      !actual.config.writerTag,
+    "Headlamp: нужен принятый выпуск Helm с DevTools",
+  );
 }
 
 export async function migrationHistory(c, release, backup) {
@@ -355,6 +374,7 @@ async function verifyTarget(c, release) {
 
 // Фиксируем ссылки одним сохранением только после всех проверок.
 async function accept(c, release, previous, config) {
+  assert.equal(!!config.devtools, !!release.devtools, "Не совпадает режим DevTools");
   checkImages(c, release);
   await ready(c);
   await verifyTarget(c, release);
@@ -454,11 +474,14 @@ export async function rollback(c) {
   console.log("Возвращён проверенный выпуск:", c.s.release.tag, c.s.release.revision);
 }
 
-export async function deploy(c) {
+export async function deploy(c, devtools = false) {
   assert.equal(c.s.mode, "helm");
+  assert(!devtools || !c.s.staging, "DevTools: только локальный Helm");
   assert(!c.s.transition, "Завершите восстановление через k8s:rollback");
   assert(c.s.release && !c.s.paused, "Для обновления нужен работающий выпуск");
-  const next = candidate(c);
+  if (devtools) verifyBudget(c, true);
+
+  const next = { ...candidate(c), devtools };
   const previous = { ...c.s.release, revision: revision(c) };
 
   checkImages(c, previous);
@@ -474,8 +497,11 @@ export async function deploy(c) {
   c.persist();
 
   try {
-    applications(c, next, { writerTag: previous.tag });
-    checkImages(c, next, previous);
+    // Управление торгами доступно только после обновления всех обработчиков записи.
+    const readers = { ...next, devtools: false };
+
+    applications(c, readers, { writerTag: previous.tag });
+    checkImages(c, readers, previous);
     await ready(c);
     for (const name of projections(c.s.profile)) await verifyProjection(c, next, name);
     applications(c, next);
@@ -498,14 +524,18 @@ export async function deploy(c) {
   console.log("Выпуск проверен:", c.s.release.tag, c.s.release.revision);
 }
 
-export function infrastructure(c) {
-  const b = estimate(c.s, c);
+function verifyBudget(c, devtools) {
+  const b = estimate({ ...c.s, devtools }, c);
 
   console.log(JSON.stringify(b));
   assert(
     Object.values(b.free).every((v) => v >= 0),
     "Недостаточный бюджет для запуска профиля",
   );
+}
+
+export function infrastructure(c, devtools = false) {
+  verifyBudget(c, devtools);
   if (!c.s.ready) prepare(c);
   c.edgeNamespace();
   c.s.nodeAddress = c
@@ -525,18 +555,23 @@ export function candidate(c) {
   return c.s.candidate;
 }
 
-export async function up(c) {
+export async function up(c, devtools = false) {
   assert.equal(c.s.mode, "helm");
+  assert(!devtools || !c.s.staging, "DevTools: только локальный Helm");
+  assert(
+    !devtools || !c.s.release || typeof c.s.release.devtools === "boolean",
+    "Для старого выпуска сначала выполните k8s:deploy --devtools на работающем стенде",
+  );
   assert(!c.s.transition, "Завершите восстановление через k8s:rollback");
   if (c.s.release && !c.s.paused) await verifiedBackup(c);
-  infrastructure(c);
-  const release = c.s.release ?? candidate(c);
+  infrastructure(c, devtools);
+  const release = { ...(c.s.release ?? candidate(c)), devtools };
 
   await publishAssets(c, release);
   console.log("Миграции и запуск:", release.tag);
   const names = projections(c.s.profile);
   if (names.length) {
-    const disabled = { analytics: false, engine: "postgres" };
+    const disabled = { analytics: false, engine: "postgres", devtools: false };
 
     if (!c.s.release) {
       applications(c, release, { ...disabled, projectionReady: false });

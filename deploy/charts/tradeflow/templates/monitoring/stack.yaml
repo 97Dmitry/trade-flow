@@ -3,7 +3,7 @@
 {{- $roles := include "tf.roles" . | fromJsonArray }}
 {{- $metrics := dict }}
 {{- range $name := $roles }}
-{{- if ne $name "web" }}
+{{- if not (has $name (list "web" "devtools")) }}
 {{- $_ := set $metrics $name (get (dict "api" 3001 "analytics-api" 8090 "analytics-consumer" 9320) $name | default 9091) }}
 {{- end }}
 {{- end }}

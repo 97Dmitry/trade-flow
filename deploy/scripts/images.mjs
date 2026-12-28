@@ -3,8 +3,9 @@ import { version } from "../../scripts/lib/docs-version.mjs";
 import { load } from "./addons.mjs";
 import { docker, random, run } from "./local.mjs";
 
-export function applicationImages(profile) {
+export function applicationImages(profile, devtools = false) {
   const images = { api: "api", web: "web", worker: "worker" };
+  if (devtools) images.devtools = "cli";
   if (profile !== "core")
     Object.assign(images, { relay: "worker", "notifications-delivery": "notifications-delivery" });
   if (["analytics", "full"].includes(profile))

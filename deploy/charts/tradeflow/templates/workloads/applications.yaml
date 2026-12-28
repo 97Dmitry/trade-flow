@@ -1,7 +1,7 @@
 {{- $v := .Values -}}
 {{- $staging := eq $v.stage "staging" -}}
 {{- $roles := include "tf.roles" . | fromJsonArray -}}
-{{- $images := dict "relay" "worker" "analytics-api" "analytics" "analytics-consumer" "analytics" "search" "search-reader" -}}
+{{- $images := dict "relay" "worker" "analytics-api" "analytics" "analytics-consumer" "analytics" "search" "search-reader" "devtools" "cli" -}}
 {{- range $role := $roles }}
 {{- $front := has $role (list "api" "web") }}
 {{- $writer := has $role (list "api" "worker" "relay") }}
@@ -17,8 +17,13 @@
 {{- $_ := set $env "NOTIFICATION_TRANSPORT" (ternary "redis" "kafka" (eq $v.profile "core")) }}
 {{- end }}
 {{- if eq $role "web" }}
+{{- $_ := set $env "DEVTOOLS_ENABLED" $v.devtools }}
 {{- $_ := set $env "API_BASE_URL" $v.apiOrigin }}
 {{- $_ := set $env "HOSTNAME" "0.0.0.0" }}
+{{- else if eq $role "devtools" }}
+{{- $_ := set $env "DEVTOOLS_ENABLED" true }}
+{{- $_ := set $env "NODE_ENV" "development" }}
+{{- $_ := set $env "ALLOWED_ORIGINS" (printf "http://127.0.0.1:%d" (int $v.publicPort)) }}
 {{- else if eq $role "api" }}
 {{- $_ := set $env "ALLOWED_ORIGINS" (printf "http://127.0.0.1:%d" (int $v.publicPort)) }}
 {{- $_ := set $env "WEBSOCKET_ONLY" "1" }}
@@ -65,8 +70,12 @@ spec:
   minReadySeconds: 3
   revisionHistoryLimit: 3
   strategy:
+    {{- if eq $role "devtools" }}
+    type: Recreate
+    {{- else }}
     type: RollingUpdate
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+    {{- end }}
   selector: {matchLabels: {app: {{ $role }}}}
   template:
     metadata:
@@ -91,6 +100,8 @@ spec:
           imagePullPolicy: Never
           {{- if eq $role "relay" }}
           command: ["node","apps/worker/dist/kafka-relay.main.js"]
+          {{- else if eq $role "devtools" }}
+          args: ["devtools"]
           {{- else if eq $role "web" }}
           command: ["node","/app/web-server.mjs"]
           {{- else if hasPrefix "analytics-" $role }}
@@ -100,7 +111,7 @@ spec:
           resources: {{- include "tf.resources" $role | nindent 12 }}
           {{- if ne $role "web" }}
           envFrom:
-            - secretRef: {name: {{ $v.existingSecret }}-{{ $role }}}
+            - secretRef: {name: {{ $v.existingSecret }}-{{ ternary "ledger" $role (eq $role "devtools") }}}
           {{- end }}
           env:
             {{- range $name,$value := $env }}

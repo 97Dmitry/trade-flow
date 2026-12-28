@@ -1,5 +1,5 @@
 {{- $roles := include "tf.roles" . | fromJsonArray }}
-{{- range $role,$port := dict "api" 3001 "web" 3000 "analytics-api" 8090 "search" 9320 "relay" 9310 }}
+{{- range $role,$port := dict "api" 3001 "web" 3000 "analytics-api" 8090 "search" 9320 "relay" 9310 "devtools" 3003 }}
 {{- if has $role $roles }}
 ---
 apiVersion: v1
