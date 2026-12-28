@@ -498,6 +498,8 @@ async function main() {
     });
     Object.assign(process.env, {
       ANALYTICS_ENABLED: "true",
+      // API, SSR и Chromium делят минутную квоту компании, включая отменённые при навигации запросы.
+      ANALYTICS_LIMIT: "200",
       ANALYTICS_KEY: key,
       ANALYTICS_URL: server.address,
       ANALYTICS_GENERATION: "g0001",

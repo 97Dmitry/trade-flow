@@ -1261,3 +1261,31 @@ TF-RUN | sha256:be6cfe112afae9533dcec9770a48166ce6f1a5dc7cbed1c1e4ab67184e316a1a
 ```
 
 Подтверждены DEV-01 и DEV-02. Следующий шаг — повторная проверка PR в GitHub Actions. Полная приёмка `TF_ENVIRONMENT="$environment" pnpm platform:check --through 4.0` и [нагрузочные профили](TESTING.md) не запускались.
+
+<a id="r46"></a>
+## R46 · 29.12.2026 · Минутная квота в проверке аналитики
+
+На `3fe7c60e31b4e1b6b90045c20fb969c3f5ef15e4` проверка DevTools прошла. В [задании аналитики PR № 3](https://github.com/97Dmitry/trade-flow/actions/runs/52353540208/job/161927044300) `integrity` получил `429` при запросе `/analytics/activity`. В изолированном прогоне `node tests/support/isolated-runner.cjs --analytics-http` счётчик на входе в ограничитель за 41 секунду зафиксировал 125 обращений одной компании. Браузер отменил 32 запроса уже после учёта квоты. Если все вызовы попадали в одну календарную минуту, тест превышал лимит 120.
+
+В [процессе интеграционного теста](../tests/integration/analytics/http.test.cjs) для общих сценариев API, SSR и Chromium задано `ANALYTICS_LIMIT=200`. Ограничитель включён, рабочий лимит приложения остался прежним. Отпечаток с локальной правкой: `sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2`.
+
+```sh
+unset DATABASE_URL REDIS_URL TF_STACK TF_KIND DOCKER_HOST KUBECONFIG
+export TMPDIR=/tmp/opencode NX_NO_CLOUD=true NX_DAEMON=false NX_SKIP_NX_CACHE=true CI=true NEXT_TELEMETRY_DISABLED=1
+environment='WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0'
+for task in lint format:check arch:check test:go:race test:analytics smoke:analytics; do
+  node scripts/evidence.mjs "$environment" pnpm "$task"
+done
+node scripts/evidence.mjs --report test:analytics=AN-01,AN-02,AN-03,AN-04,AN-05,AN-06,AN-07,AN-08 test:go:race=AN-02,AN-03,AN-05 arch:check=AN-06
+```
+
+Прошли все шесть команд, в том числе 210 архитектурных тестов. При запуске Go с `-race` четыре командных пакета не содержали тестов, `TestRevisionBarrier` и `TestInterrupt` требовали изолированного окружения и были пропущены. Их запускают отдельно в интеграционных сценариях. В `test:analytics` прошли проверки браузера, целостности и восстановления. В `smoke:analytics` сверка проводок вернула `ok`.
+
+```text
+TF-RUN | sha256:be6cfe112afae9533dcec9770a48166ce6f1a5dc7cbed1c1e4ab67184e316a1a | pnpm test:analytics | linux/x64 Node v26.13.1 GitHub Actions ubuntu-24.04 /usr/bin/google-chrome run 52353540208 | fail | AN-03 AN-04 AN-07
+TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2 | pnpm test:analytics | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0 | pass | AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 | ["tests/integration/analytics/analytics.test.cjs#golden","tests/integration/analytics/analytics.test.cjs#restart","tests/integration/analytics/analytics.test.cjs#incident","tests/integration/analytics/analytics.test.cjs#conflicts","tests/integration/analytics/http.test.cjs#scoped","tests/integration/analytics/http.test.cjs#integrity","tests/integration/analytics/analytics.test.cjs#reorder","tests/integration/analytics/http.test.cjs#reports","tests/integration/analytics/http.test.cjs#revoke","tests/integration/analytics/http.test.cjs#outage","tests/integration/analytics/recovery.test.cjs#recover","tests/integration/analytics/recovery.test.cjs#dimensions","tests/integration/analytics/recovery.test.cjs#operatorMismatch","tests/integration/analytics/recovery.test.cjs#bidirectional","tests/integration/analytics/recovery.test.cjs#closingAtBoundary","tests/integration/analytics/recovery.test.cjs#liveAnalytics","tests/support/replacement.cjs#replacement","tests/e2e/analytics.mjs#browser","tests/integration/analytics/http.test.cjs#partial","tests/integration/analytics/http.test.cjs#activity"]
+TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2 | pnpm test:go:race | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0 | pass | AN-02 AN-03 AN-05 | ["tradeflow.local/analytics/internal/ingestion#TestPrefix","tradeflow.local/analytics/internal/recovery#TestReportMeasurementScope","tradeflow.local/analytics/internal/httpapi#TestContext"]
+TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2 | pnpm arch:check | linux/x64 Node v26.15.1 WSL2 Arch, Docker Desktop 29.5.3 16 CPU 15585 MiB, Chromium 159, PostgreSQL 18, Redis 8, Kafka 4.2.1, ClickHouse 26.8, OpenSearch 3.5.0 | pass | AN-06 | ["tests/architecture/platform.test.mjs#AN-06: CLI проверяет диагностику Go и скрывает повреждённый ответ","tests/architecture/platform.test.mjs#AN-06: повтор замены после обрыва перезапуска читателя"]
+```
+
+Подтверждены AN-01…AN-08. Следующий шаг — повторная проверка PR в GitHub Actions. Полная приёмка `TF_ENVIRONMENT="$environment" pnpm platform:check --through 4.0` и [нагрузочные профили](TESTING.md) не запускались.
