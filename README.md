@@ -1,10 +1,52 @@
 # TradeFlow
 
-TradeFlow — оптовые аукционы для компаний. Покупатель Б предлагает **105 000 ₽** за партию. В одной транзакции PostgreSQL снимает резерв **100 000 ₽** у А, резервирует **105 000 ₽** у Б и фиксирует нового лидера. После `COMMIT` API возвращает квитанцию. Продавец получит деньги при расчёте сделки.
+TradeFlow — оптовые аукционы для компаний. Здесь можно провести сделку с другими покупателями или запустить до **100 ботов**, проследить путь ставки и проверить, что произойдёт при отказе брокера или смене версии приложения.
 
-**[От ставки до проекций](docs/walkthroughs/from-bid-to-projections.md)** · [Карта full](docs/diagrams/containers.md#full) · [Проверка отказа Kafka](docs/TRACEABILITY.md#ev-03) · [Сравнение поиска](docs/evidence/performance.md#search)
+**[Начать торги](#demo)** · [Kubernetes](#kubernetes) · [Трассировка и метрики](#observability) · [Сценарии сбоев](#failures) · [Документация](docs/README.md)
 
-[PlaceBidHandler](libs/backend/auction/src/application/place-bid/place-bid.handler.ts) · [Контрольный раунд `main`](tests/integration/auctions/golden.test.cjs#L159) · [Гонка `wallets`](tests/integration/auctions/races.test.cjs#L13) · [Правила](specs/README.md) · [Документация](docs/README.md)
+## Инфраструктура в действии
+
+Покупатель Б предлагает **105 000 ₽** за партию. В одной транзакции PostgreSQL [обработчик ставки](libs/backend/auction/src/application/place-bid/place-bid.handler.ts) снимает резерв **100 000 ₽** у А, резервирует **105 000 ₽** у Б и записывает нового лидера и событие. После `COMMIT` API возвращает квитанцию. Продавец получит деньги при расчёте сделки.
+
+```mermaid
+flowchart LR
+  Web[Next.js] -->|SSR| API[NestJS API]
+  API -->|Ставка и резерв| PG[(PostgreSQL)]
+  W[Worker] -->|Закрытие и расчёт| PG
+  W -.->|Сигналы| R[(Redis)] -.-> API
+  PG -.->|Relay| K[Kafka]
+  K -.-> N[Уведомления]
+  K -.->|Аналитика на Go| C[(ClickHouse)]
+  K -.->|Индексатор| O[(OpenSearch)]
+```
+
+Пунктиром показана асинхронная доставка в профиле `full`. Если Kafka остановится, торги и расчёты продолжатся. После восстановления брокера процесс `relay` дочитает журнал событий PostgreSQL. Даже если поисковый индекс отстал, API сверит доступность и цену лота с PostgreSQL перед показом карточки.
+
+[От ставки до проекций](docs/walkthroughs/from-bid-to-projections.md) · [Карта процессов `full`](docs/diagrams/containers.md#full) · [Проверка отказа Kafka](docs/TRACEABILITY.md#ev-03) · [Сравнение поиска](docs/evidence/performance.md#search)
+
+### Что проверили на локальных стендах
+
+| Сценарий | Результат прогона |
+| --- | --- |
+| [Два worker закрывают один лот](docs/PROGRESS.md#r33) | Создана одна сделка. Продавцу зачислили деньги один раз (`SETTLE`). |
+| [Масштабирование в Kubernetes](docs/PROGRESS.md#r33) | Под нагрузкой HPA увеличил число готовых реплик web и API с одной до двух для каждого сервиса. После спада оба вернулись к одной реплике. |
+| [Обновление Helm `full`](docs/PROGRESS.md#r43) | Копию PostgreSQL восстановили в отдельной БД и сверили проводки. После обновления готовы **20 из 20 Pod** без перезапусков. Все **9 томов** сохранили привязку к прежним заявкам. |
+| [Открытые вкладки при обновлении и откате](docs/PROGRESS.md#r35) | При переходе A → B → A старые вкладки загрузили исходные JS-модули через Nginx и Traefik. В них по-прежнему открывались подробности записи аудита. |
+| [Откат через Argo CD](docs/PROGRESS.md#r33) | После `git revert` и синхронизации с локальным Git повторная сверка нашла один расчёт сделки. |
+
+<a id="observability"></a>
+
+### Одна ставка в Jaeger и Grafana
+
+В этом раунде Compose **Jaeger** связал запрос API с двумя публикациями `outbox.publish` в worker. Запрос занял **37,25 мс**. Обе публикации начались уже после ответа покупателю. Это пример одной трассы; [нагрузочные измерения](docs/PERFORMANCE.md) собраны отдельно.
+
+[![Jaeger: POST ставки в API и две последующие публикации worker](docs/screens/jaeger.png)](docs/screens/jaeger.png)
+
+**Grafana** показывает метрики Prometheus: время приёма ставки и ожидания блокировки лота, возраст очереди и результаты финансовой сверки. На снимке по всем четырём проверкам `FIN-01…04` — ноль расхождений. [Как воспроизвести раунд и найти трассу](docs/RUNBOOK.md#signals).
+
+[![Grafana: четыре проверки проводок, очередь событий, задержки ставок и расчётов](docs/screens/grafana.png)](docs/screens/grafana.png)
+
+<a id="demo"></a>
 
 ## Попробовать торги
 
@@ -25,7 +67,7 @@ docker compose run --rm --no-deps tools demo:round
 
 - Разработка: `pnpm dev --devtools` → [приложение](http://127.0.0.1:3000).
 - Compose: `TF_STACK=demo PROXY_PORT=18080 pnpm stack:up full --devtools` → [приложение](http://127.0.0.1:18080).
-- Локальный Helm: `pnpm k8s:up --profile full --observability --devtools --port 18093`. Для обновления работающего стенда — `pnpm k8s:deploy --devtools`. [Выбор портов и отключение](deploy/README.md#devtools).
+- Локальный Helm: [подготовка и запуск Kubernetes](#kubernetes) → [приложение](http://127.0.0.1:18093).
 
 Войдите, создайте или выберите компанию, которой владеете, и откройте **DevTools** в меню. «Пополнить кошелёк» после подтверждения зачисляет **150 000 ₽** учебных средств.
 
@@ -43,33 +85,7 @@ docker compose run --rm --no-deps tools demo:round
 
 Снимки из [браузерного сценария](tests/e2e/auction-round.mjs) на тестовых данных. Резерв Б вернулся в доступный остаток. На втором снимке со счёта Б также оплачена другая партия за 101,01 ₽.
 
-## Как проходит ставка
-
-### `core` · торги и расчёт
-
-```mermaid
-flowchart LR
-  Browser[Браузер] <--> Proxy[Nginx]
-  Proxy -->|Страницы| Web[Next.js]
-  Proxy <-->|HTTP и Socket.IO| API[NestJS API]
-  Web -->|Данные для SSR| API
-  API --> DB[(PostgreSQL)]
-  Worker <-->|Сроки, сделки и outbox| DB
-  Worker -.->|Сигналы| Redis -.-> API
-  CLI -->|Миграции и сверка| DB
-```
-
-### `full` · что происходит после фиксации
-
-```mermaid
-flowchart LR
-  DB[(Журнал PostgreSQL)] -.-> Relay -.-> Kafka
-  Kafka -.-> N[Уведомления] -.-> Redis
-  Kafka -.-> G[Go consumer] --> C[(ClickHouse)]
-  Kafka -.-> I[Индексатор] --> O[(OpenSearch)]
-```
-
-Пунктир — доставка с повторами, сплошные линии — запросы и записи. API запрашивает отчёт у Go API, а кандидатов из поиска повторно проверяет в PostgreSQL. [Подробная карта чтения и восстановления](docs/diagrams/containers.md#full) · [Границы процессов](docs/ARCHITECTURE.md) · [Панель и трасса ставки](docs/RUNBOOK.md#signals)
+В [отдельном раунде на Kubernetes](docs/PROGRESS.md#r43) с запуском 100 ботов за партию торговались три покупателя. Цена выросла с **14 500 до 16 500 ₽**. После остановки ботов worker закрыл лот по времени сервера. Продавец получил ровно **16 500 ₽** одной проводкой.
 
 ## Быстрая проверка
 
@@ -82,13 +98,13 @@ pnpm demo:proof
 
 [Демонстрация](tests/demo/demo-proof.cjs) поднимает отдельные PostgreSQL и Redis. Две компании одновременно предлагают одну цену. Принимается одна ставка, повтор возвращает ту же квитанцию. Затем лидер меняется, две попытки закрытия дают одну сделку, а проверка сверяет остатки с проводками.
 
-[Правила ставки](specs/auctions/place-bid/spec.md) · [Тест двух покупателей](tests/integration/auctions/races.test.cjs#L13) · [Все проверки](docs/TESTING.md) · [Запуск для разработки](docs/RUNBOOK.md#development)
+[Правила ставки](specs/auctions/place-bid/spec.md) · [Контрольный раунд](tests/integration/auctions/golden.test.cjs#L159) · [Тест двух покупателей](tests/integration/auctions/races.test.cjs#L13) · [Все проверки](docs/TESTING.md) · [Запуск для разработки](docs/RUNBOOK.md#development)
 
 <a id="profiles"></a>
 
 ## События, аналитика и поиск
 
-Базовый раунд работает с PostgreSQL и Redis. Ставка, резерв и событие фиксируются в одной транзакции PostgreSQL. В расширенном стенде relay читает подтверждённые события и передаёт их в Kafka. [Состав событий](docs/architecture/event-catalog.md) определяет, что получает каждый сервис.
+В базовом раунде Nginx направляет страницы в Next.js, а запросы API и Socket.IO — в NestJS. Worker закрывает лоты по сроку и через Redis сообщает об изменениях открытым вкладкам. В расширенных профилях [состав событий](docs/architecture/event-catalog.md) определяет, что получает каждый сервис из Kafka.
 
 | Профиль Compose | Что можно проверить | Команда |
 | --- | --- | --- |
@@ -109,15 +125,46 @@ TF_STACK=demo pnpm stack:status
 
 Для остановки с сохранением томов выполните `TF_STACK=demo pnpm stack:down`. Для повторного запуска `full` понадобятся то же имя, приватный файл `.env.tf-stack-demo` и каталог `.env.tf-stack-demo.pki`. [Требования к ресурсам и инструментам](docs/TESTING.md) · [Эксплуатация стендов](docs/RUNBOOK.md)
 
+<a id="kubernetes"></a>
+
+## Kubernetes
+
+### Локальный кластер kind и Helm
+
+На Linux или WSL2 (`amd64`) [подготовьте инструменты](deploy/README.md): Node.js 26, pnpm 12.31.0, локальный Docker с cgroup v2, `curl`, `kind`, `kubectl` и `helm`. Для `full` нужны также OpenSSL и `vm.max_map_count` не ниже `262144`. Из корня проекта установите зависимости, проверьте запас ресурсов и запустите стенд:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm k8s:budget --profile full --observability --devtools
+pnpm k8s:up --profile full --observability --devtools --port 18093
+```
+
+Без `TF_KIND` стенд называется `tradeflow`, контейнер Docker — `tradeflow-control-plane`. Traefik принимает запросы к [TradeFlow](http://127.0.0.1:18093) и [DevTools](http://127.0.0.1:18093/devtools). [Сетевые политики Calico](deploy/charts/tradeflow/templates/policies/network.yaml) ограничивают соединения между сервисами. Вместо `full` можно выбрать [меньший профиль](deploy/README.md#profiles).
+
+С `--devtools` автоматически запускается [Headlamp](http://127.0.0.1:4466). Панель доступна локально, без права читать Secret и выполнять `exec`. `pnpm k8s:headlamp` показывает путь к файлу токена. Каждые 30 минут для повторного входа нужен новый токен. [Вход, права и остановка панели](deploy/README.md#headlamp).
+
+| Задача | Команда и поведение |
+| --- | --- |
+| Проверить стенд | `pnpm k8s:status` показывает выпуск, готовность Pod и тома. `pnpm k8s:smoke` проводит раунд со ставками двух компаний и сверяет баланс. |
+| Обновить с DevTools | `pnpm k8s:deploy --devtools` проверяет восстановление резервной копии, выполняет миграции и обновляет читателей событий раньше писателей. [Условия отката](docs/runbooks/cluster-rollback.md). |
+| Поставить на паузу | `pnpm k8s:down` останавливает приложения и хранилища, сохраняя данные. Для возобновления повторите команду запуска. |
+| Удалить стенд и данные | [Полное удаление](deploy/README.md#destroy) требует паузы и подтверждения ID экземпляра. Из Docker удаляются только его неиспользуемые образы с подтверждённым владельцем. |
+
+### GitOps с Argo CD
+
+Для отдельного стенда `core` выполните `TF_KIND=gitdemo pnpm k8s:gitops --port 18092`. Указывайте `TF_KIND=gitdemo` при каждом обращении к нему. Argo CD синхронизирует приложения с локальным Git, а томами данных управляет Helm. При [обрыве синхронизации](docs/runbooks/cluster-rollback.md#recover-git) оператор сверяет ревизию с уже выполненной операцией. Откат создаёт обратный коммит.
+
+<a id="failures"></a>
+
 ## Что происходит при сбое
 
 | Сбой | Что видит пользователь | Что продолжает работать | Где тест | Как восстановить |
 | --- | --- | --- | --- | --- |
-| Остановилась Kafka | Отчёт и поиск отстают, уведомление уже в ленте | Ставки, кошельки и расчёт | [brokerOutage](docs/TRACEABILITY.md#ev-03) | [Вернуть брокер и проверить накопившиеся события](docs/runbooks/kafka-backlog.md) |
-| ClickHouse получил сделку раньше ставок | Оборот виден, вместо доли побед — прочерк и предупреждение | Торги и оперативная сводка | [integrity](docs/TRACEABILITY.md#an-04) | [Сверить факты и восстановить историю](docs/runbooks/analytics-rebuild.md) |
-| Потерян ответ смены alias OpenSearch | Возможна упрощённая выдача | PostgreSQL проверяет каждую карточку | [recoverSwitch](docs/TRACEABILITY.md#se-08) | [Повторить ту же операцию, сверить alias](docs/runbooks/search-reindex.md) |
-| Целевая проекция не проходит проверку отката | Сохраняется текущая версия приложения | Действующие обработчики | [projectionRollback](docs/TRACEABILITY.md#kube-10) | [Исправить расхождение, повторить проверку](docs/runbooks/cluster-rollback.md) |
-| Прерван выпуск Argo CD | Может обслуживать прежняя или новая версия | Зафиксированные сделки сохраняются | [resumeOperation](docs/TRACEABILITY.md#kube-09) | [Сопоставить ревизию Git с приложением и продолжить](docs/runbooks/cluster-rollback.md) |
+| Остановилась Kafka | Отчёт и поиск отстают, уведомление уже в ленте | Ставки, кошельки и расчёт | [brokerOutage](tests/integration/events/events.test.cjs#L73) | [Вернуть брокер и проверить накопившиеся события](docs/runbooks/kafka-backlog.md) |
+| ClickHouse получил сделку раньше ставок | Оборот виден, вместо доли побед — прочерк и предупреждение | Торги и оперативная сводка | [integrity](tests/integration/analytics/http.test.cjs#L333) | [Сверить факты и восстановить историю](docs/runbooks/analytics-rebuild.md) |
+| Потерян ответ смены alias OpenSearch | Возможна упрощённая выдача | PostgreSQL проверяет каждую карточку | [recoverSwitch](tests/integration/search/pages.test.cjs#L245) | [Повторить ту же операцию, сверить alias](docs/runbooks/search-reindex.md) |
+| Целевая проекция не проходит проверку отката | Сохраняется текущая версия приложения | Действующие обработчики | [projectionRollback](deploy/tests/projection-rollback.mjs#L144) | [Исправить расхождение, повторить проверку](docs/runbooks/cluster-rollback.md) |
+| Прерван выпуск Argo CD | Может обслуживать прежняя или новая версия | Зафиксированные сделки сохраняются | [resumeOperation](deploy/tests/gitops.mjs#L106) | [Сопоставить ревизию Git с приложением и продолжить](docs/runbooks/cluster-rollback.md) |
 
 ## Структура кода и импорты
 
@@ -129,24 +176,8 @@ TF_STACK=demo pnpm stack:status
 
 `pnpm arch:check` проверяет границы импортов. При разработке запускайте [проверки изменённой области](docs/TESTING.md). Полная приёмка всех профилей — `pnpm platform:check --through 4.0`. Номер `4.0` задаёт набор команд, включая Kubernetes. Изменения v4.1–v4.2 расширяют [сценарии](specs/platform.md) в этих командах. [Матрица](docs/TRACEABILITY.md) связывает каждый критерий с кодом, тестом и результатом прогона.
 
-<a id="kubernetes"></a>
-
-## Kubernetes
-
-Из корня проекта при запущенном Docker выполните одну команду:
-
-```sh
-pnpm k8s:up --profile full --observability --devtools --port 18093
-```
-
-Без `TF_KIND` стенд называется `tradeflow`, контейнер в Docker — `tradeflow-control-plane`. Откройте [TradeFlow](http://127.0.0.1:18093) или [DevTools](http://127.0.0.1:18093/devtools). `pnpm k8s:status` показывает состояние, `pnpm k8s:down` ставит стенд на паузу с сохранением данных. Для возобновления повторите команду запуска.
-
-При создании можно выбрать `core`, `events`, `analytics`, `search` или `full`. Для отдельного стенда под управлением Argo CD выполните `TF_KIND=gitdemo pnpm k8s:gitops --port 18092`. Для именованного стенда указывайте его `TF_KIND` при каждом вызове. [Требования, профили и остановка](deploy/README.md) · [Откат выпуска](docs/runbooks/cluster-rollback.md).
-
-С `--devtools` Helm автоматически открывает [Headlamp](http://127.0.0.1:4466) на локальной машине. `pnpm k8s:headlamp` показывает путь к текущему файлу токена. Сеанс меняется каждые 30 минут, для повторного входа нужен новый токен. Без DevTools эта команда запускает панель на один сеанс. [Вход, права и остановка](deploy/README.md#headlamp).
-
 ## Границы демо
 
 Стенд рассчитан на локальную работу. Рубли виртуальные, платёжного провайдера и подтверждения почты нет. Не открывайте стенд для внешнего доступа. Для заполнения каталога другими лотами есть `docker compose run --rm --no-deps tools demo:catalog`.
 
-[Критерии приёмки](specs/acceptance.md) · [Архитектурные решения](docs/ARCHITECTURE.md#decisions) · [Измерения](docs/PERFORMANCE.md) · [Эксплуатация](docs/RUNBOOK.md)
+[Правила](specs/README.md) · [Критерии приёмки](specs/acceptance.md) · [Архитектурные решения](docs/ARCHITECTURE.md#decisions) · [Измерения](docs/PERFORMANCE.md) · [Эксплуатация](docs/RUNBOOK.md)
