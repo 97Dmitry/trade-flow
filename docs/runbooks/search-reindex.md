@@ -69,6 +69,29 @@ pnpm search:replace --generation g0003 --apply --operation "$OPERATION" --plan "
 
 При обрыве после смены alias оставьте FTS, повторите подтверждение, проверьте физический индекс, `committed`, `pnpm stack:status` и `pnpm search:verify`. До возможной смены alias можно отказаться: `pnpm search:replace --generation g0003 --abandon --operation "$OPERATION" --plan "$PLAN"`. При `EFFECT_POSSIBLE` возобновите переход. Сохраняйте файл стенда и индексы. После восстановления подготовьте новое резервное поколение.
 
+<a id="revise"></a>
+### Новый случай после переноса alias
+
+Примените `0022_projection_revisions` штатным мигратором PostgreSQL с выдачей прав и обновите CLI. Старый `pending` с хешем читается как первая редакция. Не откатывайте CLI во время пересмотра. Если подтверждение вернуло `PLAN_CHANGED`, сохраните режим `postgres`. Возьмите `OPERATION` и `PLAN` из `pending` для той же цели:
+
+```sh
+pnpm stack:status
+pnpm events:status
+pnpm search:replace --generation g0003 --revise --operation "$OPERATION" --plan "$PLAN"
+```
+
+В `events:status` найдите операцию по `operation_id` в `replacements`. Сверьте `revision`, `previous_hash` и `plan_hash` с локальным файлом и ответом команды. Первая редакция остаётся в `projection_replacements`, последующие — в `projection_revisions`. Для решений, завершённых до миграции, `committed_hash` может быть пуст: у них действует первоначальный `plan_hash`. У новых завершённых замен `committed_hash` должен совпасть с последним `plan_hash`. После восстановления из копии также проверьте активную группу и физический alias.
+
+Сравните `previousHash`, `from`, `to`, `alias`, `boundary`, `added`, `changed`, `removed` и весь список `cases` с первичным журналом. При обрыве до сохранения файла повторите `--revise` с тем же прежним хешем. Если файл уже содержит `revision` и новый хеш, сверьте его с `events:status`. `stack:up` оставит пересмотр на явное подтверждение. Задайте `NEW_PLAN` равным новому `hash` и выполните:
+
+```sh
+pnpm search:replace --generation g0003 --apply --operation "$OPERATION" --plan "$NEW_PLAN"
+pnpm search:verify --generation g0003
+pnpm events:status
+```
+
+После потери ответа COMMIT повторите ту же команду `--apply`. Если появился ещё один случай, повторите пересмотр с последним хешем. `NO_SWITCH_EFFECT` при подтверждённом отсутствии намерения разрешает обычный отказ от плана. При `ALIAS_NOT_CONFIRMED` оставьте FTS, проверьте исход незавершённого запроса и владельца. При `FOREIGN_ALIAS`, ошибке чтения alias, `UNPROVEN_SOURCE`, ошибке сверки документов или открытых случаях B остановите переход: восстановите доступность и достоверность источника и B, затем повторите проверку. Не меняйте цель под сохранённым UUID.
+
 ### Сертификаты локального стенда
 
 При `pnpm stack:up search` и `pnpm stack:up full` нужен `tar` на хосте. Одноразовый контейнер без сети записывает конфигурацию от имени пользователя OpenSearch. Узел монтирует `search-config` только для чтения. Клиенты получают отдельный том `search-ca` с одним `ca.pem`. UID пользователя хоста и UID контейнера могут различаться.

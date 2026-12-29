@@ -5,10 +5,11 @@ import { routing, validateEvent } from "@tradeflow/contracts/events";
 import { groupLag, identifier, incidentDigest, validateHistory, type Position } from "../kafka";
 import type { Projection } from "./export";
 import { physical, type SearchSwitch } from "./search-switch";
-import { streams } from "./live";
+import { healthy, streams } from "./live";
+import { appendRevision, checkSwitch, currentPlan, describeRevision } from "./revision";
 
 export type Replacement = {
-  action: "preview" | "apply" | "abandon";
+  action: "preview" | "apply" | "abandon" | "revise";
   id: string;
   hash?: string;
 };
@@ -116,38 +117,53 @@ export async function replacement(
   move?: SearchSwitch,
 ) {
   const { id, action, hash } = request;
+  const revise = action === "revise";
   if (
     !identifier.test(id) ||
-    !["preview", "apply", "abandon"].includes(action) ||
+    !["preview", "apply", "abandon", "revise"].includes(action) ||
+    (revise && (consumer !== "search" || !move?.from || move.id !== id)) ||
     ((action !== "preview" || hash !== undefined) && !/^[0-9a-f]{64}$/.test(hash ?? "")) ||
     (move?.id && move.id !== id)
   )
     throw Error("INVALID_REPLACEMENT");
 
-  const {
-    rows: [saved],
-  } = await db.query(
-    `SELECT *, operator_name = current_user AS owned
-     FROM projection_replacements WHERE operation_id = $1`,
-    [id],
-  );
+  const saved = await currentPlan(db, id);
   if (
     (!saved && (action !== "preview" || hash !== undefined)) ||
     (saved &&
       (!saved.owned ||
         saved.consumer !== consumer ||
         saved.target_group !== target.group_name ||
-        (hash !== undefined && hash !== saved.plan_hash) ||
         (move?.from !== undefined &&
           move.from !== saved.source_group.split(".").at(-1) &&
           !(saved.phase === "committed" && move.from === target.generation))))
   )
     throw Error("FOREIGN_REPLACEMENT");
 
+  const recoverRevision = revise && saved?.previous_hash === hash;
+
+  if (hash !== undefined && hash !== saved.plan_hash && !recoverRevision) {
+    const stale = await db.query(
+      `SELECT 1 FROM projection_revisions WHERE operation_id = $1 AND previous_hash = $2`,
+      [id, hash],
+    );
+
+    throw Error(stale.rowCount ? "PLAN_CHANGED" : "FOREIGN_REPLACEMENT");
+  }
+
   if (saved?.phase === "committed") {
     if (action !== "apply") throw Error("EFFECT_POSSIBLE");
-    if (target.state !== "active" || (move && (await move.read()) !== physical(target.generation)))
+    if (target.state !== "active" || (saved.committed_hash ?? saved.plan_hash) !== hash)
       throw Error("GENERATION_MOVED");
+    if (move)
+      await checkSwitch(
+        db,
+        move,
+        id,
+        saved.source_group.split(".").at(-1),
+        target.generation,
+        "committed",
+      );
 
     return { done: { id, phase: "committed" } };
   }
@@ -181,6 +197,23 @@ export async function replacement(
     throw Error("FOREIGN_SWITCH");
   if (move && !effect && (await move.read()) !== physical(source.generation))
     throw Error("FOREIGN_ALIAS");
+
+  if (revise && move) {
+    if (!effect) throw Error("NO_SWITCH_EFFECT");
+
+    const alias = await checkSwitch(db, move, id, source.generation, target.generation, "moving");
+    if (recoverRevision)
+      return {
+        done: describeRevision(
+          saved.plan,
+          saved.previous_plan,
+          saved.plan_hash,
+          hash!,
+          saved.revision,
+          alias,
+        ),
+      };
+  }
 
   if (action === "abandon") {
     if (effect) throw Error("EFFECT_POSSIBLE");
@@ -234,20 +267,70 @@ export async function replacement(
       start: target.start_vector,
       original: source.manifest_hash,
     };
-    if (saved && !isDeepStrictEqual({ ...proof, boundary: saved.plan.boundary }, saved.plan))
-      throw Error("PLAN_CHANGED");
+
+    if (saved) {
+      const same = isDeepStrictEqual({ ...proof, boundary: saved.plan.boundary }, saved.plan);
+      if (!same && !revise) throw Error("PLAN_CHANGED");
+      if (same && revise) throw Error("PLAN_UNCHANGED");
+      if (
+        revise &&
+        (proof.snapshot !== saved.plan.snapshot ||
+          proof.original !== saved.plan.original ||
+          !isDeepStrictEqual(proof.start, saved.plan.start))
+      )
+        throw Error("ARCHIVE_MISMATCH");
+    }
 
     return proof;
   };
 
   // Никакого сетевого ввода-вывода под блокировкой фиксации инцидентов.
   const recheck = async (proof: Awaited<ReturnType<typeof evidence>>, boundary: Position[]) => {
-    if (saved) validateHistory(saved.plan.boundary, boundary);
+    if (saved) {
+      validateHistory(saved.plan.boundary, boundary);
+      const current = await currentPlan(db, id);
+      if (
+        !current?.owned ||
+        current.plan_hash !== saved.plan_hash ||
+        current.revision !== saved.revision
+      )
+        throw Error("PLAN_CHANGED");
+    }
+
     if (!isDeepStrictEqual(proof.cases, await incidents(db, consumer, from, boundary)))
       throw Error("PLAN_CHANGED");
   };
 
   const prepare = async (proof: Awaited<ReturnType<typeof evidence>>, boundary: Position[]) => {
+    if (revise && move) {
+      const alias = await checkSwitch(
+        db,
+        move,
+        id,
+        source.generation,
+        target.generation,
+        "moving",
+        boundary,
+      );
+
+      await db.query("BEGIN");
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1), 3)", [consumer]);
+      await healthy(db, [target]);
+      await recheck(proof, boundary);
+      const result = await appendRevision(
+        db,
+        { ...proof, boundary },
+        saved.plan,
+        saved.plan_hash,
+        saved.revision + 1,
+        alias,
+      );
+
+      await db.query("COMMIT");
+
+      return result;
+    }
+
     await recheck(proof, boundary);
 
     if (action === "preview") {
@@ -286,8 +369,9 @@ export async function replacement(
 
     const result = await db.query(
       `UPDATE projection_replacements SET phase = 'committed', committed_at = clock_timestamp(),
-         boundary = $2 WHERE operation_id = $1 AND phase = 'moving'`,
-      [id, JSON.stringify(boundary)],
+         boundary = $2, committed_hash = $3
+       WHERE operation_id = $1 AND phase = 'moving' AND operator_name = current_user`,
+      [id, JSON.stringify(boundary), hash],
     );
     if (result.rowCount !== 1) throw Error("STALE_REPLACEMENT");
   };

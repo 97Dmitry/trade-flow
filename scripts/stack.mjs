@@ -37,6 +37,11 @@ if (command === "up") {
 
   if (s.analytics?.pending) analytics(s, "replace", { ...s.analytics.pending, action: "apply" });
 
+  if (s.search?.pending?.revision)
+    throw Error(
+      "Проверьте пересмотренный план и подтвердите его явно через search:replace --apply",
+    );
+
   if (s.search?.pending?.hash) search(s, "replace", { ...s.search.pending, action: "apply" });
   else if (s.search && (!s.search.active || s.search.pending)) {
     const id = s.search.pending?.to ?? s.search.known[0] ?? search(s, "rebuild");

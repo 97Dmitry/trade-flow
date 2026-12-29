@@ -306,6 +306,52 @@ test("SE-08: отзыв намерения требует своего UUID и �
   assert.equal(state.active, "g0001");
 });
 
+test("SE-08: пересмотр требует исходного pending и не подтверждает новый хеш", () => {
+  const id = "ec4ab55b-d5bc-4cef-aa77-e91f3c1b6d33";
+  const hash = "a".repeat(64);
+  const request = replacementArgs([
+    "--generation",
+    "g0002",
+    "--operation",
+    id,
+    "--plan",
+    hash,
+    "--revise",
+  ]);
+  const state = { known: ["g0001", "g0002"], active: "g0001" };
+  const calls = [];
+  const s = {
+    search: state,
+    save() {},
+    compose(args) {
+      calls.push(args[args.indexOf("--replace") + 1]);
+
+      return JSON.stringify({
+        id,
+        previousHash: hash,
+        hash: "b".repeat(64),
+        revision: 2,
+        from: "tf.local.search.g0001",
+        to: "tf.local.search.g0002",
+        next: "apply",
+      });
+    },
+  };
+
+  assert.throws(() => search(s, "replace", request), /намерение/);
+  state.pending = { id, from: "g0001", to: "g0002", hash };
+  state.active = "g0002";
+  assert.throws(() => search(s, "replace", request), /намерение/);
+  state.active = "g0001";
+  const revised = search(s, "replace", request);
+
+  assert.equal(state.active, "g0001");
+  assert.equal(state.pending.hash, revised.hash);
+  assert.equal(state.pending.revision, 2);
+  assert.deepEqual(calls, ["revise"]);
+  assert.throws(() => search(s, "replace", { ...request, action: "apply" }), /намерение/);
+});
+
 test("AN-06: повтор замены после обрыва перезапуска читателя", () => {
   const preview = replacementArgs(["--generation", "g0002", "--preview"]);
   const apply = { ...preview, hash: "a".repeat(64), action: "apply" };

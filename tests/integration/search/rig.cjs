@@ -298,6 +298,7 @@ async function rig(action, existing, documents) {
 
     await action({
       f,
+      dir,
       first,
       lookup,
       status,

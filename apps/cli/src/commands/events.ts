@@ -21,7 +21,10 @@ const name = /^[a-z0-9-]{1,48}$/;
 
 function replacement(action?: string, id?: string, hash?: string) {
   if (!action && hash === undefined) return;
-  if (!id || (action !== "preview" && action !== "apply" && action !== "abandon"))
+  if (
+    !id ||
+    (action !== "preview" && action !== "apply" && action !== "abandon" && action !== "revise")
+  )
     throw Error("INVALID_REPLACEMENT");
 
   return { action, id, hash } as const;

@@ -7,15 +7,16 @@ export function replacementArgs(args) {
     options: {
       generation: { type: "string" },
       preview: { type: "boolean" },
+      revise: { type: "boolean" },
       apply: { type: "boolean" },
       abandon: { type: "boolean" },
       operation: { type: "string" },
       plan: { type: "string" },
     },
   });
-  const actions = ["preview", "apply", "abandon"].filter((a) => values[a]);
+  const actions = ["preview", "revise", "apply", "abandon"].filter((a) => values[a]);
   if (!values.generation || actions.length !== 1)
-    throw Error("Укажите --generation и одно из --preview, --apply, --abandon");
+    throw Error("Укажите --generation и одно из --preview, --revise, --apply, --abandon");
 
   return {
     to: values.generation,
@@ -36,7 +37,9 @@ export function replace(s, consumer, { to, id, hash, action }, restart) {
   const from = pending ? pending.from : active;
   if (
     !known.includes(to) ||
-    !["preview", "apply", "abandon"].includes(action) ||
+    !["preview", "revise", "apply", "abandon"].includes(action) ||
+    (action === "revise" && (!search || !pending || !from || to === from)) ||
+    (search && pending && from !== active) ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id ?? "") ||
     (preview ? hash !== undefined : !withdraw && !/^[0-9a-f]{64}$/.test(hash ?? "")) ||
     (withdraw && !pending) ||
@@ -72,6 +75,27 @@ export function replace(s, consumer, { to, id, hash, action }, restart) {
     console.log("UUID операции:", id);
     const plan = run("preview");
 
+    console.log(JSON.stringify(plan));
+
+    return plan;
+  }
+
+  if (action === "revise") {
+    const plan = run(action);
+    if (
+      plan.id !== id ||
+      plan.from !== `tf.local.search.${from}` ||
+      plan.to !== `tf.local.search.${to}` ||
+      plan.next !== "apply" ||
+      plan.previousHash !== hash ||
+      !/^[0-9a-f]{64}$/.test(plan.hash) ||
+      plan.hash === hash ||
+      plan.revision !== (pending.revision ?? 1) + 1
+    )
+      throw Error("Проверьте новую ревизию и предыдущее намерение");
+
+    state.pending = { ...pending, hash: plan.hash, revision: plan.revision };
+    s.save();
     console.log(JSON.stringify(plan));
 
     return plan;

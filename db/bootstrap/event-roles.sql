@@ -65,8 +65,10 @@ GRANT SELECT, INSERT, UPDATE ON projection_runs TO tf_operator;
 GRANT SELECT, INSERT ON projection_checks, projection_progress TO tf_operator;
 GRANT SELECT,
   INSERT (operation_id, consumer, source_group, target_group, plan, plan_hash),
-  UPDATE (phase, boundary, committed_at)
+  UPDATE (phase, boundary, committed_at, committed_hash)
 ON projection_replacements TO tf_operator;
+GRANT SELECT, INSERT (operation_id, revision, previous_hash, plan_hash, plan)
+ON projection_revisions TO tf_operator;
 GRANT SELECT, INSERT ON search_withdrawals TO tf_operator;
 GRANT SELECT, UPDATE (applied_until) ON projection_progress TO tf_analytics, tf_search;
 GRANT SELECT, INSERT, UPDATE (phase, boundary, updated_at) ON search_switches TO tf_operator;

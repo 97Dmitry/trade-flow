@@ -17,6 +17,8 @@ if (process.argv[1].endsWith("search/dist/cli.js")) {
     const data = await request.call(this, method, path, ...args);
 
     if (path === "/_aliases" && method === "POST") {
+      if (process.env.COUNT_MOVES)
+        require("node:fs").appendFileSync(process.env.COUNT_MOVES, "move\n", { mode: 0o600 });
       changed = true;
       if (fault === "post") process.exit(73);
     }
@@ -42,6 +44,6 @@ if (process.argv[1].endsWith("search/dist/cli.js")) {
   cp.spawnSync = (bin, args, options) =>
     spawn(bin, ["--require", __filename, ...args], {
       ...options,
-      env: { ...options.env, INTERRUPT_SWITCH: fault },
+      env: { ...options.env, INTERRUPT_SWITCH: fault, COUNT_MOVES: process.env.COUNT_MOVES },
     });
 }

@@ -138,11 +138,22 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
       LIMIT 50
     `);
     const { rows: replacements } = await db.query(`
-      SELECT operation_id, consumer, source_group, target_group, operator_name,
-        planned_at, phase, plan_hash, committed_at, boundary, plan -> 'cases' AS incidents,
-        plan -> 'lost' AS lost, plan ->> 'snapshot' AS snapshot
-      FROM projection_replacements
-      ORDER BY planned_at DESC, operation_id
+      SELECT r.operation_id, r.consumer, r.source_group, r.target_group, r.operator_name,
+        r.planned_at, r.phase, coalesce(p.revision, 1) AS revision, p.previous_hash,
+        coalesce(p.plan_hash, r.plan_hash) AS plan_hash, r.committed_at, r.committed_hash,
+        coalesce(r.boundary, p.plan -> 'boundary', r.plan -> 'boundary') AS boundary,
+        coalesce(p.plan, r.plan) -> 'cases' AS incidents,
+        coalesce(p.plan, r.plan) -> 'lost' AS lost, coalesce(p.plan, r.plan) -> 'progress' AS progress,
+        r.plan ->> 'snapshot' AS snapshot
+      FROM projection_replacements r
+      LEFT JOIN LATERAL (
+        SELECT revision, previous_hash, plan_hash, plan
+        FROM projection_revisions
+        WHERE operation_id = r.operation_id
+        ORDER BY revision DESC
+        LIMIT 1
+      ) p ON true
+      ORDER BY r.planned_at DESC, r.operation_id
       LIMIT 50
     `);
     const { rows: runs } = await db.query(
