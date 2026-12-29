@@ -1,5 +1,6 @@
 const { round } = require("../../support/platform-round.cjs");
 const { clickhouse, binary } = require("../../support/clickhouse.cjs");
+const { duplicateSale, sellerHistory } = require("../../support/analytics-sales.cjs");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { api } = require("../../support/apps.cjs");
@@ -250,8 +251,8 @@ async function revoke(f) {
   console.log("AN-05: role changed before delivery, 403 and no second service call");
 }
 
-async function revisionBarrier(ch, org, deliver) {
-  const child = spawn(binary("summary-test"), ["-test.run=^TestRevisionBarrier$"], {
+async function revisionBarrier(ch, org, deliver, test = "TestRevisionBarrier") {
+  const child = spawn(binary("summary-test"), [`-test.run=^${test}$`], {
     env: { ...ch.credentials("g0001", "reader"), TF_RUN: process.env.TF_RUN, TF_SUMMARY_ORG: org },
     timeout: 30000,
     stdio: ["pipe", "pipe", "inherit"],
@@ -330,7 +331,65 @@ async function scoped(f, signal, ch, duplicateLot, put, settled, outside) {
 
 // Контролируем только сигнал доставки: запросы проходят через настоящие NestJS,
 // Go и ClickHouse. До явного put недостающие сообщения доставиться не могут.
-async function integrity(f, ch, events, signal, { convergence, rates, outside }) {
+async function sellerContradiction(f, ch, signal, first, screen) {
+  const { damaged, clean } = sellerHistory(f, first);
+  const at = Date.parse("2025-01-16T00:00:00.000Z");
+  const path = "/analytics/summary?" + period(at, at + 1);
+  const read = () => f.request(1, path);
+  const put = (events) => ch.control("g0001", "import", [], { events });
+
+  put([...first, ...damaged]);
+  const { data, meta } = await read();
+
+  assert.equal(meta.generation, "g0001");
+  assert.equal(meta.freshness, "incomplete");
+  assert.deepEqual(meta.gaps, ["INCOMPLETE_HISTORY"]);
+  assert.deepEqual(data.purchases, { count: 1, sumMinor: "11000000" });
+  assert.deepEqual(data.sales, data.purchases);
+  assert.deepEqual(
+    [data.wonLots, data.participatedSoldLots, data.winRatePercent, data.winRateStatus],
+    [1, 2, null, "incomplete"],
+  );
+  for (const who of [0, 2]) assert(!JSON.stringify(data).includes(f.accounts[who].orgId));
+  await revisionBarrier(ch, f.accounts[1].orgId, () => put(first), "TestSellerRevision");
+  await screen(false);
+
+  ch.control("g0002", "migrate");
+  ch.control("g0002", "import", [], { events: [...first, ...clean, ...first] });
+  const old = process.env.ANALYTICS_URL;
+  const next = await ch.serve("g0002", process.env.ANALYTICS_KEY, signal.gateway);
+
+  try {
+    process.env.ANALYTICS_GENERATION = signal.generation = "g0002";
+    process.env.ANALYTICS_URL = next.address;
+    const [fixed, other] = await Promise.all([read(), f.request(0, path)]);
+
+    assert.equal(fixed.meta.generation, "g0002");
+    assert.equal(fixed.meta.freshness, "caught_up");
+    assert.deepEqual(fixed.data.purchases, data.purchases);
+    assert.deepEqual(fixed.data.sales, data.sales);
+    assert.deepEqual(
+      [
+        fixed.data.wonLots,
+        fixed.data.participatedSoldLots,
+        fixed.data.winRatePercent,
+        fixed.data.winRateStatus,
+      ],
+      [1, 1, 100, "confirmed"],
+    );
+    assert.deepEqual([other.data.winRatePercent, other.data.winRateStatus], [0, "confirmed"]);
+    await screen(true);
+  } finally {
+    process.env.ANALYTICS_GENERATION = signal.generation = "g0001";
+    process.env.ANALYTICS_URL = old;
+    await next.close();
+  }
+
+  assert.equal((await read()).data.winRateStatus, "incomplete");
+  console.log("TF-CHECK tests/integration/analytics/http.test.cjs#sellerContradiction");
+}
+
+async function integrity(f, ch, events, signal, { convergence, rates, outside, seller }) {
   const settled = Date.parse(events.find((e) => e.eventType === "DealSettled").data.settledAt);
   const q = period(settled, settled + 1);
   const path = "/analytics/summary?" + q;
@@ -348,19 +407,9 @@ async function integrity(f, ch, events, signal, { convergence, rates, outside })
   };
 
   const duplicateLot = (reverse) => {
-    const ids = new Map();
-
-    const id = (v) => {
-      if (!ids.has(v)) ids.set(v, randomUUID());
-
-      return ids.get(v);
-    };
-
     const [a, b] = f.accounts.slice(1, 3).map((x) => x.orgId);
 
-    return JSON.parse(JSON.stringify(events), (key, v) => {
-      if (["eventId", "auctionId", "bidId", "dealId", "winningBidId"].includes(key) && v)
-        return id(v);
+    return JSON.parse(JSON.stringify(duplicateSale(events)), (key, v) => {
       if (reverse && ["bidderOrgId", "buyerOrgId"].includes(key)) return v === a ? b : a;
 
       return v;
@@ -410,6 +459,13 @@ async function integrity(f, ch, events, signal, { convergence, rates, outside })
   }
 
   await rates();
+  const first = JSON.parse(JSON.stringify(duplicateLot(false)), (_, v) =>
+    typeof v === "string" && /^\d{4}-.+Z$/.test(v)
+      ? iso(Date.parse(v) - settled + Date.parse("2025-01-16T00:00:00.000Z"))
+      : v,
+  );
+
+  await sellerContradiction(f, ch, signal, first, seller);
 
   // Закрытие попадает в окно, а спорная дата расчёта уже за его пределами.
   const ambiguous = duplicateLot(true);
@@ -492,10 +548,11 @@ async function main() {
     ch.control("g0001", "migrate");
     const key = randomUUID() + randomUUID();
 
-    server = await ch.serve("g0001", key, {
+    signal.gateway = {
       PROJECTION_URL: `http://127.0.0.1:${control.address().port}`,
       PROJECTION_KEY: randomUUID() + randomUUID(),
-    });
+    };
+    server = await ch.serve("g0001", key, signal.gateway);
     Object.assign(process.env, {
       ANALYTICS_ENABLED: "true",
       // API, SSR и Chromium делят минутную квоту компании, включая отменённые при навигации запросы.

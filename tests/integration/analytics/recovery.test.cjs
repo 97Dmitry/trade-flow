@@ -30,6 +30,7 @@ const {
 } = api("@tradeflow/platform");
 const { replacement, missingSource } = require("../../support/replacement.cjs");
 const { wrongKey, pointer } = require("../../support/analytics-incident.cjs");
+const { duplicateSale, sellerHistory } = require("../../support/analytics-sales.cjs");
 const { legacyProgress } = require("../../support/legacy-progress.cjs");
 
 async function auctionEvents(f) {
@@ -218,18 +219,6 @@ function turnover(ch, gen, f) {
     new Date(f.start).toISOString(),
     new Date(f.start + 600000).toISOString(),
   ]).sales.sumMinor;
-}
-
-function duplicateSale(events) {
-  const ids = new Map();
-
-  return JSON.parse(JSON.stringify(events), (key, value) => {
-    if (!value || !["eventId", "auctionId", "bidId", "dealId", "winningBidId"].includes(key))
-      return value;
-    if (!ids.has(value)) ids.set(value, randomUUID());
-
-    return ids.get(value);
-  });
 }
 
 async function bidirectional(ch, f, db, auth, active, events) {
@@ -995,6 +984,19 @@ async function recover(ch, k, dir) {
       "AN-06: 2 live groups, overlapping bid, 3 bids, 1 deal, verified switch and rollback",
     );
     await liveAnalytics({ ch, k, f, db, auth, active, fence, verify });
+    // Тот же реальный повтор recovery в g0001. Отдельный дефект истории
+    // нельзя скрыть ни повтором, ни дедупликацией корректной первой сделки.
+    select("g0001");
+    const { damaged } = sellerHistory(f, await auctionEvents(f));
+
+    ch.control("g0001", "import", [], { events: damaged });
+    const { data, meta } = await report();
+
+    assert.deepEqual([data.wonLots, data.participatedSoldLots], [1, 2]);
+    assert.deepEqual([data.winRateStatus, data.winRatePercent], ["incomplete", null]);
+    assert.deepEqual(data.purchases, { count: 1, sumMinor: "11000000" });
+    assert.deepEqual(data.sales, data.purchases);
+    assert(meta.gaps.includes("INCOMPLETE_HISTORY"));
     const info = (gen) => ({
       gen,
       group: infos.get(gen).group,
@@ -1030,20 +1032,45 @@ async function recover(ch, k, dir) {
         ),
       inspect: async ({ gen }) => {
         assert.deepEqual(await active(), [gen]);
+        select(gen);
+        const summary = await report();
+
+        assert.equal(summary.meta.generation, gen);
+        assert.deepEqual(summary.data.purchases, { count: 1, sumMinor: "11000000" });
+        const damagedReader = gen === "g0001";
+
+        assert.deepEqual(
+          [
+            summary.data.wonLots,
+            summary.data.participatedSoldLots,
+            summary.data.winRateStatus,
+            summary.data.winRatePercent,
+          ],
+          damagedReader ? [1, 2, "incomplete", null] : [1, 1, "confirmed", 100],
+        );
+        assert.deepEqual(
+          summary.data.sales,
+          damagedReader ? data.sales : { count: 0, sumMinor: "0" },
+        );
         const deals = await f.rows(
           "SELECT id, amount_minor::text AS amount FROM deals ORDER BY id",
         );
+        // Лишняя продажа есть только в повреждённой A и относится к продавцу Y.
+        const ids = deals.map((d) => d.id);
+        if (damagedReader) ids.push(damaged.find((e) => e.eventType === "DealSettled").data.dealId);
 
         assert.equal(
           turnover(ch, gen, f),
           String(deals.reduce((s, d) => s + BigInt(d.amount), 0n)),
         );
-        console.log(
-          "Читатель:",
-          gen,
-          "сделки и копейки:",
-          deals.map((d) => `${d.id}:${d.amount}`).join(","),
+        assert.deepEqual(
+          ch
+            .control(gen, "inspect")
+            .deals.map((d) => d.id)
+            .sort(),
+          ids.sort(),
         );
+        console.log("Читатель:", gen, "участие и суммы проверены, сделок:", ids.length);
       },
     });
 

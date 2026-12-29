@@ -15,6 +15,14 @@ import (
 
 // The isolated HTTP suite appends a real February delivery after the first read.
 func TestRevisionBarrier(t *testing.T) {
+	revisionBarrier(t, false)
+}
+
+func TestSellerRevision(t *testing.T) {
+	revisionBarrier(t, true)
+}
+
+func revisionBarrier(t *testing.T, seller bool) {
 	if os.Getenv("TF_SUMMARY_ORG") == "" {
 		t.Skip("requires isolated analytics runner")
 	}
@@ -34,6 +42,24 @@ func TestRevisionBarrier(t *testing.T) {
 	reader := Reader{DB: db}
 	monitor := reader.Monitor()
 	before := monitor.Before(ctx)
+	if seller {
+		at := time.Date(2025, 1, 16, 0, 0, 0, 0, time.UTC)
+		window := analytics.Period{From: at, To: at.Add(time.Millisecond)}
+		if !before.Known || before.Gaps != 1 || before.Conflicts != 0 || before.Covers(org, window) {
+			t.Fatal("seller contradiction must be a local gap")
+		}
+		fmt.Println("DELIVER")
+		var signal string
+		if _, err := fmt.Scanln(&signal); err != nil || signal != "DONE" || monitor.Unchanged(ctx, before) {
+			t.Fatal("same sale did not trigger a retry")
+		}
+		s, current, err := monitor.RetrySummary(ctx, before, org, window)
+		if err != nil || !current.Known || current.Gaps != 1 || current.Covers(org, window) ||
+			!current.Covers(org, january) || s.Won != 1 || s.Participated != 2 {
+			t.Fatal("retry certified the seller or lost the scope of the gap")
+		}
+		return
+	}
 	s, err := reader.Summary(ctx, org, january, false)
 	if err != nil || !before.Covers(org, january) || s.Won != 1 {
 		t.Fatal("January not confirmed before delivery")
@@ -63,6 +89,28 @@ func TestRevisionBarrier(t *testing.T) {
 		}()
 	}
 	readers.Wait()
+}
+
+func TestSellerProof(t *testing.T) {
+	from := time.Date(2025, 1, 16, 0, 0, 0, 0, time.UTC)
+	window := analytics.Period{From: from, To: from.Add(time.Millisecond)}
+	for _, tc := range []struct {
+		proof []string
+		want  bool
+	}{
+		{[]string{"seller"}, true},
+		{[]string{""}, false},
+		{[]string{"seller", ""}, false},
+		{[]string{"", "seller"}, false},
+	} {
+		check := Check{Known: true, Integrity: Integrity{Gaps: 1, sellers: tc.proof}}
+		for range tc.proof {
+			check.settled = append(check.settled, from.UnixMilli())
+		}
+		if check.Covers("seller", window) != tc.want || check.Covers("buyer", window) {
+			t.Errorf("unexpected exemption for seller proof %q", tc.proof)
+		}
+	}
 }
 
 func TestScopedParticipation(t *testing.T) {
