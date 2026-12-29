@@ -104,6 +104,51 @@ export function validateProgress(
   return next;
 }
 
+// Только для вывода A из эксплуатации. Утрата следующей записи и недоказанный
+// уже прочитанный префикс — разные основания. Ни одно не разрешает seek.
+export function replacementRanges(
+  history: Position[],
+  positions: Awaited<ReturnType<typeof groupLag>>,
+  proof: Position[],
+  start: Position[],
+  generation: string,
+) {
+  validateHistory(history, proof);
+  validateHistory(proof, positions);
+  validateHistory(start, positions);
+  const next = positions.map((p) => {
+    if (p.committed === null && (p.first !== "0" || p.offset !== "0"))
+      throw Error(`MISSING_OFFSET ${p.topic}:${p.partition}`);
+
+    return { ...p, offset: p.committed ?? "0" };
+  });
+
+  validateHistory(history, next);
+  const lost = [];
+  const progress = [];
+
+  for (const [i, p] of positions.entries()) {
+    const { topic, id, partition, first, offset: end } = p;
+    const committed = next[i].offset;
+    if (BigInt(committed) > BigInt(end) || BigInt(first) > BigInt(end))
+      throw Error(`RANGE_LOST ${topic}:${partition} next=${committed} range=[${first},${end}]`);
+
+    const same = (v: Position) => v.topic === topic && v.partition === partition;
+    const snapshot = start.find(same)!.offset;
+    const applied = proof.find(same)!.offset;
+
+    if (BigInt(committed) < BigInt(first)) {
+      if (BigInt(snapshot) < BigInt(first)) throw Error("FRESH_SNAPSHOT_REQUIRED");
+      lost.push({ topic, id, partition, next: committed, first });
+    } else if (BigInt(applied) < BigInt(committed)) {
+      if (BigInt(snapshot) < BigInt(committed)) throw Error("FRESH_SNAPSHOT_REQUIRED");
+      progress.push({ topic, id, partition, generation, applied, committed, first, end });
+    }
+  }
+
+  return { lost, progress };
+}
+
 export async function groupLag(admin: Admin, groupId: string, target: Position[]) {
   const groups = await admin.listConsumerGroupOffsets({ groups: [groupId] });
   const topics = groups.find((g) => g.groupId === groupId)?.topics;

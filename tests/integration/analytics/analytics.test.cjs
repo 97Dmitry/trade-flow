@@ -6,6 +6,7 @@ const { clickhouse } = require("../../support/clickhouse.cjs");
 const { broker } = require("../../support/broker.cjs");
 const { api, cli } = require("../../support/apps.cjs");
 const { until, flush, url } = require("../../support/platform-round.cjs");
+const { wrongKey } = require("../../support/analytics-incident.cjs");
 
 const { bootstrapTopics, redrive } = cli("@tradeflow/platform/cli");
 const { projectionControl, kafkaProducer } = api("@tradeflow/platform");
@@ -258,7 +259,7 @@ async function incident(ch, k, f, first) {
     const cases = () =>
       f.rows(
         `
-          SELECT case_id, dlq_at, applied_at
+          SELECT case_id, dlq_at, applied_at, reason
           FROM quarantine_cases
           WHERE event_id = $1
         `,
@@ -278,6 +279,9 @@ async function incident(ch, k, f, first) {
     assert.equal(state.deals.length, 1);
     assert.equal(state.conflicts + state.gaps, 0);
     await run("reconcile");
+    await wrongKey(k, f, event, "tf.local.analytics.g0001");
+    assert.equal((await cases()).find((q) => q.case_id === case_id).reason, "UNSUPPORTED_VERSION");
+    console.log("TF-CHECK tests/support/analytics-incident.cjs#wrongKey");
     console.log("AN-02: invalid schema quarantined, targeted replay, one canonical deal");
   } finally {
     await c.stop();

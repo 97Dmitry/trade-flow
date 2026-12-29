@@ -1,6 +1,8 @@
 require("../../support/database.cjs");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
+const { readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
 const { rig } = require("./rig.cjs");
 const { Worker } = require("node:worker_threads");
 const { once } = require("node:events");
@@ -8,12 +10,15 @@ const { randomUUID } = require("node:crypto");
 const { replacement: replaceProjection, missingSource } = require("../../support/replacement.cjs");
 const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
-const { whenPending } = require("../../support/pending-delivery.cjs");
+const { whenPending, beforeActivation } = require("../../support/pending-delivery.cjs");
 const { setTimeout: delay } = require("node:timers/promises");
 const { search, web } = require("../../support/apps.cjs");
 
 const { bootstrap, currentAlias, switchAlias } = search("./dist/infrastructure/opensearch/cli");
 const { alias } = search("./dist/domain");
+const { SearchNode, BulkWriter } = search("./dist/infrastructure/opensearch/writer");
+const { documentOf } = search("./dist/application");
+const { legacyProgress } = require("../../support/legacy-progress.cjs");
 
 const ids = (page) => page.items.map((i) => i.id);
 const page = (f, query, status = 200, account = 1) =>
@@ -667,6 +672,176 @@ async function lostSwitchRange({
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#lostSwitchRange");
 }
 
+// Каждый вызов заново читает файл оператора. В тесте подменён только
+// транспорт Compose, CLI сверяет документы и переносит настоящий alias.
+function replacementCommand({ dir, operator, os }, source, run, plan, previous = null) {
+  const file = join(dir, `${plan.id}.json`);
+  const moves = join(dir, `${plan.id}.moves`);
+  const saved = () => JSON.parse(readFileSync(file, "utf8"));
+
+  writeFileSync(
+    file,
+    JSON.stringify({
+      known: [source.gen, previous, run.gen].filter(Boolean),
+      active: source.gen,
+      previous,
+    }),
+    { mode: 0o600 },
+  );
+
+  const attempt = async (action, hash = plan.hash, fault, id = plan.id, to = run.gen) => {
+    const worker = new Worker(require.resolve("./switch-command.mjs"), {
+      stdout: true,
+      workerData: {
+        file,
+        to,
+        fault,
+        args: [
+          "--generation",
+          to,
+          "--" + action,
+          "--operation",
+          id,
+          ...(action === "preview" ? [] : ["--plan", hash]),
+        ],
+        env: {
+          ...os.env("admin"),
+          OPERATOR_DATABASE_URL: operator.db,
+          KAFKA_USERNAME: "search",
+          KAFKA_BROKERS: operator.auth.bootstrapBrokers.join(","),
+          KAFKA_PASSWORD: operator.auth.password,
+          COUNT_MOVES: moves,
+        },
+      },
+    });
+
+    worker.stdout.resume();
+    const [result] = await once(worker, "message");
+
+    assert.deepEqual(result.saved, saved());
+    if (result.failure) throw Error(result.failure);
+
+    return result.reply;
+  };
+
+  return { saved, moves, attempt };
+}
+
+async function reviseAfterMove(env, run, plan, addIncident, incidents) {
+  const { f, first, admin, status } = env;
+  const { saved, moves, attempt } = replacementCommand(env, first, run, plan, "g0006");
+
+  const verify = async (n, committed = false) => {
+    assert.equal(await currentAlias(admin), run.index);
+    assert.equal(readFileSync(moves, "utf8"), "move\n");
+    const active = await f.rows(
+      "SELECT group_name FROM projection_runs WHERE consumer = 'search' AND state = 'active'",
+    );
+
+    assert.deepEqual(active, [{ group_name: committed ? run.group : first.group }]);
+    const rows = await incidents();
+
+    assert.equal(rows.length, n);
+    assert(rows.every((r) => r.replaced_by === (committed ? plan.id : null)));
+    const switches = await f.rows("SELECT phase FROM search_switches WHERE operation_id = $1", [
+      plan.id,
+    ]);
+
+    assert.deepEqual(switches, [{ phase: committed ? "committed" : "moving" }]);
+
+    if (committed) assert.equal((await status.post("status", {})).generation, run.gen);
+    else {
+      await assert.rejects(status.post("status", {}), /Projection control unavailable/);
+      assert.equal((await page(f, { q: "ничегонет" })).source, "postgres");
+    }
+  };
+
+  await assert.rejects(attempt("apply", plan.hash, "post"), /SEARCH_MISMATCH/);
+  const old = saved();
+
+  assert.deepEqual(old.pending, { id: plan.id, from: first.gen, to: run.gen, hash: plan.hash });
+  await verify(1);
+  await addIncident();
+  await assert.rejects(attempt("apply"), /PLAN_CHANGED/);
+  await assert.rejects(attempt("abandon"), /EFFECT_POSSIBLE/);
+  await assert.rejects(attempt("preview"), /намерение/);
+  assert.deepEqual(saved(), old);
+  await verify(2);
+  await assert.rejects(attempt("revise", plan.hash, "revision"), /REVISION_LOST/);
+  assert.deepEqual(saved(), old);
+  await verify(2);
+  await assert.rejects(attempt("revise", plan.hash, undefined, randomUUID()), /намерение/);
+  await assert.rejects(attempt("revise", plan.hash, undefined, plan.id, "g0006"), /намерение/);
+  const revised = await attempt("revise");
+
+  assert.equal(revised.revision, 2);
+  assert.equal(revised.previousHash, plan.hash);
+  assert.equal(revised.id, plan.id);
+  assert.equal(revised.alias, run.index);
+  assert.equal(revised.next, "apply");
+  assert.notEqual(revised.hash, plan.hash);
+  assert.equal(revised.boundary.length, plan.boundary.length);
+  assert.deepEqual(
+    revised.added,
+    revised.cases.filter((c) => c.id !== plan.cases[0].id).map((c) => c.id),
+  );
+  assert.deepEqual(revised.changed, []);
+  assert.equal(saved().pending.hash, revised.hash);
+  assert.equal(saved().pending.revision, 2);
+  assert.equal(saved().active, first.gen);
+  await verify(2);
+
+  const approve = (hash) => ({ id: plan.id, hash, action: "apply" });
+
+  await assert.rejects(run.verify(true, undefined, true, approve(plan.hash)), /PLAN_CHANGED/);
+  await assert.rejects(attempt("apply"), /намерение/);
+  await assert.rejects(attempt("abandon", revised.hash), /EFFECT_POSSIBLE/);
+  await assert.rejects(
+    run.verify(
+      true,
+      async (events) => {
+        await assert.rejects(
+          run.verify(true, undefined, true, approve(plan.hash)),
+          /VERIFICATION_BUSY/,
+        );
+
+        return events.slice(1);
+      },
+      true,
+      approve(revised.hash),
+    ),
+    /DOCUMENT_MISMATCH/,
+  );
+  await verify(2);
+  await assert.rejects(attempt("apply", revised.hash, "commit"), /ACK_LOST/);
+  assert.equal(saved().active, first.gen);
+  assert.equal(saved().pending.hash, revised.hash);
+  await verify(2, true);
+  assert.equal((await attempt("apply", revised.hash)).phase, "committed");
+  assert.equal(saved().active, run.gen);
+  assert.equal(saved().previous, null);
+  assert.equal(saved().pending, undefined);
+  await verify(2, true);
+  const audit = await f.rows(
+    `SELECT r.plan_hash, p.previous_hash, p.plan_hash AS revised, r.committed_hash
+     FROM projection_replacements r JOIN projection_revisions p USING (operation_id)
+     WHERE r.operation_id = $1`,
+    [plan.id],
+  );
+
+  assert.deepEqual(audit, [
+    {
+      plan_hash: plan.hash,
+      previous_hash: plan.hash,
+      revised: revised.hash,
+      committed_hash: revised.hash,
+    },
+  ]);
+  console.log("TF-CHECK tests/integration/search/pages.test.cjs#reviseAfterMove");
+
+  return revised;
+}
+
 async function replaceDamaged(env) {
   const { f, first, build, admin, status, publish, expireRange } = env;
   const intent = { id: randomUUID(), from: first.gen };
@@ -694,11 +869,7 @@ async function replaceDamaged(env) {
     },
     apply: (run, plan) => run.verify(true, undefined, true, plan),
     inspect: async (run) => assert.equal(await currentAlias(admin), run.index),
-    afterEffect: async (run, operation) => {
-      await assert.rejects(run.verify(true, undefined, true, operation, true), /REPLY_LOST/);
-      assert.equal(await currentAlias(admin), run.index);
-      await assert.rejects(status.post("status", {}));
-    },
+    afterEffect: (...args) => reviseAfterMove(env, ...args),
   });
 
   // Позиция уже активной группы недоступна. Потребитель A не перезапускается.
@@ -745,16 +916,121 @@ async function replaceDamaged(env) {
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#replaceDamaged");
 }
 
-rig(async function pagination(env) {
-  process.env.CATALOG_ENGINE = "opensearch";
-  env.first.proc = env.first.start();
-  if (process.argv[2] === "--pit") return snapshotBudget(env);
-  await pages(env);
-  await generations(env);
-  await outage(env);
-  await lostSwitchRange(env);
-  await replaceDamaged(env);
-}).catch((e) => {
+async function upgradeSearch({ f, k, admin, os, clean }) {
+  let writer, index;
+  const legacy = await legacyProgress(f, k, "search", async (gen, event) => {
+    if (!writer) {
+      index = await bootstrap(admin, os.env("admin", gen));
+      const node = new SearchNode(os.env("writer", gen));
+
+      clean(() => node.close());
+      writer = new BulkWriter(node, gen);
+    }
+
+    await writer.write([documentOf(event)]);
+  });
+
+  await switchAlias(admin, legacy.gen, null);
+  assert.equal(await currentAlias(admin), index);
+
+  return async ({ first, status, control, dir, operator }) => {
+    const run = (target, request) => {
+      assert.equal(target, first.gen);
+      const intent = request && { id: request.id, from: legacy.gen };
+
+      return first.verify(true, undefined, true, request, false, intent);
+    };
+
+    const plan = await legacy.plan(first.gen, run, () => currentAlias(admin));
+    const { saved, moves, attempt } = replacementCommand(
+      { dir, operator, os },
+      legacy,
+      first,
+      plan,
+    );
+
+    await assert.rejects(attempt("apply", plan.hash, "post"), /SEARCH_MISMATCH/);
+    assert.equal(await currentAlias(admin), first.index);
+    await assert.rejects(status.post("status", {}), /Projection control unavailable/);
+    const { point, event } = legacy;
+
+    const conflict = (offset) =>
+      control(legacy.group).post("store", {
+        reason: "CONFLICT",
+        topic: point.topic,
+        partition: point.partition,
+        offset,
+        key: Buffer.from(event.auctionId).toString("base64"),
+        value: Buffer.from(JSON.stringify(event)).toString("base64"),
+        headers: [],
+      });
+
+    await conflict("99");
+    await assert.rejects(attempt("apply"), /PLAN_CHANGED/);
+    assert.equal(saved().pending.hash, plan.hash);
+    const revised = await attempt("revise");
+
+    assert.deepEqual(revised.progress, plan.progress);
+    assert.equal(revised.cases.length, 1);
+    assert.equal(revised.cases[0].reason, "CONFLICT");
+    assert.equal(revised.revision, 2);
+    assert.equal(saved().pending.hash, revised.hash);
+    await beforeActivation(
+      () => conflict("98"),
+      () =>
+        assert.rejects(
+          run(first.gen, { action: "apply", id: plan.id, hash: revised.hash }),
+          /PLAN_CHANGED/,
+        ),
+    );
+    const links = () =>
+      f.rows("SELECT replaced_by FROM quarantine_cases WHERE group_name = $1", [legacy.group]);
+
+    assert.deepEqual(await links(), [{ replaced_by: null }, { replaced_by: null }]);
+    assert.equal(saved().pending.hash, revised.hash);
+    assert.equal(await currentAlias(admin), first.index);
+    await assert.rejects(status.post("status", {}), /Projection control unavailable/);
+    const final = await attempt("revise", revised.hash);
+
+    assert.equal(final.previousHash, revised.hash);
+    assert.equal(final.revision, 3);
+    assert.equal(final.cases.length, 2);
+    assert.equal(final.added.length, 1);
+    assert.deepEqual(final.progress, plan.progress);
+    await assert.rejects(attempt("apply", revised.hash), /отпечаток плана/);
+    await assert.rejects(
+      run(first.gen, { action: "apply", id: plan.id, hash: revised.hash }),
+      /PLAN_CHANGED/,
+    );
+    await assert.rejects(attempt("apply", final.hash, "commit"), /ACK_LOST/);
+    assert.equal(saved().active, legacy.gen);
+    assert.deepEqual(await links(), [{ replaced_by: plan.id }, { replaced_by: plan.id }]);
+    assert.equal((await attempt("apply", final.hash)).phase, "committed");
+    assert.equal(saved().active, first.gen);
+    assert.equal(saved().pending, undefined);
+    assert.equal(readFileSync(moves, "utf8"), "move\n");
+    await legacy.check(final);
+    assert.equal(await currentAlias(admin), first.index);
+    assert.equal((await status.post("status", {})).generation, first.gen);
+    console.log("TF-CHECK tests/integration/search/pages.test.cjs#upgradeSearch");
+  };
+}
+
+rig(
+  async function pagination(env) {
+    process.env.CATALOG_ENGINE = "opensearch";
+    env.first.proc = env.first.start();
+    if (process.argv[2] === "--pit") return snapshotBudget(env);
+    await pages(env);
+    await generations(env);
+    await outage(env);
+    await lostSwitchRange(env);
+    await replaceDamaged(env);
+  },
+  undefined,
+  undefined,
+  process.argv[2] === "--pit" ? undefined : upgradeSearch,
+).catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });

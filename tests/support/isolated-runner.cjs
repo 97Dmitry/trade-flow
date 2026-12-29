@@ -157,18 +157,28 @@ async function main() {
 
   node("tests/support/database.cjs");
 
-  if (extension === "--archive") {
+  const upgrade = ["--analytics-recovery", "--search-pages"].includes(extension);
+
+  if (extension === "--archive" || upgrade) {
     const legacy = { ...env, NOTIFICATION_TRANSPORT: "redis" };
     for (const name of Object.keys(legacy)) if (name.endsWith("_DB_PASSWORD")) delete legacy[name];
-    execFileSync(process.execPath, ["tests/support/legacy-trades.cjs"], {
-      cwd: root,
-      env: legacy,
-      stdio: "inherit",
-    });
+    execFileSync(
+      process.execPath,
+      ["tests/support/legacy-trades.cjs", ...(upgrade ? ["--through-17"] : [])],
+      {
+        cwd: root,
+        env: legacy,
+        stdio: "inherit",
+      },
+    );
   }
 
-  node(entry, "db:migrate");
-  node(entry, "db:migrate");
+  // Эти два сценария сначала подтверждают реальные сообщения на схеме 0017.
+  if (!upgrade) {
+    node(entry, "db:migrate");
+    node(entry, "db:migrate");
+  }
+
   if (process.argv.includes("--migrations")) return;
   if (extension === "--notifications")
     return node("tests/integration/notifications/notifications.test.cjs");

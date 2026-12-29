@@ -59,7 +59,7 @@ export function reconciliation(
   const { code, conflicts, gaps, details, truncated } = data;
   if (
     Object.keys(data).length === 1 &&
-    ["ANALYTICS_TIMEOUT", "ANALYTICS_UNAVAILABLE"].includes(code)
+    ["ANALYTICS_TIMEOUT", "ANALYTICS_UNAVAILABLE", "ANALYTICS_UNPROVEN_SOURCE"].includes(code)
   )
     throw Error(code);
 

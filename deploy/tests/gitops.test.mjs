@@ -6,7 +6,7 @@ import { releaseFiles, revert } from "../scripts/deploy-repository.mjs";
 import { continueGit, pauseGit, sync } from "../scripts/gitops.mjs";
 import * as ops from "../scripts/gitops.mjs";
 
-test("KUBE-09: возврат к принятому выпуску разрешён только при доказанном отказе своей B", async () => {
+function failedUpdate() {
   const parent = "a".repeat(40),
     revision = "b".repeat(40),
     tree = "c".repeat(40);
@@ -66,6 +66,12 @@ test("KUBE-09: возврат к принятому выпуску разреш�
     },
   });
 
+  return { initial, fixture, revision, parent, backup };
+}
+
+test("KUBE-09: возврат к принятому выпуску разрешён только при доказанном отказе своей B", async () => {
+  const { initial, fixture, revision, parent, backup } = failedUpdate();
+
   assert.equal(ops.recoveryStatus(fixture(initial)).stage, "PreSync");
 
   for (const [stage, resource] of [
@@ -117,6 +123,107 @@ test("KUBE-09: возврат к принятому выпуску разреш�
 
   assert.throws(() => ops.compatibleSchema(backup, ["001.sql"], ["001.sql", "002.sql"]), /схем/);
 });
+
+async function savedRetry(t) {
+  const { initial, fixture } = failedUpdate();
+  const { s, app } = initial;
+  const failed = s.pendingGit;
+  const revision = "1".repeat(40);
+  const tree = "2".repeat(40);
+  const id = "3".repeat(24);
+  const preceding = "4".repeat(24);
+  const syncId = "5".repeat(24);
+  const op = app.status.operationState;
+
+  op.operation.info[0].value = preceding;
+  op.operation.sync.revision = op.syncResult.revision = app.status.sync.revision = revision;
+  s.pendingGit = {
+    action: "recover",
+    phase: "syncing",
+    parent: failed.revision,
+    uid: failed.uid,
+    target: s.release,
+    failed,
+    tree,
+    revision,
+    id,
+    syncId,
+    preceding,
+    stage: "PreSync",
+    priorFailure: { id: preceding, revision, stage: "PreSync", finishedAt: op.finishedAt },
+  };
+  initial.git = `${revision} ${tree} ${failed.revision} TradeFlow recover ${id}`;
+  const status = ops.recoveryStatus(fixture(initial));
+
+  assert.equal(status.available, true, status.reason);
+  assert.equal(status.stage, "retry");
+  const legacy = structuredClone(initial);
+
+  delete legacy.s.pendingGit.priorFailure;
+  legacy.app.status.operationState.operation.initiatedBy = { username: "local-operator" };
+  legacy.app.status.operationState.operation.sync.syncOptions = ["FailOnSharedResource=true"];
+  assert.equal(ops.recoveryStatus(fixture(legacy)).stage, "retry");
+  legacy.app.status.operationState.operation.initiatedBy.username = "another";
+  assert.equal(ops.recoveryStatus(fixture(legacy)).available, false);
+
+  for (const mutate of [
+    (x) => (x.app.metadata.uid = "other"),
+    (x) => (x.app.status.operationState.operation.info[0].value = "9".repeat(24)),
+    (x) => (x.app.status.operationState.operation.sync.revision = failed.revision),
+    (x) => (x.app.status.operationState.syncResult.revision = failed.revision),
+    (x) => (x.app.status.sync.revision = "6".repeat(40)),
+    (x) => (x.app.status.operationState.phase = "Running"),
+    (x) => (x.app.status.operationState.phase = "Error"),
+    (x) => (x.app.status.operationState.finishedAt = "2026-01-01T00:11:00Z"),
+    (x) => delete x.app.status.operationState.finishedAt,
+    (x) => delete x.app.status.operationState.syncResult.resources,
+    (x) => (x.s.pendingGit.preceding = "9".repeat(24)),
+    (x) => (x.s.pendingGit.priorFailure.revision = failed.revision),
+    (x) => (x.s.pendingGit.priorFailure.stage = "PostSync"),
+    (x) => delete x.s.pendingGit.priorFailure,
+    (x) => (x.s.pendingGit.target = { ...s.release, tag: "other" }),
+    (x) => (x.app.operation = x.app.status.operationState.operation),
+    (x) => (x.git = x.git.replace(tree, "6".repeat(40))),
+    (x) => (x.git = x.git.replace(failed.revision, "6".repeat(40))),
+  ]) {
+    const sample = structuredClone(initial);
+
+    mutate(sample);
+    const c = fixture(sample);
+    const before = structuredClone(c.s);
+    const diagnostic = ops.recoveryStatus(c);
+
+    assert.equal(diagnostic.available, false, String(mutate));
+    assert(diagnostic.reason);
+    await assert.rejects(ops.recoverGit(c));
+    assert.deepEqual(c.s, before);
+  }
+
+  // Ответ на отправку R2 мог потеряться до обновления operationState.
+  app.operation = structuredClone(op.operation);
+  app.operation.info[0].value = syncId;
+  assert.equal(ops.recoveryStatus(fixture(initial)).stage, "resume");
+  op.operation = app.operation;
+  op.phase = "Running";
+  assert.equal(ops.recoveryStatus(fixture(initial)).stage, "resume");
+  const before = structuredClone(s.pendingGit);
+  let clock = 0;
+  const now = t.mock.method(performance, "now", () => (clock += 300000));
+
+  await assert.rejects(sync(fixture(initial), revision, { id: syncId }), /Истекло время ожидания/);
+  now.mock.restore();
+  assert.deepEqual(s.pendingGit, before);
+  op.phase = "Error";
+  assert.equal(ops.recoveryStatus(fixture(initial)).available, false);
+  await assert.rejects(sync(fixture(initial), revision, { id: syncId }));
+  assert.deepEqual(s.pendingGit, before);
+  console.log("TF-CHECK deploy/tests/gitops.test.mjs#savedRetry");
+}
+
+test(
+  "KUBE-09: сохранённый R2 после отказа R1 допускает только свой SHA и подтверждённый исход",
+  savedRetry,
+);
 
 test("KUBE-09: при постороннем HEAD повтор останавливается до публикации статики", async () => {
   const pendingGit = {

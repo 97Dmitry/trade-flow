@@ -2,13 +2,22 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Client } from "pg";
 import { routing, validateEvent } from "@tradeflow/contracts/events";
-import { groupLag, identifier, incidentDigest, validateHistory, type Position } from "../kafka";
+import {
+  groupLag,
+  identifier,
+  incidentDigest,
+  partitionVector,
+  replacementRanges,
+  validateHistory,
+  type Position,
+} from "../kafka";
 import type { Projection } from "./export";
 import { physical, type SearchSwitch } from "./search-switch";
-import { streams } from "./live";
+import { appliedProgress, healthy, streams } from "./live";
+import { appendRevision, checkSwitch, currentPlan, describeRevision } from "./revision";
 
 export type Replacement = {
-  action: "preview" | "apply" | "abandon";
+  action: "preview" | "apply" | "abandon" | "revise";
   id: string;
   hash?: string;
 };
@@ -20,6 +29,7 @@ type Run = {
   start_vector: Position[];
   checkpoint: Position[];
   state: string;
+  imported: boolean;
 };
 
 // Запись из DLQ сама по себе не доказывает, что результат восстановим.
@@ -39,13 +49,15 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
   );
 
   return rows.map((q) => {
-    if (q.reason === "INVALID_EVENT") throw Error("REDRIVE_REQUIRED");
+    const legacy = q.reason === "INVALID_EVENT" && consumer === "analytics";
+    if (q.reason === "UNSUPPORTED_VERSION" || (q.reason === "INVALID_EVENT" && !legacy))
+      throw Error("REDRIVE_REQUIRED");
     if (
       !q.dlq_at ||
       q.sent_at ||
       q.applied_at ||
       q.consumer !== consumer ||
-      !["CONFLICT", "WRONG_CHANNEL"].includes(q.reason) ||
+      (!legacy && !["CONFLICT", "WRONG_CHANNEL"].includes(q.reason)) ||
       q.digest !== incidentDigest(q.raw_key, q.raw_value, q.raw_headers) ||
       !current.some(
         (p) => p.topic === q.topic && p.id === q.topic_id && p.partition === q.partition_no,
@@ -53,8 +65,17 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
     )
       throw Error("INVALID_INCIDENT");
 
+    if (
+      legacy &&
+      q.payload &&
+      q.topic === `tradeflow.${q.stream}.v1` &&
+      q.raw_key?.equals(Buffer.from(q.partition_key))
+    )
+      throw Error("REDRIVE_REQUIRED");
+
     try {
-      const raw = validateEvent(JSON.parse(q.raw_value.toString("utf8")));
+      const body = JSON.parse(q.raw_value.toString("utf8"));
+      const raw = validateEvent(body);
       const fact = validateEvent(q.payload);
       const route = routing(fact);
       if (
@@ -66,6 +87,9 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
         route.stream !== q.stream ||
         route.partitionKey !== q.partition_key ||
         route.businessRef !== q.business_ref ||
+        (legacy &&
+          (!isDeepStrictEqual(body, q.payload) ||
+            !streams(consumer).some((s) => q.topic === `tradeflow.${s}.v1`))) ||
         raw.eventId !== fact.eventId ||
         raw.auctionId !== fact.auctionId ||
         raw.aggregateVersion !== fact.aggregateVersion ||
@@ -79,7 +103,8 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
 
     return {
       id: q.case_id as string,
-      reason: q.reason as string,
+      reason: legacy ? "WRONG_CHANNEL" : (q.reason as string),
+      ...(legacy ? { recordedReason: "INVALID_EVENT" } : {}),
       digest: q.digest as string,
       event: q.event_id as string,
       topic: q.topic_id as string,
@@ -101,38 +126,53 @@ export async function replacement(
   move?: SearchSwitch,
 ) {
   const { id, action, hash } = request;
+  const revise = action === "revise";
   if (
     !identifier.test(id) ||
-    !["preview", "apply", "abandon"].includes(action) ||
+    !["preview", "apply", "abandon", "revise"].includes(action) ||
+    (revise && (consumer !== "search" || !move?.from || move.id !== id)) ||
     ((action !== "preview" || hash !== undefined) && !/^[0-9a-f]{64}$/.test(hash ?? "")) ||
     (move?.id && move.id !== id)
   )
     throw Error("INVALID_REPLACEMENT");
 
-  const {
-    rows: [saved],
-  } = await db.query(
-    `SELECT *, operator_name = current_user AS owned
-     FROM projection_replacements WHERE operation_id = $1`,
-    [id],
-  );
+  const saved = await currentPlan(db, id);
   if (
     (!saved && (action !== "preview" || hash !== undefined)) ||
     (saved &&
       (!saved.owned ||
         saved.consumer !== consumer ||
         saved.target_group !== target.group_name ||
-        (hash !== undefined && hash !== saved.plan_hash) ||
         (move?.from !== undefined &&
           move.from !== saved.source_group.split(".").at(-1) &&
           !(saved.phase === "committed" && move.from === target.generation))))
   )
     throw Error("FOREIGN_REPLACEMENT");
 
+  const recoverRevision = revise && saved?.previous_hash === hash;
+
+  if (hash !== undefined && hash !== saved.plan_hash && !recoverRevision) {
+    const stale = await db.query(
+      `SELECT 1 FROM projection_revisions WHERE operation_id = $1 AND previous_hash = $2`,
+      [id, hash],
+    );
+
+    throw Error(stale.rowCount ? "PLAN_CHANGED" : "FOREIGN_REPLACEMENT");
+  }
+
   if (saved?.phase === "committed") {
     if (action !== "apply") throw Error("EFFECT_POSSIBLE");
-    if (target.state !== "active" || (move && (await move.read()) !== physical(target.generation)))
+    if (target.state !== "active" || (saved.committed_hash ?? saved.plan_hash) !== hash)
       throw Error("GENERATION_MOVED");
+    if (move)
+      await checkSwitch(
+        db,
+        move,
+        id,
+        saved.source_group.split(".").at(-1),
+        target.generation,
+        "committed",
+      );
 
     return { done: { id, phase: "committed" } };
   }
@@ -167,6 +207,23 @@ export async function replacement(
   if (move && !effect && (await move.read()) !== physical(source.generation))
     throw Error("FOREIGN_ALIAS");
 
+  if (revise && move) {
+    if (!effect) throw Error("NO_SWITCH_EFFECT");
+
+    const alias = await checkSwitch(db, move, id, source.generation, target.generation, "moving");
+    if (recoverRevision)
+      return {
+        done: describeRevision(
+          saved.plan,
+          saved.previous_plan,
+          saved.plan_hash,
+          hash!,
+          saved.revision,
+          alias,
+        ),
+      };
+  }
+
   if (action === "abandon") {
     if (effect) throw Error("EFFECT_POSSIBLE");
     await db.query(
@@ -180,33 +237,37 @@ export async function replacement(
 
   if (saved && !["reviewed", "moving"].includes(saved.phase)) throw Error("STALE_REPLACEMENT");
 
+  if (
+    from !== `tf.local.${consumer}.${source.generation}` ||
+    !/^[0-9a-f]{64}$/.test(source.manifest_hash)
+  )
+    throw Error("ARCHIVE_MISMATCH");
+  validateHistory(source.start_vector, source.checkpoint);
+  let measured: Awaited<ReturnType<typeof groupLag>>;
+  const ranges = async () =>
+    replacementRanges(
+      source.checkpoint,
+      measured,
+      await appliedProgress(db, from),
+      target.start_vector,
+      source.generation,
+    );
+
   const evidence = async (admin: Parameters<typeof groupLag>[0], current: Position[]) => {
-    validateHistory(source.checkpoint, current);
     const positions = await groupLag(admin, from, current);
-    const lost = [];
+    const live = await partitionVector(admin, [...new Set(current.map((p) => p.topic))]);
 
-    for (const p of positions) {
-      if (p.committed === null && p.first === "0" && p.offset === "0") continue;
-      if (p.committed === null || BigInt(p.committed) > BigInt(p.offset))
-        throw Error("UNPROVEN_SOURCE");
-      if (BigInt(p.committed) >= BigInt(p.first)) continue;
+    validateHistory(current, live);
+    measured = positions.map((p) => ({
+      ...p,
+      ...live.find((v) => v.topic === p.topic && v.partition === p.partition),
+    }));
+    const { lost, progress } = await ranges();
+    if (progress.length && (!target.imported || target.manifest_hash === source.manifest_hash))
+      throw Error("FRESH_SNAPSHOT_REQUIRED");
 
-      const snapshot = target.start_vector.find(
-        (v) => v.topic === p.topic && v.partition === p.partition,
-      );
-      if (!snapshot || snapshot.id !== p.id || BigInt(snapshot.offset) < BigInt(p.first))
-        throw Error("FRESH_SNAPSHOT_REQUIRED");
-      lost.push({
-        topic: p.topic,
-        id: p.id,
-        partition: p.partition,
-        next: p.committed,
-        first: p.first,
-      });
-    }
-
-    const cases = await incidents(db, consumer, from, current);
-    if (!lost.length && !cases.length) throw Error("NO_REBUILD_REQUIRED");
+    const cases = await incidents(db, consumer, from, live);
+    if (!lost.length && !progress.length && !cases.length) throw Error("NO_REBUILD_REQUIRED");
 
     const proof = {
       id,
@@ -214,25 +275,81 @@ export async function replacement(
       to,
       cases,
       lost,
+      ...(progress.length ? { progress } : {}),
       journal: true,
       snapshot: target.manifest_hash,
       start: target.start_vector,
       original: source.manifest_hash,
     };
-    if (saved && !isDeepStrictEqual({ ...proof, boundary: saved.plan.boundary }, saved.plan))
-      throw Error("PLAN_CHANGED");
+
+    if (saved) {
+      const same = isDeepStrictEqual({ ...proof, boundary: saved.plan.boundary }, saved.plan);
+      if (!same && !revise) throw Error("PLAN_CHANGED");
+      if (same && revise) throw Error("PLAN_UNCHANGED");
+      if (
+        revise &&
+        (proof.snapshot !== saved.plan.snapshot ||
+          proof.original !== saved.plan.original ||
+          !isDeepStrictEqual(proof.start, saved.plan.start))
+      )
+        throw Error("ARCHIVE_MISMATCH");
+    }
 
     return proof;
   };
 
   // Никакого сетевого ввода-вывода под блокировкой фиксации инцидентов.
   const recheck = async (proof: Awaited<ReturnType<typeof evidence>>, boundary: Position[]) => {
-    if (saved) validateHistory(saved.plan.boundary, boundary);
+    if (saved) {
+      validateHistory(saved.plan.boundary, boundary);
+      const current = await currentPlan(db, id);
+      if (
+        !current?.owned ||
+        current.plan_hash !== saved.plan_hash ||
+        current.revision !== saved.revision
+      )
+        throw Error("PLAN_CHANGED");
+    }
+
     if (!isDeepStrictEqual(proof.cases, await incidents(db, consumer, from, boundary)))
       throw Error("PLAN_CHANGED");
+
+    const { progress } = await ranges();
+    if (!progress.length && !proof.cases.length && !proof.lost.length)
+      throw Error("NO_REBUILD_REQUIRED");
+    if (!isDeepStrictEqual(progress, proof.progress ?? [])) throw Error("PLAN_CHANGED");
   };
 
   const prepare = async (proof: Awaited<ReturnType<typeof evidence>>, boundary: Position[]) => {
+    if (revise && move) {
+      const alias = await checkSwitch(
+        db,
+        move,
+        id,
+        source.generation,
+        target.generation,
+        "moving",
+        boundary,
+      );
+
+      await db.query("BEGIN");
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1), 3)", [consumer]);
+      await healthy(db, [target]);
+      await recheck(proof, boundary);
+      const result = await appendRevision(
+        db,
+        { ...proof, boundary },
+        saved.plan,
+        saved.plan_hash,
+        saved.revision + 1,
+        alias,
+      );
+
+      await db.query("COMMIT");
+
+      return result;
+    }
+
     await recheck(proof, boundary);
 
     if (action === "preview") {
@@ -271,8 +388,9 @@ export async function replacement(
 
     const result = await db.query(
       `UPDATE projection_replacements SET phase = 'committed', committed_at = clock_timestamp(),
-         boundary = $2 WHERE operation_id = $1 AND phase = 'moving'`,
-      [id, JSON.stringify(boundary)],
+         boundary = $2, committed_hash = $3
+       WHERE operation_id = $1 AND phase = 'moving' AND operator_name = current_user`,
+      [id, JSON.stringify(boundary), hash],
     );
     if (result.rowCount !== 1) throw Error("STALE_REPLACEMENT");
   };

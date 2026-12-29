@@ -12,6 +12,7 @@ const {
   partitionVector,
   validateVector,
   validateProgress,
+  replacementRanges,
 } = api("@tradeflow/platform");
 const { redrive, capture, bootstrapData, waitForFence, verifyEvents, eventsStatus } =
   cli("@tradeflow/platform/cli");
@@ -138,6 +139,69 @@ async function quarantine(b, f, rows, url) {
   }
 }
 
+function progressMismatch() {
+  const point = (offset, first = "0") => ({
+    topic: "test",
+    partition: 0,
+    id: "one",
+    offset,
+    first,
+  });
+  const measure = ({
+    history = "10",
+    proof = [point("90")],
+    committed = "100",
+    first = "0",
+    end = "100",
+    snapshot = "100",
+  } = {}) =>
+    replacementRanges(
+      [point(history)],
+      [{ ...point(end, first), committed }],
+      proof,
+      [point(snapshot)],
+      "g0090",
+    );
+
+  assert.deepEqual(measure(), {
+    lost: [],
+    progress: [
+      {
+        topic: "test",
+        partition: 0,
+        id: "one",
+        generation: "g0090",
+        applied: "90",
+        committed: "100",
+        first: "0",
+        end: "100",
+      },
+    ],
+  });
+  assert.deepEqual(measure({ first: "50", proof: [point("100")] }), { lost: [], progress: [] });
+  assert.equal(measure({ first: "50", committed: "49" }).lost.length, 1);
+  assert.equal(measure({ first: "50", committed: "49" }).progress.length, 0);
+  assert.throws(() => measure({ snapshot: "99" }), /FRESH_SNAPSHOT_REQUIRED/);
+  assert.throws(() => measure({ committed: null }), /MISSING_OFFSET/);
+  assert.throws(() => measure({ committed: "101" }), /RANGE_LOST/);
+  assert.throws(() => measure({ committed: "9" }), /GENERATION_REGRESSION/);
+  assert.throws(() => measure({ proof: [] }), /PARTITIONS_CHANGED/);
+  assert.throws(() => measure({ proof: [point("9")] }), /GENERATION_REGRESSION/);
+  assert.throws(() => measure({ proof: [point("101")] }), /GENERATION_REGRESSION/);
+  assert.throws(() => measure({ proof: [{ ...point("90"), id: "foreign" }] }), /TOPIC_RECREATED/);
+  const high = "9007199254740993";
+  const result = measure({
+    proof: [point("9007199254740992")],
+    committed: high,
+    end: high,
+    snapshot: high,
+  });
+
+  assert.equal(result.progress[0].committed, high);
+  assert.equal(result.progress[0].applied, "9007199254740992");
+  console.log("TF-CHECK tests/integration/events/recovery.cjs#progressMismatch");
+}
+
 function retentionBoundaries() {
   const point = (offset, first = "0") => ({
     topic: "test",
@@ -176,6 +240,7 @@ function retentionBoundaries() {
 
 async function lostRange(b, f, url) {
   retentionBoundaries();
+  progressMismatch();
   const root = await mkdtemp(join(tmpdir(), "tf-retention-"));
   const ddl = kafkaAdmin(b.auth("ddl"));
   const name = "tradeflow.auctions.v1";

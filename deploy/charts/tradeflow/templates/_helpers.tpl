@@ -22,6 +22,44 @@
 {{- toJson $roles -}}
 {{- end -}}
 
+{{- define "tf.prometheus" -}}
+global: {scrape_interval: 10s, evaluation_interval: 10s}
+rule_files: ["/config/alerts.yml"]
+scrape_configs:
+  {{- range $role,$port := .metrics }}
+  - job_name: {{ $role }}
+    metrics_path: {{ ternary "/api/v1/metrics" "/metrics" (eq $role "api") }}
+    {{- if not (hasPrefix "analytics-" $role) }}
+    authorization: {credentials_file: /auth/token}
+    {{- end }}
+    dns_sd_configs:
+      - type: A
+        names: ["metrics-pods-{{ $role }}.{{ $.namespace }}.svc.cluster.local."]
+        port: {{ $port }}
+        refresh_interval: 5s
+  {{- end }}
+{{- end -}}
+
+{{- define "tf.alerts" -}}
+groups:
+  - name: tradeflow
+    rules:
+      - alert: TradeFlowScrapeDown
+        expr: up == 0
+        for: 30s
+        labels: {severity: warning}
+        annotations: {summary: "Не удаётся прочитать метрики процесса"}
+      {{- if not .paused }}
+      {{- range $role,$port := .metrics }}
+      - alert: TradeFlowRoleMissing
+        expr: absent(up{job="{{ $role }}"})
+        for: 90s
+        labels: {severity: warning, job: "{{ $role }}"}
+        annotations: {summary: "Нет целей обязательной роли"}
+      {{- end }}
+      {{- end }}
+{{- end -}}
+
 {{- define "tf.podSecurity" -}}
 runAsNonRoot: true
 runAsUser: 1000

@@ -54,6 +54,21 @@ test("Регрессии v4.3 связаны с действующими кри�
     ["AN-03", "scoped", "test:analytics"],
     ["KUBE-11", "crash", "k8s:test:headlamp"],
     ["KUBE-11", "argoHeadlamp", "k8s:test:gitops"],
+    ["EV-06", "TestIncidentReason", "test:go:race"],
+    ["AN-02", "wrongKey", "test:analytics"],
+    ["AN-06", "registeredRedrive", "test:analytics"],
+    ["AN-06", "historicalDelivery", "test:analytics"],
+    ["SE-08", "reviseAfterMove", "test:search"],
+    ["EV-09", "progressMismatch", "test:events"],
+    ["AN-06", "upgradeAnalytics", "test:analytics"],
+    ["SE-08", "upgradeSearch", "test:search"],
+    ["KUBE-09", "savedRetry", "k8s:check"],
+    ["KUBE-09", "resumeCompensation", "k8s:test:gitops"],
+    ["KUBE-01", "monitoringChecksum", "k8s:check"],
+    ["KUBE-05", "monitoringUpgrade", "k8s:test:core"],
+    ["AN-03", "TestSellerProof", "test:go:race"],
+    ["AN-04", "sellerContradiction", "test:analytics"],
+    ["AN-05", "seller", "test:analytics"],
   ]) {
     const checks = registry.find(([key]) => key === id)?.slice(3);
 

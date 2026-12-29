@@ -130,12 +130,30 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
       WHERE reconciled_at IS NULL
         AND replaced_by IS NULL
     `);
+    const { rows: incidents } = await db.query(`
+      SELECT case_id, group_name, reason, dlq_at, sent_at, applied_at
+      FROM quarantine_cases
+      WHERE reconciled_at IS NULL AND replaced_by IS NULL
+      ORDER BY opened_at, case_id
+      LIMIT 50
+    `);
     const { rows: replacements } = await db.query(`
-      SELECT operation_id, consumer, source_group, target_group, operator_name,
-        planned_at, phase, plan_hash, committed_at, boundary, plan -> 'cases' AS incidents,
-        plan -> 'lost' AS lost, plan ->> 'snapshot' AS snapshot
-      FROM projection_replacements
-      ORDER BY planned_at DESC, operation_id
+      SELECT r.operation_id, r.consumer, r.source_group, r.target_group, r.operator_name,
+        r.planned_at, r.phase, coalesce(p.revision, 1) AS revision, p.previous_hash,
+        coalesce(p.plan_hash, r.plan_hash) AS plan_hash, r.committed_at, r.committed_hash,
+        coalesce(r.boundary, p.plan -> 'boundary', r.plan -> 'boundary') AS boundary,
+        coalesce(p.plan, r.plan) -> 'cases' AS incidents,
+        coalesce(p.plan, r.plan) -> 'lost' AS lost, coalesce(p.plan, r.plan) -> 'progress' AS progress,
+        r.plan ->> 'snapshot' AS snapshot
+      FROM projection_replacements r
+      LEFT JOIN LATERAL (
+        SELECT revision, previous_hash, plan_hash, plan
+        FROM projection_revisions
+        WHERE operation_id = r.operation_id
+        ORDER BY revision DESC
+        LIMIT 1
+      ) p ON true
+      ORDER BY r.planned_at DESC, r.operation_id
       LIMIT 50
     `);
     const { rows: runs } = await db.query(
@@ -149,6 +167,7 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
     const result = {
       queue,
       cases,
+      incidents,
       replacements,
       runs,
       diskEstimateSeconds:
@@ -158,12 +177,26 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
     };
     if (!inspector) return { ...result, lag: null };
 
+    const { rows: progress } = await db.query(`
+      SELECT group_name, topic, topic_id, partition_no, applied_until::text
+      FROM projection_progress
+    `);
+    const applied = new Map(
+      progress.map((r) => [
+        `${r.group_name}:${r.topic}:${r.topic_id}:${r.partition_no}`,
+        r.applied_until,
+      ]),
+    );
     const admin = kafkaAdmin(inspector);
 
     try {
       const vectors = await partitionVector(
         admin,
-        Object.keys(consumers).map((stream) => channels(stream as keyof typeof consumers).topic),
+        Object.keys(consumers).flatMap((stream) => {
+          const c = channels(stream as keyof typeof consumers);
+
+          return [c.topic, c.recovery];
+        }),
       );
       const lag: Record<string, unknown> = {};
 
@@ -185,9 +218,10 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
             (row.consumer === "analytics" && p.topic.includes(".settlements.")),
         );
 
-        lag[row.group_name] = (await groupLag(admin, row.group_name, relevant)).map(
-          ({ topic, partition, lag }) => ({ topic, partition, lag }),
-        );
+        lag[row.group_name] = (await groupLag(admin, row.group_name, relevant)).map((p) => ({
+          ...p,
+          applied: applied.get(`${row.group_name}:${p.topic}:${p.id}:${p.partition}`) ?? null,
+        }));
       }
 
       return { ...result, lag };

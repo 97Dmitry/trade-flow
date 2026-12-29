@@ -1,10 +1,19 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { once } from "node:events";
+import { isDeepStrictEqual } from "node:util";
 import { Pool } from "pg";
 import { jwtVerify, SignJWT } from "jose";
 import { channels, kafkaAdmin, kafkaProducer, type BrokerAccess } from "./client";
 import { groupLag, partitionVector, pendingRecords } from "./positions";
-import { preserve, identifier, type Stream, type FailedRecord, type Reason } from "./quarantine";
+import {
+  preserve,
+  identifier,
+  reasons,
+  redrivePlan,
+  type Stream,
+  type FailedRecord,
+  type Reason,
+} from "./quarantine";
 import { log, metrics } from "../../telemetry";
 
 export interface ControlAccess {
@@ -25,6 +34,7 @@ type Payload = {
   reason: Reason;
   caseId: string;
   eventId: string;
+  event: unknown;
 };
 const keyOf = (secret: string) => new TextEncoder().encode(secret);
 const audience = "projection-control";
@@ -150,16 +160,64 @@ class Controls {
       }
     }
 
-    const result = await this.db.query(
+    // Не менять доказательство между последней проверкой и выводом A.
+    // Общая блокировка не сериализует обработчиков между собой.
+    const db = await this.db.connect();
+
+    try {
+      await db.query("BEGIN");
+      await db.query("SELECT pg_advisory_xact_lock_shared(hashtext($1), 3)", [
+        this.access.auth.username,
+      ]);
+      const result = await db.query(
+        `
+          UPDATE projection_progress AS proof
+          SET applied_until = greatest(proof.applied_until, p."end")
+          FROM jsonb_to_recordset($2) AS p(topic text, partition integer, "end" bigint)
+          WHERE proof.group_name = $1 AND proof.topic = p.topic AND proof.partition_no = p.partition
+            AND EXISTS (
+              SELECT 1 FROM projection_runs WHERE group_name = $1 AND state <> 'failed'
+            )
+        `,
+        [group, JSON.stringify(positions)],
+      );
+      if (result.rowCount !== positions.length) throw Error("PROJECTION_NOT_READY");
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+
+  // Только для адресата: проверяем разрешение до INSERT в ClickHouse.
+  // Если ack Kafka опередил фиксацию sent_at, читатель повторит без commit.
+  async authorize(group: string, data: Payload) {
+    if (this.access.auth.username !== "analytics" || !identifier.test(data.caseId))
+      throw Error("WRONG_TARGET");
+
+    const {
+      rows: [incident],
+    } = await this.db.query(
       `
-        UPDATE projection_progress AS proof
-        SET applied_until = greatest(proof.applied_until, p."end")
-        FROM jsonb_to_recordset($2) AS p(topic text, partition integer, "end" bigint)
-        WHERE proof.group_name = $1 AND proof.topic = p.topic AND proof.partition_no = p.partition
+        SELECT *
+        FROM quarantine_cases
+        WHERE case_id = $1 AND group_name = $2 AND consumer = 'analytics'
+          AND sent_at IS NOT NULL AND replaced_by IS NULL
       `,
-      [group, JSON.stringify(positions)],
+      [data.caseId, group],
     );
-    if (result.rowCount !== positions.length) throw Error("PARTITIONS_CHANGED");
+    if (!incident) throw Error("WRONG_TARGET");
+
+    const {
+      rows: [expected],
+    } = await this.queue.query("SELECT payload FROM integration_events WHERE event_id = $1", [
+      incident.event_id,
+    ]);
+    const { preview, event } = redrivePlan({ ...incident, ...expected });
+    if (preview.destination !== data.topic || !isDeepStrictEqual(event, data.event))
+      throw Error("WRONG_TARGET");
   }
 
   async apply(group: string, data: Payload) {
@@ -174,6 +232,8 @@ class Controls {
           AND event_id = $2
           AND group_name = $3
           AND dlq_at IS NOT NULL
+          AND replaced_by IS NULL
+          AND (consumer <> 'analytics' OR sent_at IS NOT NULL)
       `,
       [data.caseId, data.eventId, group],
     );
@@ -188,7 +248,7 @@ class Controls {
       !stream ||
       !/^(0|[1-9]\d{0,18})$/.test(p.offset) ||
       !Number.isInteger(p.partition) ||
-      !["INVALID_EVENT", "WRONG_CHANNEL", "CONFLICT"].includes(p.reason)
+      !reasons.includes(p.reason)
     )
       throw Error("Invalid source");
 
@@ -214,7 +274,7 @@ class Controls {
       /* Сохраняем и неизвестный формат. */
     }
 
-    const { caseId, announced } = await preserve(
+    const { caseId, announced, reason } = await preserve(
       this.db,
       group,
       stream,
@@ -232,7 +292,7 @@ class Controls {
       topic: p.topic,
       partition: p.partition,
       offset: p.offset,
-      reason: p.reason,
+      reason,
     });
     const receipt = await this.sender.send({
       messages: [
@@ -244,7 +304,7 @@ class Controls {
       "UPDATE quarantine_cases SET dlq_at = clock_timestamp() WHERE case_id = $1",
       [caseId],
     );
-    metrics.quarantine.inc({ consumer: this.access.auth.username, reason: p.reason });
+    metrics.quarantine.inc({ consumer: this.access.auth.username, reason });
   }
 
   async status(group: string, gate = false) {
@@ -381,7 +441,8 @@ export async function projectionControl(
     async (req, res) => {
       res.setHeader("cache-control", "no-store");
       const [, owner, operation] =
-        /^\/(analytics|search)\/(status|store|applied|progress)$/.exec(req.url ?? "") ?? [];
+        /^\/(analytics|search)\/(status|store|applied|progress|authorize)$/.exec(req.url ?? "") ??
+        [];
       const peer = peers.get(owner);
 
       if (!peer || req.method !== "POST") {
@@ -424,13 +485,15 @@ export async function projectionControl(
       try {
         const data = await body(req);
         const result =
-          operation === "store"
-            ? await peer.store(group, data)
-            : operation === "applied"
-              ? await peer.apply(group, data)
-              : operation === "progress"
-                ? await peer.progress(group, data)
-                : await peer.status(group, (data as { gate?: boolean })?.gate === true);
+          operation === "authorize"
+            ? await peer.authorize(group, data)
+            : operation === "store"
+              ? await peer.store(group, data)
+              : operation === "applied"
+                ? await peer.apply(group, data)
+                : operation === "progress"
+                  ? await peer.progress(group, data)
+                  : await peer.status(group, (data as { gate?: boolean })?.gate === true);
 
         res
           .writeHead(200, { "content-type": "application/json" })
@@ -468,7 +531,7 @@ export class ProjectionClient {
       throw Error("Invalid control credentials");
   }
 
-  async post(operation: "store" | "applied" | "status" | "progress", data: unknown) {
+  async post(operation: "store" | "applied" | "status" | "progress" | "authorize", data: unknown) {
     const token = await new SignJWT({ operation })
       .setProtectedHeader({ alg: "HS256" })
       .setAudience(audience)

@@ -2,7 +2,6 @@ package kafka
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -18,7 +17,8 @@ type Sink interface {
 	Insert(context.Context, []ingestion.Fact) error
 }
 type Incidents interface {
-	Store(context.Context, string, *kgo.Record) error
+	Store(context.Context, string, *kgo.Record, ingestion.Reason) error
+	Authorize(context.Context, string, string, []byte) error
 	Applied(context.Context, string, string, string) error
 	Progress(context.Context, []*kgo.Record, []*kgo.Record) error
 }
@@ -62,7 +62,7 @@ func (c *Consumer) Run(ctx context.Context, generation string) error {
 	group := "tf.local.analytics." + generation
 	topics := []string{ingestion.Auctions, ingestion.Settlements}
 	for _, topic := range topics {
-		topics = append(topics, topic+".recovery.analytics")
+		topics = append(topics, topic+ingestion.Recovery)
 	}
 	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(addr, ",")...), kgo.ConsumerGroup(group),
 		kgo.ClientID("analytics"), kgo.SASL(plain.Auth{User: "analytics", Pass: pw}.AsMechanism()),
@@ -133,26 +133,17 @@ func (c *Consumer) process(ctx context.Context, cl *kgo.Client, group string, ro
 		}
 		rec := ingestion.Record{Topic: r.Topic, Partition: r.Partition, Offset: r.Offset, Key: r.Key, Value: r.Value}
 		records[i] = rec
-		caseID := ""
-		if strings.HasSuffix(r.Topic, ".recovery.analytics") {
-			var body struct {
-				Group, CaseID string
-				Event         json.RawMessage
-			}
-			if json.Unmarshal(r.Value, &body) != nil || body.Group == "" || body.CaseID == "" {
-				return errors.New("INVALID_RECOVERY")
-			}
-			if body.Group != group {
-				handled[i] = true
-				continue
-			}
-			rec.Topic = strings.TrimSuffix(r.Topic, ".recovery.analytics")
-			rec.Value = body.Event
-			caseID = body.CaseID
+		f, skip, err := c.decode(ctx, group, rec)
+		if skip {
+			handled[i] = true
+			continue
 		}
-		f, err := ingestion.Decode(rec)
 		if err != nil {
-			if c.Incidents == nil || c.Incidents.Store(ctx, group, r) != nil {
+			var reason ingestion.Reason
+			if !errors.As(err, &reason) {
+				return err
+			}
+			if c.Incidents == nil || c.Incidents.Store(ctx, group, r, reason) != nil {
 				return errors.New("QUARANTINE_REQUIRED")
 			}
 			handled[i] = true
@@ -168,11 +159,10 @@ func (c *Consumer) process(ctx context.Context, cl *kgo.Client, group string, ro
 			facts = nil
 			size = 0
 		}
-		f.Topic = r.Topic
 		facts = append(facts, f)
 		size += len(rec.Value)
-		if caseID != "" {
-			fixes = append(fixes, fix{caseID, f.EventID})
+		if f.CaseID != "" {
+			fixes = append(fixes, fix{f.CaseID, f.EventID})
 		}
 		handled[i] = true
 	}

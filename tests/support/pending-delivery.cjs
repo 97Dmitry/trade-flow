@@ -38,3 +38,27 @@ exports.whenPending = async function whenPending(id, publish, run) {
     Client.prototype.query = query;
   }
 };
+
+// Между последним чтением Kafka и транзакцией фиксации смены поколения.
+// Второй клиент публикует инцидент, пока оператор ещё не взял блокировку.
+exports.beforeActivation = async function beforeActivation(publish, run) {
+  const { Client } = createRequire(cli.resolve("@tradeflow/platform/cli"))("pg");
+  const query = Client.prototype.query;
+  let observed = false;
+
+  Client.prototype.query = function (sql, ...args) {
+    if (observed || this.user !== "tf_operator" || sql !== "BEGIN")
+      return query.call(this, sql, ...args);
+
+    observed = true;
+
+    return publish().then(() => query.call(this, sql, ...args));
+  };
+
+  try {
+    await run();
+    assert(observed, "Оператор не дошёл до фиксации смены поколения");
+  } finally {
+    Client.prototype.query = query;
+  }
+};

@@ -63,7 +63,7 @@ export async function network(c) {
   console.log("TF-CHECK deploy/tests/network.mjs#network");
 }
 
-function get(c, url) {
+export function get(c, url) {
   const out = c.kube(["exec", "deployment/grafana", "--", "wget", "-T", "4", "-qO-", url], {
     quiet: true,
     allowFailure: true,
@@ -106,7 +106,10 @@ async function workerState(c, count, failure) {
 
       assert.equal(missing.length, 1);
       assert.equal(missing[0].duration, 90);
+      assert.equal(missing[0].query, 'absent(up{job="worker"})');
       assert(down);
+      assert.equal(down.query, "up == 0");
+      assert.equal(down.duration, 30);
 
       const alerts = down.alerts?.filter((a) => a.labels.job === "worker") ?? [];
       if (failure === "down") {
@@ -116,6 +119,11 @@ async function workerState(c, count, failure) {
           !alerts.some((a) => a.state === "firing")
         )
           return;
+        assert(
+          alerts
+            .filter((a) => a.state === "firing")
+            .every((a) => Date.parse(down.lastEvaluation) - Date.parse(a.activeAt) >= 30000),
+        );
       } else if (alerts.length || !up.every((t) => t.value[1] === "1")) return;
 
       const rule = missing[0];

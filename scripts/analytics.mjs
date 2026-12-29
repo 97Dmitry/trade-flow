@@ -17,6 +17,17 @@ function restartGateway(s) {
   s.compose(["up", "-d", "--no-deps", "--force-recreate", "--wait", "proxy"]);
 }
 
+// Даже при незавершённой замене обе стороны должны читать одну схему.
+// До успешного завершения DDL новые потребители ещё не запущены.
+export function migrateKnown(s) {
+  const { known } = s.analytics;
+  if (!known.length) return;
+
+  s.compose(["up", "-d", "--wait", "clickhouse"]);
+  for (const id of known)
+    s.compose([...run, "-e", "CH_GENERATION=" + generation(id), "analytics-migrate"]);
+}
+
 export function analytics(s, command, requested) {
   if (!s.analytics) throw Error("Требуется профиль analytics или full");
 

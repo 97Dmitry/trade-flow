@@ -76,6 +76,20 @@ export async function bytes(context, path, rsc) {
   return response.text();
 }
 
+async function seller(card, clean) {
+  await card.getByText(clean ? "100,00 %" : "—", { exact: true }).waitFor();
+
+  if (clean) {
+    await card.getByText("Победы · 1 из 1", { exact: true }).waitFor();
+    assert.doesNotMatch(await card.innerText(), /Недостаточно данных для расчёта доли/);
+  } else {
+    await card.getByText(/Недостаточно данных для расчёта доли/).waitFor();
+    assert.doesNotMatch(await card.innerText(), /50,00 %/);
+  }
+
+  assert.match(await card.innerText(), /110\s000,00/);
+}
+
 export async function browser(f, revoke, integrity) {
   const baseURL = process.env.ALLOWED_ORIGINS;
   const { id: other } = await f.request(
@@ -88,14 +102,14 @@ export async function browser(f, revoke, integrity) {
   const org = f.accounts[1].orgId;
   const day = new Date(f.start + 143000 + 5 * 3600000).toISOString().slice(0, 10);
   const start = Date.parse(day + "T00:00:00+05:00");
-  const link = (id) =>
+  const link = (id, date = day, since = start) =>
     "/reports/analytics?" +
     new URLSearchParams({
       org: id,
-      from: day,
-      to: day,
-      start: new Date(start).toISOString(),
-      end: new Date(start + 86400000).toISOString(),
+      from: date,
+      to: date,
+      start: new Date(since).toISOString(),
+      end: new Date(since + 86400000).toISOString(),
     });
   const stop = await startWeb(baseURL, await f.app.getUrl());
   let browser;
@@ -256,6 +270,12 @@ export async function browser(f, revoke, integrity) {
     await a.goto(link(org));
     await hasSale(a);
     await integrity({
+      async seller(clean) {
+        await a.goto(link(org, "2025-01-16", Date.parse("2025-01-16T00:00:00+05:00")));
+        await seller(summary(a), clean);
+        await empty(b);
+        if (clean) console.log("TF-CHECK tests/e2e/analytics.mjs#seller");
+      },
       async outside() {
         await a.reload();
         const card = summary(a);

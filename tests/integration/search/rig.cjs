@@ -28,7 +28,7 @@ const password = () => randomUUID() + randomUUID();
 // RequestGuard captures the allowed origins when the first API is imported.
 process.env.ALLOWED_ORIGINS = `http://127.0.0.1:${randomInt(34000, 37000)}`;
 
-async function rig(action, existing, documents) {
+async function rig(action, existing, documents, upgrade) {
   const resources = [];
   const clean = (fn) => resources.push(fn);
 
@@ -221,6 +221,7 @@ async function rig(action, existing, documents) {
     const f = await round({ start: Date.now() });
 
     clean(() => f.close());
+    const activate = await upgrade?.({ f, k, admin, os, clean });
     const draft = await f.request(
       0,
       "/auctions",
@@ -245,6 +246,15 @@ async function rig(action, existing, documents) {
 
     await publish();
     const first = await build("g0002");
+    if (activate)
+      await activate({
+        first,
+        status,
+        dir,
+        operator: { db, auth },
+        control: (group) => new ProjectionClient(control.address, secret, "search", group),
+      });
+
     const initial = await first.verify(true);
 
     assert.equal(initial.visible, 1001);
@@ -298,6 +308,7 @@ async function rig(action, existing, documents) {
 
     await action({
       f,
+      dir,
       first,
       lookup,
       status,

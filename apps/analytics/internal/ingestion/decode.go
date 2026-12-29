@@ -4,6 +4,7 @@ package ingestion
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -13,9 +14,16 @@ import (
 const (
 	Auctions    = "tradeflow.auctions.v1"
 	Settlements = "tradeflow.settlements.v1"
+	Recovery    = ".recovery.analytics"
 	MaxEvents   = 5000
 	MaxBytes    = 8 << 20
 )
+
+var caseID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func ValidCaseID(id string) bool {
+	return caseID.MatchString(id)
+}
 
 type Partition struct {
 	Topic  string
@@ -46,24 +54,42 @@ func Prefix(records []Record, handled []bool) map[Partition]int {
 }
 
 type Fact struct {
-	EventID, Type, AuctionID, FactID, Seller, Buyer, Bidder, Winner string
-	Category, Status, Snapshot, Canonical, Stream, Source, Topic    string
-	Version                                                         uint64
-	Occurred, At                                                    time.Time
-	Previous, Ends                                                  *time.Time
-	Ordinal, Amount                                                 *uint64
-	Partition                                                       int32
-	Offset                                                          int64
+	EventID, Type, AuctionID, FactID, Seller, Buyer, Bidder, Winner      string
+	Category, Status, Snapshot, Canonical, Stream, Source, Topic, CaseID string
+	Version                                                              uint64
+	Occurred, At                                                         time.Time
+	Previous, Ends                                                       *time.Time
+	Ordinal, Amount                                                      *uint64
+	Partition                                                            int32
+	Offset                                                               int64
 }
+
+type Reason string
+
+const (
+	InvalidEvent       Reason = "INVALID_EVENT"
+	UnsupportedVersion Reason = "UNSUPPORTED_VERSION"
+	WrongChannel       Reason = "WRONG_CHANNEL"
+)
+
+func (r Reason) Error() string { return string(r) }
+
+var errNotAnalytical = errors.New("NOT_ANALYTICAL")
 
 func Decode(r Record) (Fact, error) {
 	e, err := contracts.Decode(r.Value)
+	if errors.Is(err, contracts.ErrVersion) {
+		return Fact{}, UnsupportedVersion
+	}
 	if err != nil {
-		return Fact{}, err
+		return Fact{}, InvalidEvent
 	}
 	f, err := FromEvent(e)
+	if err != nil && !errors.Is(err, errNotAnalytical) {
+		return Fact{}, InvalidEvent
+	}
 	if err != nil || string(r.Key) != e.AuctionID || r.Topic != "tradeflow."+f.Stream+".v1" {
-		return Fact{}, errors.New("WRONG_CHANNEL")
+		return Fact{}, WrongChannel
 	}
 	f.Source, f.Topic, f.Partition, f.Offset = "kafka", r.Topic, r.Partition, r.Offset
 	return f, nil
@@ -108,7 +134,7 @@ func FromEvent(e contracts.Event) (Fact, error) {
 		f.Previous = &prev
 	case "AuctionPublished", "AuctionCancelled", "AuctionClosed":
 	default:
-		return Fact{}, errors.New("NOT_ANALYTICAL")
+		return Fact{}, errNotAnalytical
 	}
 	if d.AmountMinor != "" {
 		v, err := strconv.ParseUint(d.AmountMinor, 10, 64)

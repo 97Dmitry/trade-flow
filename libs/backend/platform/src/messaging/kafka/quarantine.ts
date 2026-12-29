@@ -4,7 +4,13 @@ import { routing, validateEvent } from "@tradeflow/contracts/events";
 import { kafkaProducer, channels, type BrokerAccess, type consumers } from "./client";
 
 export const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export type Reason = "INVALID_EVENT" | "CONFLICT" | "WRONG_CHANNEL";
+export const reasons = [
+  "INVALID_EVENT",
+  "UNSUPPORTED_VERSION",
+  "CONFLICT",
+  "WRONG_CHANNEL",
+] as const;
+export type Reason = (typeof reasons)[number];
 
 export class ProjectionConflict extends Error {}
 
@@ -19,7 +25,7 @@ export type FailedRecord = {
 };
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 
-export function digest(key: Buffer | null, value: Buffer | null, headers: string[][]) {
+export function digest(key: Buffer | null, value: Buffer | null, headers: (string | null)[][]) {
   return sha(JSON.stringify([key?.toString("base64"), value?.toString("base64"), headers]));
 }
 
@@ -35,7 +41,7 @@ export async function preserve(
   const { owner } = channels(stream);
   const headers = message.headerEntries.map(([key, value]) => [
     key.toString("base64"),
-    value?.toString("base64") ?? "",
+    value?.toString("base64") ?? null,
   ]);
   const hash = digest(message.key, message.value, headers);
   const key = [group, topicId, message.partition, String(message.offset)];
@@ -75,7 +81,7 @@ export async function preserve(
     rows: [incident],
   } = await db.query(
     `
-      SELECT case_id, digest, dlq_at
+      SELECT case_id, digest, dlq_at, reason
       FROM quarantine_cases
       WHERE group_name = $1
         AND topic_id = $2
@@ -86,10 +92,74 @@ export async function preserve(
   );
   if (!incident || incident.digest !== hash) throw Error("QUARANTINE_COLLISION");
 
-  return { caseId: incident.case_id as string, announced: Boolean(incident.dlq_at) };
+  return {
+    caseId: incident.case_id as string,
+    announced: Boolean(incident.dlq_at),
+    reason: incident.reason as Reason,
+  };
 }
 
 type Action = "dry-run" | "apply" | "reconcile";
+
+interface Incident {
+  case_id: string;
+  consumer: string;
+  group_name: string;
+  topic: string;
+  event_id: string;
+  reason: Reason;
+  raw_key: Buffer | null;
+  raw_value: Buffer | null;
+  raw_headers: (string | null)[][];
+  digest: string;
+  dlq_at: Date | null;
+  payload: unknown;
+}
+
+// Хэш повторно вычисляется из сохранённого сообщения и текущего эталона.
+// Порядок полей совпадает с ранее записанными планами.
+export function redrivePlan(row: Incident) {
+  if (
+    !row ||
+    !row.dlq_at ||
+    !row.payload ||
+    !["INVALID_EVENT", "UNSUPPORTED_VERSION"].includes(row.reason) ||
+    !row.raw_value ||
+    row.digest !== digest(row.raw_key, row.raw_value, row.raw_headers)
+  )
+    throw Error("REBUILD_REQUIRED");
+
+  const event = validateEvent(row.payload);
+  const { stream, topic, partitionKey } = routing(event);
+  const { owner, recovery } = channels(stream);
+  const original = JSON.parse(row.raw_value.toString());
+  if (
+    event.eventId !== original.eventId ||
+    event.eventId !== row.event_id ||
+    owner !== row.consumer ||
+    row.topic !== topic ||
+    !row.group_name.startsWith(`tf.local.${owner}.`) ||
+    row.raw_key?.toString() !== partitionKey
+  )
+    throw Error("WRONG_TARGET");
+
+  const preview = {
+    caseId: row.case_id,
+    group: row.group_name,
+    destination: recovery,
+    reason: row.reason,
+    inputVersion: Number.isSafeInteger(original.schemaVersion) ? original.schemaVersion : null,
+    outputVersion: event.schemaVersion,
+    action: "recover-from-integration-log",
+  };
+
+  return {
+    preview,
+    event,
+    partitionKey,
+    planHash: sha(JSON.stringify([preview, row.digest, event])),
+  };
+}
 
 export async function redrive(url: string, auth: BrokerAccess, caseId: string, action: Action) {
   if (
@@ -132,39 +202,7 @@ export async function redrive(url: string, auth: BrokerAccess, caseId: string, a
       `,
       [caseId],
     );
-    if (
-      !row ||
-      !row.dlq_at ||
-      !row.payload ||
-      row.reason !== "INVALID_EVENT" ||
-      !row.raw_value ||
-      row.digest !== digest(row.raw_key, row.raw_value, row.raw_headers)
-    )
-      throw Error("REBUILD_REQUIRED");
-
-    const event = validateEvent(row.payload);
-    const { stream, topic, partitionKey } = routing(event);
-    const { owner, recovery } = channels(stream);
-    const original = JSON.parse(row.raw_value.toString());
-    if (
-      event.eventId !== original.eventId ||
-      owner !== row.consumer ||
-      row.topic !== topic ||
-      !row.group_name.startsWith(`tf.local.${owner}.`) ||
-      row.raw_key?.toString() !== partitionKey
-    )
-      throw Error("WRONG_TARGET");
-
-    const preview = {
-      caseId,
-      group: row.group_name as string,
-      destination: recovery,
-      reason: "INVALID_EVENT",
-      inputVersion: Number.isSafeInteger(original.schemaVersion) ? original.schemaVersion : null,
-      outputVersion: event.schemaVersion,
-      action: "recover-from-integration-log",
-    };
-    const planHash = sha(JSON.stringify([preview, row.digest, event]));
+    const { event, preview, partitionKey, planHash } = redrivePlan(row);
 
     if (action !== "dry-run") {
       const {
@@ -195,7 +233,7 @@ export async function redrive(url: string, auth: BrokerAccess, caseId: string, a
         const result = await producer.send({
           messages: [
             {
-              topic: recovery,
+              topic: preview.destination,
               key: Buffer.from(partitionKey),
               value: Buffer.from(JSON.stringify({ caseId, group: preview.group, event })),
             },
