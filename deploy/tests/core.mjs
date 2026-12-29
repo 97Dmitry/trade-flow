@@ -6,6 +6,7 @@ import { isolated, history, preserved } from "./support.mjs";
 import { originCheck, edgeRound } from "./edge.mjs";
 import { network, telemetry, roleFailure } from "./network.mjs";
 import { promtool } from "./promtool.mjs";
+import { monitoringUpgrade } from "./monitoring.mjs";
 import { statistics, rolling } from "./rolling.mjs";
 import { resumeWithData } from "./resume.mjs";
 import { scale } from "./scale.mjs";
@@ -39,6 +40,7 @@ async function coldStart(c) {
 
   await telemetry(c);
   await scale(c, sale.session);
+  await monitoringUpgrade(c);
   await roleFailure(c);
   const before = await history(c);
 

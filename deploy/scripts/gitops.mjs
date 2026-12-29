@@ -89,7 +89,16 @@ function failure(op, intent) {
   return "rollout";
 }
 
-function inspectRecovery(c, checking = () => {}) {
+function priorFailure(op, intent) {
+  return {
+    id: intent.syncId,
+    revision: intent.revision,
+    stage: failure(op, intent),
+    finishedAt: op.finishedAt,
+  };
+}
+
+function inspectRecovery(c, checking = () => {}, observed) {
   checking("Не подтверждены стенд, режим GitOps и принятый выпуск");
   c.guard();
   const { mode, profile, release, paused, pendingGit: intent } = c.s;
@@ -114,7 +123,7 @@ function inspectRecovery(c, checking = () => {}) {
   const current = head(c);
 
   checking("Не подтверждены UID, источник и назначение Application");
-  const a = application(c);
+  const a = observed ?? application(c);
 
   selected(c, a);
   assert.equal(a.metadata.uid, failed.uid);
@@ -132,9 +141,13 @@ function inspectRecovery(c, checking = () => {}) {
   checking("HEAD, дерево или родитель не соответствуют сохранённому плану");
   if (recovering) {
     assert.deepEqual(intent.target, release);
+    assert.match(intent.id, /^[a-f0-9]{24}$/);
+    assert.match(intent.tree, /^[a-f0-9]{40}$/);
     assert.equal(intent.parent, failed.revision);
     assert.equal(intent.uid, failed.uid);
     assert(["prepared", "committed", "syncing", "synced"].includes(intent.phase));
+    assert.equal(Boolean(intent.syncId), ["syncing", "synced"].includes(intent.phase));
+    assert.equal(Boolean(intent.revision), intent.phase !== "prepared");
 
     if (current?.revision !== failed.revision) {
       confirmHead(c, intent, current);
@@ -142,7 +155,11 @@ function inspectRecovery(c, checking = () => {}) {
       if (intent.syncId) {
         checking("Не подтверждён исход собственной синхронизации возврата");
         assert.match(intent.syncId, /^[a-f0-9]{24}$/);
+        assert.match(intent.preceding, /^[a-f0-9]{24}$/);
+        assert.notEqual(intent.syncId, intent.preceding);
+        assert.notEqual(intent.syncId, failed.syncId);
         assert.equal(intent.revision, current.revision);
+        assert([failed.revision, current.revision].includes(a.status?.sync?.revision));
 
         if (a.operation) {
           assert.equal(identifier(a.operation), intent.syncId);
@@ -152,10 +169,39 @@ function inspectRecovery(c, checking = () => {}) {
         if (identifier(op?.operation) === intent.syncId) {
           assert.equal(op.operation.sync?.revision, intent.revision);
           assert(["Running", "Succeeded", "Failed"].includes(op.phase));
+          if (intent.phase === "synced") assert.equal(op.phase, "Succeeded");
           if (op.phase === "Failed") failure(op, intent);
+
+          if (op.phase === "Succeeded") {
+            assert.equal(op.syncResult?.revision, intent.revision);
+            assert(Number.isFinite(Date.parse(op.finishedAt)));
+          }
 
           return { failed, stage: "resume" };
         }
+
+        assert.equal(intent.phase, "syncing");
+
+        if (intent.preceding !== failed.syncId) {
+          checking(
+            "Не подтверждён предыдущий отказ возврата на том же SHA: проверьте ID и результат Argo CD",
+          );
+          assert.equal(a.status.sync.revision, intent.revision);
+          const proof = priorFailure(op, { syncId: intent.preceding, revision: intent.revision });
+
+          if (intent.priorFailure) assert.deepEqual(proof, intent.priorFailure);
+          else {
+            // Старый файл оставлял только preceding. Требуем также точный
+            // источник и параметры запроса локального оператора.
+            assert.equal(op.operation.initiatedBy?.username, "local-operator");
+            assert.deepEqual(op.operation.sync.syncOptions, ["FailOnSharedResource=true"]);
+            assert(!op.operation.sync.prune);
+          }
+
+          return { failed, stage: a.operation ? "resume" : "retry" };
+        }
+
+        assert(!intent.priorFailure);
       }
     } else {
       assert.equal(intent.phase, "prepared");
@@ -169,7 +215,10 @@ function inspectRecovery(c, checking = () => {}) {
   assert([failed.revision, current.revision].includes(a.status?.sync?.revision));
   checking("Нет подтверждённого терминального отказа собственной синхронизации B");
 
-  return { failed, stage: failure(op, failed) };
+  const stage = failure(op, failed);
+  if (recovering) assert.equal(intent.stage, stage);
+
+  return { failed, stage: a.operation ? "resume" : stage };
 }
 
 export function recoveryStatus(c) {
@@ -186,7 +235,12 @@ export function recoveryStatus(c) {
       reason = message;
     });
 
-    return { available: true, stage, reason: "Требуется проверка копии и схемы перед возвратом" };
+    const instruction =
+      stage === "retry"
+        ? "Отказ предыдущей попытки подтверждён. Продолжите сохранённый syncId: pnpm k8s:recover-git"
+        : "Требуется проверка копии и схемы перед возвратом";
+
+    return { available: true, stage, reason: instruction };
   } catch {
     return { available: false, reason };
   }
@@ -229,6 +283,15 @@ function startSync(c, revision, paused, id) {
 
   for (let n = 0; n < 5; n++) {
     selected(c, previous);
+    const pending = c.s.pendingGit;
+
+    if (pending?.action === "recover") {
+      assert.equal(revision, pending.revision);
+      assert.equal(id, pending.syncId);
+      // Проверяем именно ту версию Application, по которой ниже делаем CAS.
+      inspectRecovery(c, undefined, previous);
+    }
+
     const running = previous.operation;
     const observed = previous.status?.operationState;
     const operationId = id ?? random(12);
@@ -247,8 +310,6 @@ function startSync(c, revision, paused, id) {
 
       return operationId;
     }
-
-    const pending = c.s.pendingGit;
 
     if (pending) {
       assert(
@@ -307,7 +368,11 @@ export async function sync(c, revision, { paused = false, id } = {}) {
     const a = application(c);
 
     selected(c, a);
-    assert(!a.operation || identifier(a.operation) === operationId, "Посторонняя синхронизация");
+    assert(
+      !a.operation ||
+        (identifier(a.operation) === operationId && a.operation.sync?.revision === revision),
+      "Посторонняя синхронизация",
+    );
     const op = a.status?.operationState;
     const state = stateOf(a);
 
@@ -316,7 +381,8 @@ export async function sync(c, revision, { paused = false, id } = {}) {
       console.log("Argo CD", last);
     }
 
-    if (op?.operation?.info?.some((x) => x.name === "operationId" && x.value === operationId)) {
+    if (identifier(op?.operation) === operationId) {
+      assert.equal(op.operation.sync?.revision, revision, "Синхронизация другой ревизии");
       if (["Failed", "Error"].includes(op.phase))
         throw Error("Ошибка операции Argo CD: " + op.phase);
 
@@ -442,14 +508,18 @@ export async function continueGit(c, action) {
 
   selected(c, a);
   const observed = a.status?.operationState;
-  if (action === "recover") inspectRecovery(c);
+  if (action === "recover") inspectRecovery(c, undefined, a);
 
   const retry =
     !a.operation &&
     pending.syncId &&
     observed?.phase === "Failed" &&
     identifier(observed.operation) === pending.syncId;
-  if (retry) failure(observed, pending);
+
+  if (retry) {
+    const proof = priorFailure(observed, pending);
+    if (action === "recover") pending.priorFailure = proof;
+  }
 
   // Новый ID допустим только после однозначного отказа собственного sync.
   if (!pending.syncId || retry) {

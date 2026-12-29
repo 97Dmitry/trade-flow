@@ -152,6 +152,8 @@ else {
             action: c.s.pendingGit.action,
             phase: c.s.pendingGit.phase,
             revision: c.s.pendingGit.revision,
+            syncId: c.s.pendingGit.syncId,
+            preceding: c.s.pendingGit.preceding,
           };
 
         if (viaGit) {
