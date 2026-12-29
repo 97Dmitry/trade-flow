@@ -29,7 +29,8 @@ const {
   ProjectionClient,
 } = api("@tradeflow/platform");
 const { replacement, missingSource } = require("../../support/replacement.cjs");
-const { pointer } = require("../../support/analytics-incident.cjs");
+const { wrongKey, pointer } = require("../../support/analytics-incident.cjs");
+const { legacyProgress } = require("../../support/legacy-progress.cjs");
 
 async function auctionEvents(f) {
   const rows = await f.rows(
@@ -749,6 +750,63 @@ async function historicalDelivery({ ch, db, auth, active, client, ids, deal }) {
   console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#historicalDelivery");
 }
 
+async function upgradeAnalytics(legacy, ch, db, auth, select, report) {
+  const run = (gen, request) =>
+    verifyAnalytics(
+      db,
+      auth,
+      gen,
+      async (expected) => ch.control(gen, "reconcile", [], expected),
+      true,
+      true,
+      request,
+    );
+  const plan = await legacy.plan("g0001", run);
+  const { analytics } = await import("../../../scripts/analytics.mjs");
+  const request = { action: "apply", to: "g0001", id: plan.id, hash: plan.hash };
+  let saved = { known: [legacy.gen, request.to], active: legacy.gen };
+
+  function apply(interrupt) {
+    return analytics(
+      {
+        analytics: structuredClone(saved),
+        save() {
+          saved = structuredClone(this.analytics);
+        },
+        compose(args) {
+          if (args[0] === "up") return;
+
+          const result = runOperator(ch, db, auth, args);
+
+          assert.equal(result.status, 0, result.stderr.match(/Command failed: [A-Z_]+/)?.[0]);
+          if (interrupt && args.includes("apply")) throw Error("ACK_LOST");
+
+          return result.stdout;
+        },
+      },
+      "replace",
+      request,
+    );
+  }
+
+  assert.throws(() => apply(true), /ACK_LOST/);
+  assert.equal(saved.active, null);
+  assert.equal(saved.pending.id, plan.id);
+  await legacy.check(plan);
+  apply(false);
+  assert.equal(saved.active, request.to);
+  assert.equal(saved.pending, undefined);
+  await legacy.check(plan);
+  await assert.rejects(run(legacy.gen), /PROJECTION_NOT_READY/);
+  await assert.rejects(
+    run("g0002", { action: "preview", id: randomUUID() }),
+    /PROJECTION_NOT_READY/,
+  );
+  select("g0001");
+  assert.equal((await report()).meta.generation, "g0001");
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#upgradeAnalytics");
+}
+
 async function recover(ch, k, dir) {
   assert.equal(typeof verifyAnalytics, "function");
   const db = url("operator");
@@ -814,12 +872,16 @@ async function recover(ch, k, dir) {
 
   try {
     await bootstrapTopics(k.auth("ddl"));
-    await build("g0001");
-    await verify("g0001", true);
-    select("g0001");
     const f = await round({ start: Date.parse("2025-01-31T23:59:59.999Z") - 143000 });
 
     resources.push(() => f.close());
+    const legacy = await legacyProgress(f, k, "analytics", (gen, event) => {
+      ch.control(gen, "migrate");
+      ch.control(gen, "import", [], { events: [event], baseline: [] });
+    });
+
+    await flush(k);
+    await build("g0001");
     const report = () =>
       f.request(
         1,
@@ -830,6 +892,7 @@ async function recover(ch, k, dir) {
           }),
       );
 
+    await upgradeAnalytics(legacy, ch, db, auth, select, report);
     f.clock(f.start + 10000);
     await f.bid(1, "10000000");
     await flush(k);
@@ -844,6 +907,13 @@ async function recover(ch, k, dir) {
       await flush(k);
       assert.equal((await report()).meta.generation, "g0001");
     });
+    await assert.rejects(
+      verifyAnalytics(db, auth, "g0002", () => assert.fail("unexpected check"), true, true, {
+        action: "preview",
+        id: randomUUID(),
+      }),
+      /NO_REBUILD_REQUIRED/,
+    );
     f.clock(f.start + 112000);
     await f.bid(1, "11000000");
     await assert.rejects(verify("g0002", true), /QUEUE_NOT_EMPTY/);
@@ -935,6 +1005,7 @@ async function recover(ch, k, dir) {
       f,
       consumer: "analytics",
       source: info("g0001"),
+      deliver: (event) => wrongKey(k, f, event, live, info("g0001").control),
       build: async (gen) => {
         await build(gen);
         await fence(gen);

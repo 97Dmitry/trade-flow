@@ -12,6 +12,7 @@ export {
   groupLag,
   pendingRecords,
   partitionVector,
+  replacementRanges,
   validateHistory,
   validateProgress,
   validateVector,

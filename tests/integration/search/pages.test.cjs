@@ -10,12 +10,15 @@ const { randomUUID } = require("node:crypto");
 const { replacement: replaceProjection, missingSource } = require("../../support/replacement.cjs");
 const { corpus } = require("./corpus.cjs");
 const { until } = require("../../support/platform-round.cjs");
-const { whenPending } = require("../../support/pending-delivery.cjs");
+const { whenPending, beforeActivation } = require("../../support/pending-delivery.cjs");
 const { setTimeout: delay } = require("node:timers/promises");
 const { search, web } = require("../../support/apps.cjs");
 
 const { bootstrap, currentAlias, switchAlias } = search("./dist/infrastructure/opensearch/cli");
 const { alias } = search("./dist/domain");
+const { SearchNode, BulkWriter } = search("./dist/infrastructure/opensearch/writer");
+const { documentOf } = search("./dist/application");
+const { legacyProgress } = require("../../support/legacy-progress.cjs");
 
 const ids = (page) => page.items.map((i) => i.id);
 const page = (f, query, status = 200, account = 1) =>
@@ -913,16 +916,121 @@ async function replaceDamaged(env) {
   console.log("TF-CHECK tests/integration/search/pages.test.cjs#replaceDamaged");
 }
 
-rig(async function pagination(env) {
-  process.env.CATALOG_ENGINE = "opensearch";
-  env.first.proc = env.first.start();
-  if (process.argv[2] === "--pit") return snapshotBudget(env);
-  await pages(env);
-  await generations(env);
-  await outage(env);
-  await lostSwitchRange(env);
-  await replaceDamaged(env);
-}).catch((e) => {
+async function upgradeSearch({ f, k, admin, os, clean }) {
+  let writer, index;
+  const legacy = await legacyProgress(f, k, "search", async (gen, event) => {
+    if (!writer) {
+      index = await bootstrap(admin, os.env("admin", gen));
+      const node = new SearchNode(os.env("writer", gen));
+
+      clean(() => node.close());
+      writer = new BulkWriter(node, gen);
+    }
+
+    await writer.write([documentOf(event)]);
+  });
+
+  await switchAlias(admin, legacy.gen, null);
+  assert.equal(await currentAlias(admin), index);
+
+  return async ({ first, status, control, dir, operator }) => {
+    const run = (target, request) => {
+      assert.equal(target, first.gen);
+      const intent = request && { id: request.id, from: legacy.gen };
+
+      return first.verify(true, undefined, true, request, false, intent);
+    };
+
+    const plan = await legacy.plan(first.gen, run, () => currentAlias(admin));
+    const { saved, moves, attempt } = replacementCommand(
+      { dir, operator, os },
+      legacy,
+      first,
+      plan,
+    );
+
+    await assert.rejects(attempt("apply", plan.hash, "post"), /SEARCH_MISMATCH/);
+    assert.equal(await currentAlias(admin), first.index);
+    await assert.rejects(status.post("status", {}), /Projection control unavailable/);
+    const { point, event } = legacy;
+
+    const conflict = (offset) =>
+      control(legacy.group).post("store", {
+        reason: "CONFLICT",
+        topic: point.topic,
+        partition: point.partition,
+        offset,
+        key: Buffer.from(event.auctionId).toString("base64"),
+        value: Buffer.from(JSON.stringify(event)).toString("base64"),
+        headers: [],
+      });
+
+    await conflict("99");
+    await assert.rejects(attempt("apply"), /PLAN_CHANGED/);
+    assert.equal(saved().pending.hash, plan.hash);
+    const revised = await attempt("revise");
+
+    assert.deepEqual(revised.progress, plan.progress);
+    assert.equal(revised.cases.length, 1);
+    assert.equal(revised.cases[0].reason, "CONFLICT");
+    assert.equal(revised.revision, 2);
+    assert.equal(saved().pending.hash, revised.hash);
+    await beforeActivation(
+      () => conflict("98"),
+      () =>
+        assert.rejects(
+          run(first.gen, { action: "apply", id: plan.id, hash: revised.hash }),
+          /PLAN_CHANGED/,
+        ),
+    );
+    const links = () =>
+      f.rows("SELECT replaced_by FROM quarantine_cases WHERE group_name = $1", [legacy.group]);
+
+    assert.deepEqual(await links(), [{ replaced_by: null }, { replaced_by: null }]);
+    assert.equal(saved().pending.hash, revised.hash);
+    assert.equal(await currentAlias(admin), first.index);
+    await assert.rejects(status.post("status", {}), /Projection control unavailable/);
+    const final = await attempt("revise", revised.hash);
+
+    assert.equal(final.previousHash, revised.hash);
+    assert.equal(final.revision, 3);
+    assert.equal(final.cases.length, 2);
+    assert.equal(final.added.length, 1);
+    assert.deepEqual(final.progress, plan.progress);
+    await assert.rejects(attempt("apply", revised.hash), /отпечаток плана/);
+    await assert.rejects(
+      run(first.gen, { action: "apply", id: plan.id, hash: revised.hash }),
+      /PLAN_CHANGED/,
+    );
+    await assert.rejects(attempt("apply", final.hash, "commit"), /ACK_LOST/);
+    assert.equal(saved().active, legacy.gen);
+    assert.deepEqual(await links(), [{ replaced_by: plan.id }, { replaced_by: plan.id }]);
+    assert.equal((await attempt("apply", final.hash)).phase, "committed");
+    assert.equal(saved().active, first.gen);
+    assert.equal(saved().pending, undefined);
+    assert.equal(readFileSync(moves, "utf8"), "move\n");
+    await legacy.check(final);
+    assert.equal(await currentAlias(admin), first.index);
+    assert.equal((await status.post("status", {})).generation, first.gen);
+    console.log("TF-CHECK tests/integration/search/pages.test.cjs#upgradeSearch");
+  };
+}
+
+rig(
+  async function pagination(env) {
+    process.env.CATALOG_ENGINE = "opensearch";
+    env.first.proc = env.first.start();
+    if (process.argv[2] === "--pit") return snapshotBudget(env);
+    await pages(env);
+    await generations(env);
+    await outage(env);
+    await lostSwitchRange(env);
+    await replaceDamaged(env);
+  },
+  undefined,
+  undefined,
+  process.argv[2] === "--pit" ? undefined : upgradeSearch,
+).catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });

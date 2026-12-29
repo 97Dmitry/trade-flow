@@ -2,10 +2,18 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Client } from "pg";
 import { routing, validateEvent } from "@tradeflow/contracts/events";
-import { groupLag, identifier, incidentDigest, validateHistory, type Position } from "../kafka";
+import {
+  groupLag,
+  identifier,
+  incidentDigest,
+  partitionVector,
+  replacementRanges,
+  validateHistory,
+  type Position,
+} from "../kafka";
 import type { Projection } from "./export";
 import { physical, type SearchSwitch } from "./search-switch";
-import { healthy, streams } from "./live";
+import { appliedProgress, healthy, streams } from "./live";
 import { appendRevision, checkSwitch, currentPlan, describeRevision } from "./revision";
 
 export type Replacement = {
@@ -21,6 +29,7 @@ type Run = {
   start_vector: Position[];
   checkpoint: Position[];
   state: string;
+  imported: boolean;
 };
 
 // Запись из DLQ сама по себе не доказывает, что результат восстановим.
@@ -228,33 +237,37 @@ export async function replacement(
 
   if (saved && !["reviewed", "moving"].includes(saved.phase)) throw Error("STALE_REPLACEMENT");
 
+  if (
+    from !== `tf.local.${consumer}.${source.generation}` ||
+    !/^[0-9a-f]{64}$/.test(source.manifest_hash)
+  )
+    throw Error("ARCHIVE_MISMATCH");
+  validateHistory(source.start_vector, source.checkpoint);
+  let measured: Awaited<ReturnType<typeof groupLag>>;
+  const ranges = async () =>
+    replacementRanges(
+      source.checkpoint,
+      measured,
+      await appliedProgress(db, from),
+      target.start_vector,
+      source.generation,
+    );
+
   const evidence = async (admin: Parameters<typeof groupLag>[0], current: Position[]) => {
-    validateHistory(source.checkpoint, current);
     const positions = await groupLag(admin, from, current);
-    const lost = [];
+    const live = await partitionVector(admin, [...new Set(current.map((p) => p.topic))]);
 
-    for (const p of positions) {
-      if (p.committed === null && p.first === "0" && p.offset === "0") continue;
-      if (p.committed === null || BigInt(p.committed) > BigInt(p.offset))
-        throw Error("UNPROVEN_SOURCE");
-      if (BigInt(p.committed) >= BigInt(p.first)) continue;
+    validateHistory(current, live);
+    measured = positions.map((p) => ({
+      ...p,
+      ...live.find((v) => v.topic === p.topic && v.partition === p.partition),
+    }));
+    const { lost, progress } = await ranges();
+    if (progress.length && (!target.imported || target.manifest_hash === source.manifest_hash))
+      throw Error("FRESH_SNAPSHOT_REQUIRED");
 
-      const snapshot = target.start_vector.find(
-        (v) => v.topic === p.topic && v.partition === p.partition,
-      );
-      if (!snapshot || snapshot.id !== p.id || BigInt(snapshot.offset) < BigInt(p.first))
-        throw Error("FRESH_SNAPSHOT_REQUIRED");
-      lost.push({
-        topic: p.topic,
-        id: p.id,
-        partition: p.partition,
-        next: p.committed,
-        first: p.first,
-      });
-    }
-
-    const cases = await incidents(db, consumer, from, current);
-    if (!lost.length && !cases.length) throw Error("NO_REBUILD_REQUIRED");
+    const cases = await incidents(db, consumer, from, live);
+    if (!lost.length && !progress.length && !cases.length) throw Error("NO_REBUILD_REQUIRED");
 
     const proof = {
       id,
@@ -262,6 +275,7 @@ export async function replacement(
       to,
       cases,
       lost,
+      ...(progress.length ? { progress } : {}),
       journal: true,
       snapshot: target.manifest_hash,
       start: target.start_vector,
@@ -299,6 +313,11 @@ export async function replacement(
 
     if (!isDeepStrictEqual(proof.cases, await incidents(db, consumer, from, boundary)))
       throw Error("PLAN_CHANGED");
+
+    const { progress } = await ranges();
+    if (!progress.length && !proof.cases.length && !proof.lost.length)
+      throw Error("NO_REBUILD_REQUIRED");
+    if (!isDeepStrictEqual(progress, proof.progress ?? [])) throw Error("PLAN_CHANGED");
   };
 
   const prepare = async (proof: Awaited<ReturnType<typeof evidence>>, boundary: Position[]) => {

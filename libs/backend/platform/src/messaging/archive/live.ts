@@ -70,6 +70,20 @@ export async function requiredFacts(db: Client, consumer: Projection) {
 
 type Admin = Parameters<typeof groupLag>[0];
 
+export async function appliedProgress(db: Client, group: string) {
+  const { rows } = await db.query<Position>(
+    `
+      SELECT topic, topic_id AS id, partition_no AS partition, '0' AS first,
+        applied_until::text AS "offset"
+      FROM projection_progress
+      WHERE group_name = $1
+    `,
+    [group],
+  );
+
+  return rows;
+}
+
 // Эффект сохраняется до commit группы. Читаем доказательство после позиции
 // группы, диапазон брокера — последним: во время измерения может пройти ротация.
 export async function sampleProgress(
@@ -80,15 +94,7 @@ export async function sampleProgress(
   previous: Position[],
 ) {
   const positions = await groupLag(admin, group, target);
-  const { rows } = await db.query<Position>(
-    `
-      SELECT topic, topic_id AS id, partition_no AS partition, '0' AS first,
-        applied_until::text AS "offset"
-      FROM projection_progress
-      WHERE group_name = $1
-    `,
-    [group],
-  );
+  const rows = await appliedProgress(db, group);
   const live = await partitionVector(admin, [...new Set(target.map((p) => p.topic))]);
 
   validateHistory(target, live);

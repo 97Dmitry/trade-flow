@@ -160,16 +160,35 @@ class Controls {
       }
     }
 
-    const result = await this.db.query(
-      `
-        UPDATE projection_progress AS proof
-        SET applied_until = greatest(proof.applied_until, p."end")
-        FROM jsonb_to_recordset($2) AS p(topic text, partition integer, "end" bigint)
-        WHERE proof.group_name = $1 AND proof.topic = p.topic AND proof.partition_no = p.partition
-      `,
-      [group, JSON.stringify(positions)],
-    );
-    if (result.rowCount !== positions.length) throw Error("PARTITIONS_CHANGED");
+    // Не менять доказательство между последней проверкой и выводом A.
+    // Общая блокировка не сериализует обработчиков между собой.
+    const db = await this.db.connect();
+
+    try {
+      await db.query("BEGIN");
+      await db.query("SELECT pg_advisory_xact_lock_shared(hashtext($1), 3)", [
+        this.access.auth.username,
+      ]);
+      const result = await db.query(
+        `
+          UPDATE projection_progress AS proof
+          SET applied_until = greatest(proof.applied_until, p."end")
+          FROM jsonb_to_recordset($2) AS p(topic text, partition integer, "end" bigint)
+          WHERE proof.group_name = $1 AND proof.topic = p.topic AND proof.partition_no = p.partition
+            AND EXISTS (
+              SELECT 1 FROM projection_runs WHERE group_name = $1 AND state <> 'failed'
+            )
+        `,
+        [group, JSON.stringify(positions)],
+      );
+      if (result.rowCount !== positions.length) throw Error("PROJECTION_NOT_READY");
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    } finally {
+      db.release();
+    }
   }
 
   // Только для адресата: проверяем разрешение до INSERT в ClickHouse.

@@ -177,12 +177,26 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
     };
     if (!inspector) return { ...result, lag: null };
 
+    const { rows: progress } = await db.query(`
+      SELECT group_name, topic, topic_id, partition_no, applied_until::text
+      FROM projection_progress
+    `);
+    const applied = new Map(
+      progress.map((r) => [
+        `${r.group_name}:${r.topic}:${r.topic_id}:${r.partition_no}`,
+        r.applied_until,
+      ]),
+    );
     const admin = kafkaAdmin(inspector);
 
     try {
       const vectors = await partitionVector(
         admin,
-        Object.keys(consumers).map((stream) => channels(stream as keyof typeof consumers).topic),
+        Object.keys(consumers).flatMap((stream) => {
+          const c = channels(stream as keyof typeof consumers);
+
+          return [c.topic, c.recovery];
+        }),
       );
       const lag: Record<string, unknown> = {};
 
@@ -204,9 +218,10 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
             (row.consumer === "analytics" && p.topic.includes(".settlements.")),
         );
 
-        lag[row.group_name] = (await groupLag(admin, row.group_name, relevant)).map(
-          ({ topic, partition, lag }) => ({ topic, partition, lag }),
-        );
+        lag[row.group_name] = (await groupLag(admin, row.group_name, relevant)).map((p) => ({
+          ...p,
+          applied: applied.get(`${row.group_name}:${p.topic}:${p.id}:${p.partition}`) ?? null,
+        }));
       }
 
       return { ...result, lag };

@@ -83,6 +83,7 @@ export async function verifyGeneration<T, U>(
     const runs = await db.query(
       `
         SELECT group_name, generation, manifest_hash, start_vector, state,
+          pending_events IS NOT NULL AND archived_events IS NOT NULL AS imported,
           coalesce(end_vector, start_vector) AS checkpoint
         FROM projection_runs
         WHERE consumer = $1
