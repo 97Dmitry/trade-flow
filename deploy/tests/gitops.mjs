@@ -80,10 +80,25 @@ async function interrupt(action, phase) {
   assert(c.s.disposable && c.s.mode === "gitops" && c.s.profile === "core");
   const persist = c.persist;
 
+  if (phase === "submitted") {
+    const argo = c.argo;
+
+    c.argo = (args, options) => {
+      const result = argo(args, options);
+      if (args[0] === "patch" && result !== null && JSON.parse(args.at(-1)).operation)
+        process.exit(75);
+
+      return result;
+    };
+  }
+
   c.persist = () => {
     if (phase === "accepted" && !c.s.pendingGit) process.exit(75);
 
-    if (phase === "prepared" && c.s.pendingGit?.phase === phase) {
+    if (
+      (phase === "prepared" && c.s.pendingGit?.phase === phase) ||
+      (phase === "retry" && c.s.pendingGit?.phase === "syncing")
+    ) {
       persist();
       process.exit(75);
     }
@@ -100,6 +115,119 @@ async function interrupt(action, phase) {
   }
 
   assert.fail("Не встретилась заданная фаза");
+}
+
+// Одноразовый отказ запуска Node только у мигратора тестового namespace.
+// Временный ключ не затрагивает параметры подключения. Не читаем значения
+// Secret и не меняем ни дерево A, ни восстанавливающий его коммит.
+function migrationFault(c) {
+  c.guard();
+  assert(c.s.disposable && c.s.mode === "gitops" && c.s.profile === "core");
+  const name = "tf-migrate";
+  const field = "/data/NODE_OPTIONS";
+  const value = Buffer.from("--tradeflow-invalid-option").toString("base64");
+  const [owner, uid, version, exists] = c
+    .kube(
+      [
+        "get",
+        "secret",
+        name,
+        "-o",
+        'go-template={{index .metadata.labels "tradeflow.local/id"}} {{.metadata.uid}} {{.metadata.resourceVersion}} {{if index .data "NODE_OPTIONS"}}yes{{else}}no{{end}}',
+      ],
+      { quiet: true },
+    )
+    .split(" ");
+
+  assert(owner === c.s.id && uid && version && exists === "no");
+
+  function patch(condition, operation) {
+    c.kube(
+      [
+        "patch",
+        "secret",
+        name,
+        "--type=json",
+        "-p",
+        JSON.stringify([
+          { op: "test", path: "/metadata/uid", value: uid },
+          { op: "test", ...condition },
+          operation,
+        ]),
+      ],
+      { quiet: true },
+    );
+  }
+
+  patch({ path: "/metadata/resourceVersion", value: version }, { op: "add", path: field, value });
+
+  return () => patch({ path: field, value }, { op: "remove", path: field });
+}
+
+function resumeCompensation(key, options, stop, published) {
+  const c = open(key);
+  const clear = migrationFault(c);
+
+  try {
+    assert.throws(
+      () =>
+        run(
+          process.execPath,
+          ["deploy/tests/gitops.mjs", "--interrupt", "recover", "failed"],
+          options,
+        ),
+      /Argo CD: Failed/,
+    );
+  } finally {
+    clear();
+  }
+
+  const r1 = open(key).s.pendingGit;
+  const failed = application(c).status.operationState;
+  const operationId = (op) => op.info.find((x) => x.name === "operationId").value;
+
+  assert.equal(failed.phase, "Failed");
+  assert.equal(operationId(failed.operation), r1.syncId);
+  assert.equal(failed.operation.sync.revision, published.revision);
+  assert.equal(failed.syncResult.revision, published.revision);
+  assert(
+    failed.syncResult.resources.some(
+      (r) => r.name === "schema-migrate" && r.hookPhase === "Failed",
+    ),
+  );
+  const before = hooks(c);
+
+  stop("retry");
+  const r2 = open(key).s.pendingGit;
+
+  assert.equal(r2.phase, "syncing");
+  assert.equal(r2.preceding, r1.syncId);
+  assert.notEqual(r2.syncId, r1.syncId);
+  assert.equal(r2.revision, published.revision);
+  const between = application(c);
+
+  assert(!between.operation);
+  assert.equal(operationId(between.status.operationState.operation), r1.syncId);
+  assert.deepEqual(head(c), published);
+  assert.deepEqual(hooks(c), before);
+  const status = JSON.parse(
+    run(process.execPath, ["deploy/scripts/manage.mjs", "status"], options),
+  );
+
+  assert.equal(status.recovery.available, true, status.recovery.reason);
+  assert.equal(status.recovery.stage, "retry");
+  assert.equal(status.pendingGit.syncId, r2.syncId);
+  assert.equal(status.argo.phase, "Failed");
+  stop("submitted");
+  const observed = application(c);
+
+  assert.equal(
+    operationId(observed.operation ?? observed.status.operationState.operation),
+    r2.syncId,
+  );
+  assert.equal(open(key).s.pendingGit.syncId, r2.syncId);
+
+  return r2.syncId;
 }
 
 // Каждый повтор заново читает файл владельца и работает в новом процессе.
@@ -133,6 +261,10 @@ export function resumeOperation(c, action) {
   assert.equal(published.parent, previous.revision);
   assert.equal(published.message, `TradeFlow ${action} ${waiting.id}`);
   assert.equal(count(c), before + 1);
+  const retry =
+    action === "recover" && !c.s.previous
+      ? resumeCompensation(key, options, stop, published)
+      : undefined;
   let completed;
 
   if (action !== "revert") {
@@ -182,6 +314,19 @@ export function resumeOperation(c, action) {
   assert.equal(status.sync.status, "Synced");
   assert.equal(status.sync.revision, published.revision);
   assert.equal(status.operationState.phase, "Succeeded");
+
+  if (retry) {
+    const op = status.operationState;
+
+    assert.equal(op.operation.info.find((x) => x.name === "operationId").value, retry);
+    assert.equal(status.history.filter((h) => h.revision === published.revision).length, 1);
+    assert.equal(
+      op.syncResult.resources.filter((r) => r.hookType && r.hookPhase === "Succeeded").length,
+      2,
+    );
+    console.log("TF-CHECK deploy/tests/gitops.mjs#resumeCompensation");
+  }
+
   for (const field of Object.keys(c.s)) if (!(field in resumed)) delete c.s[field];
   Object.assign(c.s, resumed);
 
