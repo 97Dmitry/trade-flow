@@ -7,44 +7,16 @@
 {{- $_ := set $metrics $name (get (dict "api" 3001 "analytics-api" 8090 "analytics-consumer" 9320) $name | default 9091) }}
 {{- end }}
 {{- end }}
+{{- $scrape := include "tf.prometheus" (dict "metrics" $metrics "namespace" .Release.Namespace) }}
+{{- $rules := include "tf.alerts" (dict "metrics" $metrics "paused" $v.paused) }}
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: telemetry}
 data:
-  prometheus.yml: |
-    global: {scrape_interval: 10s, evaluation_interval: 10s}
-    rule_files: ["/config/alerts.yml"]
-    scrape_configs:
-      {{- range $role,$port := $metrics }}
-      - job_name: {{ $role }}
-        metrics_path: {{ ternary "/api/v1/metrics" "/metrics" (eq $role "api") }}
-        {{- if not (hasPrefix "analytics-" $role) }}
-        authorization: {credentials_file: /auth/token}
-        {{- end }}
-        dns_sd_configs:
-          - type: A
-            names: ["metrics-pods-{{ $role }}.{{ $.Release.Namespace }}.svc.cluster.local."]
-            port: {{ $port }}
-            refresh_interval: 5s
-      {{- end }}
-  alerts.yml: |
-    groups:
-      - name: tradeflow
-        rules:
-          - alert: TradeFlowScrapeDown
-            expr: up == 0
-            for: 30s
-            labels: {severity: warning}
-            annotations: {summary: "Не удаётся прочитать метрики процесса"}
-          {{- if not .Values.paused }}
-          {{- range $role,$port := $metrics }}
-          - alert: TradeFlowRoleMissing
-            expr: absent(up{job="{{ $role }}"})
-            for: 90s
-            labels: {severity: warning, job: "{{ $role }}"}
-            annotations: {summary: "Нет целей обязательной роли"}
-          {{- end }}
-          {{- end }}
+  prometheus.yml: |-
+    {{- $scrape | nindent 4 }}
+  alerts.yml: |-
+    {{- $rules | nindent 4 }}
   datasources.yaml: |
     apiVersion: 1
     datasources:
@@ -106,6 +78,7 @@ spec:
       {{- if eq $name "prometheus" }}
       annotations:
         tradeflow.local/discovery: "pods-v1"
+        tradeflow.local/prometheus-config: {{ printf "%s\n%s" $scrape $rules | sha256sum | quote }}
       {{- end }}
     spec:
       enableServiceLinks: false

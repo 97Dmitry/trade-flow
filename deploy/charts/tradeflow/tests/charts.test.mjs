@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { parseAllDocuments } from "yaml";
 import { render, budget, profiles } from "../../../scripts/render.mjs";
 
@@ -68,6 +69,47 @@ function roleAlerts() {
 }
 
 test("KUBE-01: отдельная тревога исчезновения каждой роли профиля", roleAlerts);
+
+function monitoringChecksum() {
+  const read = (opts) => {
+    const items = documents(render("tradeflow", { observability: true, ...opts }));
+    const { data } = items.find((r) => r.kind === "ConfigMap" && r.metadata.name === "telemetry");
+    const { annotations } = items.find(
+      (r) => r.kind === "Deployment" && r.metadata.name === "prometheus",
+    ).spec.template.metadata;
+
+    assert.equal(annotations["tradeflow.local/discovery"], "pods-v1");
+
+    return {
+      scrape: data["prometheus.yml"],
+      rules: data["alerts.yml"],
+      checksum: annotations["tradeflow.local/prometheus-config"],
+    };
+  };
+
+  const current = read({});
+  const scrape = read({ namespace: "tf-alternate" });
+  const alerts = read({ paused: true });
+
+  assert.equal(current.rules, scrape.rules);
+  assert.notEqual(current.scrape, scrape.scrape);
+  assert.equal(current.scrape, alerts.scrape);
+  assert.notEqual(current.rules, alerts.rules);
+  assert.notEqual(current.checksum, alerts.checksum, "Смена правил должна обновить шаблон Pod");
+  assert.notEqual(current.checksum, scrape.checksum, "Смена адресов должна обновить шаблон Pod");
+  for (const config of [current, alerts, scrape])
+    assert.equal(
+      config.checksum,
+      createHash("sha256")
+        .update(config.scrape + "\n" + config.rules)
+        .digest("hex"),
+    );
+  assert.deepEqual(current, read({}));
+  assert.deepEqual(current, read({ tag: "tf-other-release" }));
+  console.log("TF-CHECK deploy/charts/tradeflow/tests/charts.test.mjs#monitoringChecksum");
+}
+
+test("KUBE-01: контрольная сумма Prometheus зависит только от опроса и правил", monitoringChecksum);
 
 function renderProfiles() {
   for (const chart of ["local-data", "tradeflow"]) {
