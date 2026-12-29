@@ -1,6 +1,6 @@
 import { stack } from "./lib/stack.mjs";
 import { events } from "./events.mjs";
-import { analytics } from "./analytics.mjs";
+import { analytics, migrateKnown } from "./analytics.mjs";
 import { search } from "./search.mjs";
 
 const [command, profile, ...flags] = process.argv.slice(2);
@@ -20,8 +20,12 @@ console.log(`${s.project} (${s.profile}), http://127.0.0.1:${s.port}`);
 if (s.devtools) console.log("DevTools: /devtools для владельца компании");
 if (command === "up") {
   s.compose(["config", "--quiet"]);
-  if (s.analytics)
+
+  if (s.analytics) {
     s.compose(["--profile", "tools", "build", "analytics-migrate", "analytics-verify"]);
+    migrateKnown(s);
+  }
+
   if (s.search) s.compose(["--profile", "tools", "build", "search-bootstrap", "search-verify"]);
   s.compose(["up", "-d", "--wait", "--build", "--wait-timeout", "180"]);
 

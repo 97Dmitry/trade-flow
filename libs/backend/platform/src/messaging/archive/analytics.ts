@@ -4,7 +4,7 @@ import type { Client } from "pg";
 import { verifyGeneration } from "./generation";
 import type { Replacement } from "./replacement";
 import { readPage } from "./legacy";
-import type { BrokerAccess } from "../kafka";
+import { identifier, redrivePlan, type BrokerAccess } from "../kafka";
 
 const limit = 32 << 20;
 const batch = 250;
@@ -186,7 +186,21 @@ async function reference(db: Client, generation: string) {
 
 type Reconciliation = {
   counts: Record<string, number>;
-  proof: { version: number; observed: number; additional: IntegrationEvent[] };
+  proof: {
+    version: number;
+    observed: number;
+    additional: IntegrationEvent[];
+    recovered: number;
+    deliveries: Delivery[];
+  };
+};
+
+type Delivery = {
+  caseId: string;
+  eventId: string;
+  topic: string;
+  partition: number;
+  offset: string;
 };
 
 // Формат внутреннего контракта Go содержит также нулевые поля остальных
@@ -263,6 +277,124 @@ async function confirmAdditional(
   return Math.ceil(ids.size / batch);
 }
 
+// Проверяем все физические ссылки, включая повторы одного факта. У старой
+// строки без caseId нельзя выбирать «последний» случай из нескольких.
+async function confirmDeliveries(
+  db: Client,
+  group: string,
+  expected: IntegrationEvent[],
+  proof: Reconciliation["proof"],
+) {
+  if (!proof.deliveries.length) return;
+
+  const facts = new Map(expected.map((event) => [event.eventId, canonical(event)]));
+  for (const event of proof.additional) facts.set(event.eventId, canonical(event));
+
+  const links = new Map<string, Delivery>();
+  const legacy = new Map<string, string>();
+
+  for (const d of proof.deliveries) {
+    if (
+      !d ||
+      !isDeepStrictEqual(Object.keys(d).sort(), [
+        "caseId",
+        "eventId",
+        "offset",
+        "partition",
+        "topic",
+      ]) ||
+      typeof d.eventId !== "string" ||
+      !identifier.test(d.eventId) ||
+      typeof d.caseId !== "string" ||
+      (d.caseId !== "" && !identifier.test(d.caseId)) ||
+      typeof d.topic !== "string" ||
+      !Number.isInteger(d.partition) ||
+      d.partition < 0 ||
+      d.partition > 2147483647 ||
+      typeof d.offset !== "string" ||
+      !/^(0|[1-9]\d{0,18})$/.test(d.offset) ||
+      BigInt(d.offset) > 9223372036854775807n
+    )
+      throw Error("ANALYTICS_BAD_PROOF");
+
+    const key = `${d.eventId}:${d.caseId}`;
+    if (!facts.has(d.eventId) || (links.has(key) && links.get(key)!.topic !== d.topic))
+      throw Error("ANALYTICS_UNPROVEN_SOURCE");
+    links.set(key, d);
+  }
+
+  const requests = [...links.values()];
+
+  for (let i = 0; i < requests.length; i += batch) {
+    const slice = requests.slice(i, i + batch);
+    const { rows } = await db.query(
+      `
+        WITH wanted AS (
+          SELECT * FROM jsonb_to_recordset($2) AS r("eventId" uuid, "caseId" text)
+        )
+        SELECT q.*, e.payload, w."caseId" AS requested,
+          ARRAY(
+            SELECT a.action || ':' || a.plan_hash
+            FROM quarantine_audit a
+            WHERE a.case_id = q.case_id AND a.operator_name = 'tf_operator'
+            ORDER BY a.at DESC
+            LIMIT 3
+          ) AS audit
+        FROM wanted w
+        JOIN quarantine_cases q ON q.event_id = w."eventId"
+          AND (w."caseId" = '' OR q.case_id = nullif(w."caseId", '')::uuid)
+        JOIN integration_events e ON e.event_id = q.event_id
+        WHERE q.consumer = 'analytics' AND q.group_name = $1 AND q.replaced_by IS NULL
+          AND q.sent_at IS NOT NULL AND q.applied_at IS NOT NULL AND q.reconciled_at IS NOT NULL
+        LIMIT $3
+      `,
+      [group, JSON.stringify(slice), slice.length + 1],
+    );
+
+    if (rows.length !== slice.length) throw Error("ANALYTICS_UNPROVEN_SOURCE");
+
+    for (const row of rows) {
+      const key = `${row.event_id}:${row.requested}`;
+      const d = links.get(key);
+
+      try {
+        const { event, preview, planHash } = redrivePlan(row);
+        if (
+          !d ||
+          preview.destination !== d.topic ||
+          !isDeepStrictEqual(facts.get(d.eventId), canonical(event)) ||
+          !isDeepStrictEqual(
+            row.audit,
+            ["reconcile", "apply", "dry-run"].map((a) => `${a}:${planHash}`),
+          )
+        )
+          throw Error();
+      } catch {
+        throw Error("ANALYTICS_UNPROVEN_SOURCE");
+      }
+
+      if (row.requested === "") legacy.set(row.event_id, row.case_id);
+      links.delete(key);
+    }
+  }
+
+  if (links.size) throw Error("ANALYTICS_UNPROVEN_SOURCE");
+
+  // При повторе после обновления у первой копии может не быть caseId.
+  // Сопоставляем позиции только после независимой проверки старых строк.
+  const positions = new Map<string, string>();
+
+  for (const d of proof.deliveries) {
+    const id = d.caseId || legacy.get(d.eventId);
+    const position = `${d.topic}:${d.partition}:${d.offset}`;
+    const key = `${d.eventId}:${id}`;
+
+    if (!id || (positions.has(position) && positions.get(position) !== key))
+      throw Error("ANALYTICS_UNPROVEN_SOURCE");
+    positions.set(position, key);
+  }
+}
+
 export async function verifyAnalytics(
   url: string,
   auth: BrokerAccess,
@@ -294,9 +426,17 @@ export async function verifyAnalytics(
       const proof = result.proof;
       if (
         !proof ||
-        proof.version !== 1 ||
+        proof.version !== 2 ||
         !Array.isArray(proof.additional) ||
-        !isDeepStrictEqual(Object.keys(proof).sort(), ["additional", "observed", "version"]) ||
+        !Array.isArray(proof.deliveries) ||
+        proof.recovered !== proof.deliveries.length ||
+        !isDeepStrictEqual(Object.keys(proof).sort(), [
+          "additional",
+          "deliveries",
+          "observed",
+          "recovered",
+          "version",
+        ]) ||
         !isDeepStrictEqual(Object.keys(result).sort(), ["counts", "proof"]) ||
         proof.observed !== counts.events + proof.additional.length ||
         (!live && proof.additional.length) ||
@@ -305,6 +445,8 @@ export async function verifyAnalytics(
         throw Error("ANALYTICS_BAD_PROOF");
 
       const batches = await confirmAdditional(db, expected.events, proof.additional);
+
+      await confirmDeliveries(db, `tf.local.analytics.${generation}`, expected.events, proof);
 
       return { ...counts, additional: proof.additional.length, batches };
     },

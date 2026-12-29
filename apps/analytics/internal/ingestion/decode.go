@@ -4,6 +4,7 @@ package ingestion
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -13,9 +14,16 @@ import (
 const (
 	Auctions    = "tradeflow.auctions.v1"
 	Settlements = "tradeflow.settlements.v1"
+	Recovery    = ".recovery.analytics"
 	MaxEvents   = 5000
 	MaxBytes    = 8 << 20
 )
+
+var caseID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func ValidCaseID(id string) bool {
+	return caseID.MatchString(id)
+}
 
 type Partition struct {
 	Topic  string
@@ -46,14 +54,14 @@ func Prefix(records []Record, handled []bool) map[Partition]int {
 }
 
 type Fact struct {
-	EventID, Type, AuctionID, FactID, Seller, Buyer, Bidder, Winner string
-	Category, Status, Snapshot, Canonical, Stream, Source, Topic    string
-	Version                                                         uint64
-	Occurred, At                                                    time.Time
-	Previous, Ends                                                  *time.Time
-	Ordinal, Amount                                                 *uint64
-	Partition                                                       int32
-	Offset                                                          int64
+	EventID, Type, AuctionID, FactID, Seller, Buyer, Bidder, Winner      string
+	Category, Status, Snapshot, Canonical, Stream, Source, Topic, CaseID string
+	Version                                                              uint64
+	Occurred, At                                                         time.Time
+	Previous, Ends                                                       *time.Time
+	Ordinal, Amount                                                      *uint64
+	Partition                                                            int32
+	Offset                                                               int64
 }
 
 type Reason string

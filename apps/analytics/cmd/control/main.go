@@ -124,6 +124,8 @@ func main() {
 			switch {
 			case errors.As(err, &mismatch):
 				_ = json.NewEncoder(os.Stderr).Encode(mismatch)
+			case errors.Is(err, store.ErrSource):
+				fmt.Fprintln(os.Stderr, `{"code":"ANALYTICS_UNPROVEN_SOURCE"}`)
 			case errors.Is(err, context.DeadlineExceeded):
 				fmt.Fprintln(os.Stderr, `{"code":"ANALYTICS_TIMEOUT"}`)
 			case err.Error() == "ANALYTICS_PROTOCOL":

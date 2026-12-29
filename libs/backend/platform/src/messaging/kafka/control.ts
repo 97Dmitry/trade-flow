@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { once } from "node:events";
+import { isDeepStrictEqual } from "node:util";
 import { Pool } from "pg";
 import { jwtVerify, SignJWT } from "jose";
 import { channels, kafkaAdmin, kafkaProducer, type BrokerAccess } from "./client";
@@ -8,6 +9,7 @@ import {
   preserve,
   identifier,
   reasons,
+  redrivePlan,
   type Stream,
   type FailedRecord,
   type Reason,
@@ -32,6 +34,7 @@ type Payload = {
   reason: Reason;
   caseId: string;
   eventId: string;
+  event: unknown;
 };
 const keyOf = (secret: string) => new TextEncoder().encode(secret);
 const audience = "projection-control";
@@ -169,6 +172,35 @@ class Controls {
     if (result.rowCount !== positions.length) throw Error("PARTITIONS_CHANGED");
   }
 
+  // Только для адресата: проверяем разрешение до INSERT в ClickHouse.
+  // Если ack Kafka опередил фиксацию sent_at, читатель повторит без commit.
+  async authorize(group: string, data: Payload) {
+    if (this.access.auth.username !== "analytics" || !identifier.test(data.caseId))
+      throw Error("WRONG_TARGET");
+
+    const {
+      rows: [incident],
+    } = await this.db.query(
+      `
+        SELECT *
+        FROM quarantine_cases
+        WHERE case_id = $1 AND group_name = $2 AND consumer = 'analytics'
+          AND sent_at IS NOT NULL AND replaced_by IS NULL
+      `,
+      [data.caseId, group],
+    );
+    if (!incident) throw Error("WRONG_TARGET");
+
+    const {
+      rows: [expected],
+    } = await this.queue.query("SELECT payload FROM integration_events WHERE event_id = $1", [
+      incident.event_id,
+    ]);
+    const { preview, event } = redrivePlan({ ...incident, ...expected });
+    if (preview.destination !== data.topic || !isDeepStrictEqual(event, data.event))
+      throw Error("WRONG_TARGET");
+  }
+
   async apply(group: string, data: Payload) {
     if (!identifier.test(data.caseId) || !identifier.test(data.eventId))
       throw Error("Invalid identity");
@@ -181,6 +213,8 @@ class Controls {
           AND event_id = $2
           AND group_name = $3
           AND dlq_at IS NOT NULL
+          AND replaced_by IS NULL
+          AND (consumer <> 'analytics' OR sent_at IS NOT NULL)
       `,
       [data.caseId, data.eventId, group],
     );
@@ -388,7 +422,8 @@ export async function projectionControl(
     async (req, res) => {
       res.setHeader("cache-control", "no-store");
       const [, owner, operation] =
-        /^\/(analytics|search)\/(status|store|applied|progress)$/.exec(req.url ?? "") ?? [];
+        /^\/(analytics|search)\/(status|store|applied|progress|authorize)$/.exec(req.url ?? "") ??
+        [];
       const peer = peers.get(owner);
 
       if (!peer || req.method !== "POST") {
@@ -431,13 +466,15 @@ export async function projectionControl(
       try {
         const data = await body(req);
         const result =
-          operation === "store"
-            ? await peer.store(group, data)
-            : operation === "applied"
-              ? await peer.apply(group, data)
-              : operation === "progress"
-                ? await peer.progress(group, data)
-                : await peer.status(group, (data as { gate?: boolean })?.gate === true);
+          operation === "authorize"
+            ? await peer.authorize(group, data)
+            : operation === "store"
+              ? await peer.store(group, data)
+              : operation === "applied"
+                ? await peer.apply(group, data)
+                : operation === "progress"
+                  ? await peer.progress(group, data)
+                  : await peer.status(group, (data as { gate?: boolean })?.gate === true);
 
         res
           .writeHead(200, { "content-type": "application/json" })
@@ -475,7 +512,7 @@ export class ProjectionClient {
       throw Error("Invalid control credentials");
   }
 
-  async post(operation: "store" | "applied" | "status" | "progress", data: unknown) {
+  async post(operation: "store" | "applied" | "status" | "progress" | "authorize", data: unknown) {
     const token = await new SignJWT({ operation })
       .setProtectedHeader({ alg: "HS256" })
       .setAudience(audience)

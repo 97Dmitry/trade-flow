@@ -6,16 +6,30 @@ const { mkdtemp, rm } = require("node:fs/promises");
 const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { cli, api } = require("../../support/apps.cjs");
-const { clickhouse } = require("../../support/clickhouse.cjs");
+const { clickhouse, binary } = require("../../support/clickhouse.cjs");
 const { broker } = require("../../support/broker.cjs");
-const { round, url, flush } = require("../../support/platform-round.cjs");
+const { round, url, flush, until } = require("../../support/platform-round.cjs");
 const { whenPending } = require("../../support/pending-delivery.cjs");
 
-const { bootstrapTopics, capture, bootstrapData, waitForFence, verifyAnalytics, projectionTopics } =
-  cli("@tradeflow/platform/cli");
-const { kafkaAdmin, partitionVector, groupLag, projectionControl, ProjectionClient } =
-  api("@tradeflow/platform");
+const {
+  bootstrapTopics,
+  capture,
+  bootstrapData,
+  waitForFence,
+  verifyAnalytics,
+  projectionTopics,
+  redrive,
+} = cli("@tradeflow/platform/cli");
+const {
+  kafkaAdmin,
+  kafkaProducer,
+  partitionVector,
+  groupLag,
+  projectionControl,
+  ProjectionClient,
+} = api("@tradeflow/platform");
 const { replacement, missingSource } = require("../../support/replacement.cjs");
+const { pointer } = require("../../support/analytics-incident.cjs");
 
 async function auctionEvents(f) {
   const rows = await f.rows(
@@ -32,42 +46,59 @@ async function auctionEvents(f) {
   return rows.map((r) => r.payload);
 }
 
+function runOperator(ch, db, auth, args, { slice, fixture } = {}) {
+  const at = args.indexOf("analytics-verify");
+  const generation = args[args.indexOf("--generation") + 1];
+
+  assert(at > 0);
+  if (args.includes("--activate")) assert(args.includes("--live"));
+
+  return spawnSync(
+    process.execPath,
+    [
+      "--require",
+      join(__dirname, "control-transport.cjs"),
+      "apps/cli/dist/main.js",
+      ...args.slice(at + 1),
+    ],
+    {
+      env: {
+        TF_RUN: process.env.TF_RUN,
+        TF_SLICE: slice ? "1" : "0",
+        OPERATOR_DATABASE_URL: db,
+        KAFKA_USERNAME: "analytics",
+        KAFKA_BROKERS: auth.bootstrapBrokers.join(","),
+        KAFKA_PASSWORD: auth.password,
+        ...ch.credentials(fixture ?? generation, "reader"),
+      },
+      encoding: "utf8",
+      timeout: 30000,
+    },
+  );
+}
+
 async function operatorMismatch(ch, db, auth, active, generation, expected) {
   const { analytics } = await import("../../../scripts/analytics.mjs");
   const onlySlice = generation === "g0002";
   const stack = {
     analytics: { known: ["g0001", "g0002"], active: "g0001" },
     compose(args) {
-      const at = args.indexOf("analytics-verify");
-
-      assert(at > 0);
-      const result = spawnSync(
-        process.execPath,
-        [
-          "--require",
-          join(__dirname, "control-transport.cjs"),
-          "apps/cli/dist/main.js",
-          ...args.slice(at + 1),
-        ],
-        {
-          env: {
-            TF_RUN: process.env.TF_RUN,
-            TF_SLICE: onlySlice ? "1" : "0",
-            OPERATOR_DATABASE_URL: db,
-            KAFKA_USERNAME: "analytics",
-            KAFKA_BROKERS: auth.bootstrapBrokers.join(","),
-            KAFKA_PASSWORD: auth.password,
-            ...ch.credentials(generation, "reader"),
-          },
-          encoding: "utf8",
-          timeout: 30000,
-        },
-      );
+      // Для повреждённых копий меняется лишь база Go. Группа и её
+      // проверяемые позиции принадлежат исходному импорту g0002.
+      const result = runOperator(ch, db, auth, args, { slice: onlySlice, fixture: generation });
 
       assert.equal(result.status, 1);
       assert.equal(result.stdout, "");
       const [line, code, end] = result.stderr.split("\n");
 
+      if (expected === "ANALYTICS_UNPROVEN_SOURCE") {
+        assert.equal(line, "Command failed: ANALYTICS_UNPROVEN_SOURCE");
+        assert.equal(code, "");
+        assert.equal(end, undefined);
+        throw Error("CHECK_REFUSED");
+      }
+
+      if (/^Command failed: [A-Z_]+$/.test(line)) assert.fail(line);
       assert.equal(code, "Command failed: ANALYTICS_MISMATCH");
       assert.equal(end, "");
       const mismatch = JSON.parse(line);
@@ -313,6 +344,11 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
         (result) => delete result.proof,
         (result) => result.proof.observed++,
         (result) => result.proof.version++,
+        (result) => (result.proof.version = 1),
+        (result) => result.proof.deliveries.pop(),
+        (result) => delete result.proof.recovered,
+        (result) => (result.proof.deliveries[0].offset = 9007199254740992),
+        (result) => (result.proof.deliveries[0].caseId = randomUUID()),
         (result) => delete result.proof.additional,
       ]) {
         await assert.rejects(
@@ -461,6 +497,258 @@ async function liveAnalytics({ ch, k, f, db, auth, active, fence, verify }) {
   console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#liveAnalytics");
 }
 
+// Обе зарегистрированные группы читают одну запись. Только адресат вправе
+// записать исправление и подтвердить применение своего случая.
+async function registeredRedrive({ ch, k, f, db, auth, active, fence, verify, select, client }) {
+  const producer = kafkaProducer(k.auth("relay"));
+  const replay = kafkaProducer(k.auth("operator"));
+  const events = await auctionEvents(f);
+  const deal = events.find((e) => e.eventType === "DealSettled");
+  const ids = new Map();
+
+  async function deliver(event, schemaVersion) {
+    const topic = event === deal ? "tradeflow.settlements.v1" : "tradeflow.auctions.v1";
+    const key = Buffer.from(event.auctionId);
+    const value = Buffer.from(JSON.stringify({ ...event, schemaVersion }));
+
+    const {
+      offsets: [ack],
+    } = await producer.send({ messages: [{ topic, key, value }] });
+    const cases = () =>
+      f.rows(
+        `SELECT case_id, group_name, reason, dlq_at, sent_at, applied_at, reconciled_at
+           FROM quarantine_cases
+           WHERE event_id = $1 AND topic = $2 AND partition_no = $3 AND record_offset = $4
+           ORDER BY group_name`,
+        [event.eventId, topic, ack.partition, String(ack.offset)],
+      );
+
+    await until(async () => (await cases()).filter((r) => r.dlq_at).length === 2, "registered DLQ");
+    const rows = await cases();
+
+    assert.equal(rows.length, 2);
+    assert.equal((await pointer(k, topic, rows[0].case_id)).reason, "UNSUPPORTED_VERSION");
+
+    for (const [i, q] of rows.entries()) {
+      const group = `tf.local.analytics.g000${i + 1}`;
+      const run = (action) => redrive(db, k.auth("operator"), q.case_id, action);
+
+      assert.equal(q.group_name, group);
+      assert.equal(q.reason, "UNSUPPORTED_VERSION");
+      assert.equal((await run("dry-run")).group, group);
+      const plan = await run("apply");
+
+      await until(async () => (await cases())[i].applied_at, "ClickHouse redrive");
+      await assert.rejects(fence(`g000${i + 1}`), /OPEN_QUARANTINE/);
+      await assert.rejects(verify("g0002", true), /OPEN_QUARANTINE/);
+      assert.deepEqual(await active(), ["g0001"]);
+      if (!i) assert.equal((await cases())[1].applied_at, null);
+      await run("reconcile");
+      const closed = (await cases())[i];
+
+      assert(closed.sent_at && closed.applied_at && closed.reconciled_at);
+      const audit = await f.rows(
+        `SELECT action, plan_hash FROM quarantine_audit
+           WHERE case_id = $1 AND operator_name = 'tf_operator' ORDER BY at`,
+        [q.case_id],
+      );
+
+      assert.deepEqual(
+        audit.map((a) => a.action),
+        ["dry-run", "apply", "reconcile"],
+      );
+      assert(audit.every((a) => a.plan_hash === plan.planHash));
+
+      if (event === deal && !ids.has(group)) {
+        ids.set(group, q.case_id);
+        const copy = Buffer.from(JSON.stringify({ caseId: q.case_id, group, event }));
+
+        await replay.send({ messages: [{ topic: plan.destination, key, value: copy }] });
+      }
+    }
+  }
+
+  try {
+    await deliver(deal, 88);
+    await deliver(
+      events.find((e) => e.eventType === "BidAccepted"),
+      88,
+    );
+    await Promise.all([fence("g0001"), fence("g0002")]);
+    const { analytics } = await import("../../../scripts/analytics.mjs");
+    let checked;
+    const stack = {
+      analytics: { known: ["g0001", "g0002"], active: "g0001" },
+      save() {
+        select(this.analytics.active);
+      },
+      compose(args) {
+        if (args[0] === "up") return;
+
+        const result = runOperator(ch, db, auth, args);
+
+        assert.equal(result.status, 0, result.stderr.match(/Command failed: [A-Z_]+/)?.[0]);
+        checked = JSON.parse(result.stdout);
+        assert.equal(checked.deals, 1);
+      },
+    };
+
+    analytics(stack, "verify", "g0001");
+    await historicalDelivery({ ch, db, auth, active, client, ids, deal });
+
+    // Теперь для той же сделки есть два закрытых случая. Выбрать один
+    // для строки без ID нельзя, даже если рядом есть строка с явным ID.
+    await deliver(deal, 89);
+    await Promise.all([fence("g0001"), fence("g0002")]);
+
+    for (const mode of ["ambiguous", "collision"]) {
+      await assert.rejects(
+        verifyAnalytics(
+          db,
+          auth,
+          "g0002",
+          async (expected) => {
+            const result = ch.control("g0002", "reconcile", [], expected);
+            const rows = result.proof.deliveries.filter((d) => d.eventId === deal.eventId);
+
+            const cases = new Set(rows.map((d) => d.caseId));
+
+            assert.equal(cases.size, 2);
+            assert(!cases.has(""));
+            const other = rows.find((d) => d.caseId !== rows[0].caseId);
+
+            result.proof.deliveries.push({
+              ...rows[0],
+              caseId: mode === "ambiguous" ? "" : other.caseId,
+            });
+            result.proof.recovered++;
+
+            return result;
+          },
+          true,
+          true,
+        ),
+        /ANALYTICS_UNPROVEN_SOURCE/,
+      );
+      assert.deepEqual(await active(), ["g0001"]);
+    }
+
+    analytics(stack, "verify", "g0001");
+
+    for (const gen of ["g0001", "g0002"]) {
+      const state = ch.control(gen, "inspect");
+
+      assert.equal(state.deals.length, 1);
+      assert.equal(state.deals[0].id, deal.data.dealId);
+      assert.equal(state.deals[0].amountMinor, "11000000");
+    }
+
+    return {
+      deal,
+      move(gen) {
+        analytics(stack, gen === "g0002" ? "switch" : "rollback", gen);
+        assert.equal(stack.analytics.active, gen);
+
+        return checked;
+      },
+    };
+  } finally {
+    await Promise.all([producer.close(true), replay.close(true)]);
+  }
+}
+
+async function historicalDelivery({ ch, db, auth, active, client, ids, deal }) {
+  const topic = "tradeflow.settlements.v1.recovery.analytics";
+  const own = ids.get("tf.local.analytics.g0002");
+  const foreign = ids.get("tf.local.analytics.g0001");
+  const authorize = (caseId, event) => client.post("authorize", { caseId, event, topic });
+
+  await authorize(own, deal);
+  await assert.rejects(authorize(foreign, deal), /Projection control unavailable/);
+  const changed = structuredClone(deal);
+
+  changed.data.amountMinor = "11000001";
+  await assert.rejects(authorize(own, changed), /Projection control unavailable/);
+  await authorize(own, deal);
+
+  function fixture(action) {
+    const run = spawnSync(binary("summary-test"), ["-test.run=^TestHistoricalDelivery$"], {
+      env: {
+        ...ch.credentials("g0130", "ddl"),
+        TF_RUN: process.env.TF_RUN,
+        TF_DELIVERY_TEST: action,
+      },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+
+    assert.equal(run.status, 0, run.stdout?.match(/upgrade_test.go:\d+:[^\n]*/)?.[0] ?? action);
+  }
+
+  const check = (mode, activate = false) =>
+    verifyAnalytics(
+      db,
+      auth,
+      "g0002",
+      async (expected) => {
+        const result = ch.control("g0130", "reconcile", [], expected);
+
+        const rows = result.proof.deliveries;
+
+        assert(rows.length >= 3);
+        if (mode === "legacy") assert(rows.every((d) => d.caseId === ""));
+
+        if (mode === "replay" || mode === "reverse") {
+          const copy = rows.find((d) => d.caseId === own);
+
+          assert(copy);
+          assert(
+            rows.some(
+              (d) =>
+                d.caseId === "" &&
+                d.eventId === copy.eventId &&
+                d.topic === copy.topic &&
+                d.partition === copy.partition &&
+                d.offset === copy.offset,
+            ),
+          );
+          if (mode === "reverse") rows.reverse();
+        }
+
+        return result;
+      },
+      activate,
+      activate,
+    );
+
+  fixture("upgrade");
+  const { migrateKnown } = await import("../../../scripts/analytics.mjs");
+  const calls = [];
+
+  migrateKnown({
+    analytics: { known: ["g0002", "g0130"], pending: { from: "g0002", to: "g0130" } },
+    compose(args) {
+      if (args.at(-1) === "clickhouse") return calls.push("clickhouse");
+      assert.equal(args.at(-1), "analytics-migrate");
+      const gen = args.at(-2).split("=")[1];
+
+      calls.push(gen);
+      ch.control(gen, "migrate");
+    },
+  });
+  assert.deepEqual(calls, ["clickhouse", "g0002", "g0130"]);
+  assert.equal((await check("legacy")).deals, 1);
+  fixture("replay");
+  assert.equal((await check("replay")).deals, 1);
+  assert.equal((await check("reverse")).deals, 1);
+  fixture("foreign");
+  await assert.rejects(check("foreign", true), /ANALYTICS_UNPROVEN_SOURCE/);
+  assert.deepEqual(await active(), ["g0001"]);
+  fixture("source");
+  await operatorMismatch(ch, db, auth, active, "g0130", "ANALYTICS_UNPROVEN_SOURCE");
+  console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#historicalDelivery");
+}
+
 async function recover(ch, k, dir) {
   assert.equal(typeof verifyAnalytics, "function");
   const db = url("operator");
@@ -595,24 +883,40 @@ async function recover(ch, k, dir) {
 
     assert.deepEqual(await active(), ["g0001"]);
 
+    const { deal, move } = await registeredRedrive({
+      ch,
+      k,
+      f,
+      db,
+      auth,
+      active,
+      fence,
+      verify,
+      select,
+      client: new ProjectionClient(gateway.address, secret, "analytics", infos.get("g0002").group),
+    });
+
     await dimensions(ch, f, db, auth, active);
 
     for (const gen of ["g0002", "g0001"]) {
-      const checked = await verify(gen, true);
+      const checked = move(gen);
 
       assert.deepEqual([checked.bids, checked.deals, checked.lots], [3, 1, 1]);
       assert.ok(checked.reports >= 3);
       assert.equal(checked.controls, 3);
       assert.deepEqual(await active(), [gen]);
-      select(gen);
       const r = await report();
 
       assert.equal(r.meta.generation, gen);
+      assert.equal(r.data.purchases.count, 1);
+      assert.equal(r.data.participatedSoldLots, 1);
+      assert.equal(ch.control(gen, "inspect").deals[0].id, deal.data.dealId);
       assert.equal(r.data.purchases.sumMinor, "11000000");
       assert.equal(r.data.winRatePercent, 100);
       assert.equal(ch.control(gen, "inspect").bids.length, 3);
     }
 
+    console.log("TF-CHECK tests/integration/analytics/recovery.test.cjs#registeredRedrive");
     assert.equal(
       (await f.rows("SELECT count(*)::int n FROM projection_runs WHERE state = 'retained'"))[0].n,
       1,

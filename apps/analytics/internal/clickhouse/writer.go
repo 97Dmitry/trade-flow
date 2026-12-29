@@ -47,7 +47,8 @@ func (w Writer) Insert(ctx context.Context, facts []ingestion.Fact) error {
 			source_kind,
 			source_topic,
 			source_partition,
-			source_offset
+			source_offset,
+			recovery_case
 		)
 	`)
 	if err != nil {
@@ -60,7 +61,7 @@ func (w Writer) Insert(ctx context.Context, facts []ingestion.Fact) error {
 			f.EventID, f.Type, uint16(1), f.AuctionID, f.Version, f.Occurred, f.At, f.FactID,
 			f.Seller, optional(f.Buyer), optional(f.Bidder), optional(f.Winner), f.Ordinal, f.Amount,
 			f.Category, f.Status, f.Previous, f.Ends, f.Snapshot, f.Canonical,
-			f.Stream, f.Source, f.Topic, f.Partition, f.Offset,
+			f.Stream, f.Source, f.Topic, f.Partition, f.Offset, f.CaseID,
 		); err != nil {
 			return err
 		}

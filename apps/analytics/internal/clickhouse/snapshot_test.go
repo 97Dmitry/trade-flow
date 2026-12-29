@@ -9,6 +9,34 @@ import (
 	"tradeflow.local/analytics/internal/ingestion"
 )
 
+func TestPhysicalSource(t *testing.T) {
+	for _, stream := range []string{"auctions", "settlements"} {
+		topic := "tradeflow." + stream + ".v1"
+		for _, tc := range []struct {
+			kind, topic, id   string
+			part              int32
+			recovery, invalid bool
+		}{
+			{"archive", "", "", -1, false, false},
+			{"archive", topic, "", -1, false, true},
+			{"kafka", topic, "", 0, false, false},
+			{"kafka", topic, "bad", 0, false, true},
+			{"kafka", topic + ingestion.Recovery, "", 0, true, false},
+			{"kafka", topic + ingestion.Recovery, "96d0bb82-b07d-49d4-ae45-ec94eef1475c", 0, true, false},
+			{"kafka", topic + ingestion.Recovery, strings.Repeat("z", 36), 0, false, true},
+			{"kafka", topic + ingestion.Recovery, "", -1, false, true},
+			{"kafka", topic + ".recovery.search", "", 0, false, true},
+			{"kafka", topic + ingestion.Recovery + ".extra", "", 0, false, true},
+		} {
+			d := Delivery{CaseID: tc.id, Topic: tc.topic, Partition: tc.part, Offset: int64(tc.part)}
+			fixed, err := d.recovery(tc.kind, stream)
+			if fixed != tc.recovery || (err != nil) != tc.invalid {
+				t.Fatalf("%s %s recovery=%v err=%v", tc.kind, tc.topic, fixed, err)
+			}
+		}
+	}
+}
+
 func TestSnapshotReference(t *testing.T) {
 	var ref Reference
 	d := json.NewDecoder(strings.NewReader(`{"eventIds":["e1"],"live":true}`))

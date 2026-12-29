@@ -24,6 +24,36 @@ type Proof struct {
 	Version    int               `json:"version"`
 	Observed   int               `json:"observed"`
 	Additional []contracts.Event `json:"additional"`
+	Recovered  int               `json:"recovered"`
+	Deliveries []Delivery        `json:"deliveries"`
+}
+
+type Delivery struct {
+	EventID   string `json:"eventId"`
+	CaseID    string `json:"caseId"`
+	Topic     string `json:"topic"`
+	Partition int32  `json:"partition"`
+	Offset    int64  `json:"offset,string"`
+}
+
+var ErrSource = errors.New("ANALYTICS_UNPROVEN_SOURCE")
+
+func (d Delivery) recovery(kind, stream string) (bool, error) {
+	if kind == "archive" && d.Topic == "" && d.Partition == -1 && d.Offset == -1 && d.CaseID == "" {
+		return false, nil
+	}
+	if kind != "kafka" || d.Partition < 0 || d.Offset < 0 || (stream != "auctions" && stream != "settlements") {
+		return false, ErrSource
+	}
+	topic := "tradeflow." + stream + ".v1"
+	if d.Topic == topic && d.CaseID == "" {
+		return false, nil
+	}
+	// Пустая ссылка возможна до 0003. Однозначность доказывает оператор.
+	if d.Topic == topic+ingestion.Recovery && (d.CaseID == "" || ingestion.ValidCaseID(d.CaseID)) {
+		return true, nil
+	}
+	return false, ErrSource
 }
 
 func optionalMillis(t *time.Time) string {
@@ -102,7 +132,7 @@ func (p *Proof) include(s *State, required map[string]contracts.Event, e contrac
 // и дополнения только после проверки всех полей и происхождения каждой строки.
 func (r Reader) atSnapshot(ctx context.Context, ref Reference) (State, Proof, error) {
 	var s State
-	proof := Proof{Version: 1, Additional: []contracts.Event{}}
+	proof := Proof{Version: 2, Additional: []contracts.Event{}, Deliveries: []Delivery{}}
 	required := make(map[string]contracts.Event, len(ref.Events))
 	for _, e := range ref.Events {
 		required[e.EventID] = e
@@ -135,11 +165,7 @@ func (r Reader) atSnapshot(ctx context.Context, ref Reference) (State, Proof, er
 				ifNull(toString(toUnixTimestamp64Milli(previous_ends_at)), ''),
 				ifNull(toString(toUnixTimestamp64Milli(ends_at)), ''), snapshot_json, toString(stream)
 			],
-			toUInt8(
-				(source_kind = 'archive' AND source_topic = '' AND source_partition = -1 AND source_offset = -1)
-				OR (source_kind = 'kafka' AND source_topic = concat('tradeflow.', stream, '.v1')
-					AND source_partition >= 0 AND source_offset >= 0)
-			)
+			toString(source_kind), toString(source_topic), source_partition, source_offset, recovery_case
 		FROM events
 	`)
 	if err != nil {
@@ -149,18 +175,31 @@ func (r Reader) atSnapshot(ctx context.Context, ref Reference) (State, Proof, er
 	seen := make(map[string]string, len(required))
 	remaining := 32 << 20
 	for rows.Next() {
-		var id, canonical string
+		var kind, canonical string
 		var fields []string
-		var valid uint8
-		if err := rows.Scan(&id, &canonical, &fields, &valid); err != nil {
+		var d Delivery
+		if err := rows.Scan(&d.EventID, &canonical, &fields, &kind, &d.Topic, &d.Partition, &d.Offset, &d.CaseID); err != nil {
 			return s, proof, err
 		}
-		if len(canonical) > 1<<20 || valid != 1 {
-			return s, proof, errors.New("INVALID_EVENT_SOURCE")
+		if len(canonical) > 1<<20 {
+			return s, proof, ErrSource
 		}
+		id := d.EventID
 		e, f, err := verifiedFact(id, canonical, fields)
 		if err != nil {
+			return s, proof, ErrSource
+		}
+		fixed, err := d.recovery(kind, f.Stream)
+		if err != nil {
 			return s, proof, err
+		}
+		if fixed {
+			remaining -= 256
+			if remaining < 0 {
+				return s, proof, errors.New("ANALYTICS_PROTOCOL")
+			}
+			proof.Deliveries = append(proof.Deliveries, d)
+			proof.Recovered++
 		}
 		if previous, ok := seen[id]; ok {
 			if previous != canonical {
@@ -170,7 +209,7 @@ func (r Reader) atSnapshot(ctx context.Context, ref Reference) (State, Proof, er
 		}
 		remaining -= len(id) + len(canonical)
 		if remaining < 0 {
-			return s, proof, errors.New("PROOF_TOO_LARGE")
+			return s, proof, errors.New("ANALYTICS_PROTOCOL")
 		}
 		seen[id] = canonical
 		proof.include(&s, required, e, f, versions[f.AuctionID])
