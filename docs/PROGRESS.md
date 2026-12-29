@@ -1316,3 +1316,30 @@ TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2
 ```
 
 Следующий шаг — проверка PR в GitHub Actions. Для этой правки стенды заново не разворачивались. Полная приёмка и [нагрузочные профили](TESTING.md) остаются в общем плане проверок.
+
+<a id="r48"></a>
+## R48 · 29.12.2026 · От первого лота до расчёта в README
+
+Основа — `main` на `4693f0c79a86b95e8a7259dc934b360840212d94`. Изменена только документация. Отпечаток исходников: `sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2`.
+
+**BASE-07.** [README](../README.md) открывает рассказ о платформе и продаже партии серверов за 110 000 ₽. Пример со сменой лидера и резервов связан с [первым аукционом](../README.md#demo) и [транзакцией ставки](../README.md#architecture). Суммы и роли сверены с [пошаговым сценарием](walkthroughs/demo.md) и снимками интерфейса. Результаты отдельных прогонов остались в журнале. Разделы о сбоях, мониторинге и выпуске обновлений объясняют, как инфраструктура поддерживает торги.
+
+```sh
+node scripts/evidence.mjs 'WSL2 Arch, pnpm 12.31.0' pnpm arch:check
+node scripts/evidence.mjs --report arch:check=BASE-07
+pnpm docs:generate
+sha256sum docs/TRACEABILITY.md
+pnpm docs:generate
+sha256sum docs/TRACEABILITY.md
+pnpm docs:check
+pnpm format:check
+git diff --check
+```
+
+Прошли все 210 архитектурных тестов без пропусков, включая проверку прямых ссылок из README на путь ставки, схему `full`, отказ Kafka и измерения поиска. Nx использовал кеш для 14 предварительных сборок.
+
+```text
+TF-RUN | sha256:f19d7f97ea7407f6261de546fdf04c35120824cde49fb4fc9becf130c65392b2 | pnpm arch:check | linux/x64 Node v26.15.1 WSL2 Arch, pnpm 12.31.0 | pass | BASE-07 | ["tests/architecture/docs.test.mjs#BASE-07: R17 и R18 читаются как история 34 ID, текущая сборка независима","tests/architecture/docs.test.mjs#BASE-07: KUBE и конфигурация требуют уникального адреса и исполняемого теста","tests/architecture/docs.test.mjs#BASE-07: метод Go, receiver и подтест разрешаются по AST","tests/architecture/docs.test.mjs#BASE-07: из README доступны путь ставки, full, проверка отказа и измерения","tests/architecture/docs-evidence.test.mjs#BASE-07: Go требует успеха пакета, теста и каждого обязательного подтеста","tests/architecture/docs-evidence.test.mjs#BASE-07: события обычного и race-прогона Go различают pass, skip и fail","tests/architecture/evidence.test.mjs#BASE-07: малый профиль, ошибка после отметки и изменение go.sum не проходят как полный прогон"]
+```
+
+Стенды не запускались. Следующий шаг при публикации — проверить отображение снимков и схемы в GitHub. Полная приёмка и [нагрузочные профили](TESTING.md) остаются в общем плане проверок.
