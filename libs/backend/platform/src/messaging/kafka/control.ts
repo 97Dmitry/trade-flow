@@ -4,7 +4,14 @@ import { Pool } from "pg";
 import { jwtVerify, SignJWT } from "jose";
 import { channels, kafkaAdmin, kafkaProducer, type BrokerAccess } from "./client";
 import { groupLag, partitionVector, pendingRecords } from "./positions";
-import { preserve, identifier, type Stream, type FailedRecord, type Reason } from "./quarantine";
+import {
+  preserve,
+  identifier,
+  reasons,
+  type Stream,
+  type FailedRecord,
+  type Reason,
+} from "./quarantine";
 import { log, metrics } from "../../telemetry";
 
 export interface ControlAccess {
@@ -188,7 +195,7 @@ class Controls {
       !stream ||
       !/^(0|[1-9]\d{0,18})$/.test(p.offset) ||
       !Number.isInteger(p.partition) ||
-      !["INVALID_EVENT", "WRONG_CHANNEL", "CONFLICT"].includes(p.reason)
+      !reasons.includes(p.reason)
     )
       throw Error("Invalid source");
 
@@ -214,7 +221,7 @@ class Controls {
       /* Сохраняем и неизвестный формат. */
     }
 
-    const { caseId, announced } = await preserve(
+    const { caseId, announced, reason } = await preserve(
       this.db,
       group,
       stream,
@@ -232,7 +239,7 @@ class Controls {
       topic: p.topic,
       partition: p.partition,
       offset: p.offset,
-      reason: p.reason,
+      reason,
     });
     const receipt = await this.sender.send({
       messages: [
@@ -244,7 +251,7 @@ class Controls {
       "UPDATE quarantine_cases SET dlq_at = clock_timestamp() WHERE case_id = $1",
       [caseId],
     );
-    metrics.quarantine.inc({ consumer: this.access.auth.username, reason: p.reason });
+    metrics.quarantine.inc({ consumer: this.access.auth.username, reason });
   }
 
   async status(group: string, gate = false) {

@@ -130,6 +130,13 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
       WHERE reconciled_at IS NULL
         AND replaced_by IS NULL
     `);
+    const { rows: incidents } = await db.query(`
+      SELECT case_id, group_name, reason, dlq_at, sent_at, applied_at
+      FROM quarantine_cases
+      WHERE reconciled_at IS NULL AND replaced_by IS NULL
+      ORDER BY opened_at, case_id
+      LIMIT 50
+    `);
     const { rows: replacements } = await db.query(`
       SELECT operation_id, consumer, source_group, target_group, operator_name,
         planned_at, phase, plan_hash, committed_at, boundary, plan -> 'cases' AS incidents,
@@ -149,6 +156,7 @@ export async function eventsStatus(url: string, inspector?: BrokerAccess, availa
     const result = {
       queue,
       cases,
+      incidents,
       replacements,
       runs,
       diskEstimateSeconds:

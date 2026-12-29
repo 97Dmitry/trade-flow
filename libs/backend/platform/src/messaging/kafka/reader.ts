@@ -183,12 +183,12 @@ export class ProjectionReader {
     const incident = await preserve(this.db!, this.group, stream, topicId, message, reason, id);
 
     if (!incident.announced) {
-      await this.sendPointer(stream, message, topicId, incident.caseId, reason);
+      await this.sendPointer(stream, message, topicId, incident.caseId, incident.reason);
       await this.db!.query(
         "UPDATE quarantine_cases SET dlq_at = clock_timestamp() WHERE case_id = $1",
         [incident.caseId],
       );
-      metrics.quarantine.inc({ consumer: this.auth.username, reason });
+      metrics.quarantine.inc({ consumer: this.auth.username, reason: incident.reason });
     }
   }
 

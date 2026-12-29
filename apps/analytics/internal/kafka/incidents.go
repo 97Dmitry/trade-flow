@@ -5,19 +5,20 @@ import (
 	"strconv"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"tradeflow.local/analytics/internal/ingestion"
 	"tradeflow.local/analytics/internal/recovery"
 )
 
 type Quarantine struct{ Client *recovery.Client }
 
-func (q Quarantine) Store(ctx context.Context, _ string, r *kgo.Record) error {
+func (q Quarantine) Store(ctx context.Context, _ string, r *kgo.Record, reason ingestion.Reason) error {
 	headers := make([][2][]byte, 0, len(r.Headers))
 	for _, h := range r.Headers {
 		headers = append(headers, [2][]byte{[]byte(h.Key), h.Value})
 	}
 	return q.Client.Post(ctx, "store", map[string]any{"topic": r.Topic, "partition": r.Partition,
 		"offset": strconv.FormatInt(r.Offset, 10), "key": r.Key, "value": r.Value, "headers": headers,
-		"reason": "INVALID_EVENT"}, nil)
+		"reason": reason}, nil)
 }
 func (q Quarantine) Applied(ctx context.Context, _ string, id, event string) error {
 	return q.Client.Post(ctx, "applied", map[string]string{"caseId": id, "eventId": event}, nil)

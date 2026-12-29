@@ -9,7 +9,35 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	store "tradeflow.local/analytics/internal/clickhouse"
+	"tradeflow.local/analytics/internal/ingestion"
 )
+
+type failedStore struct {
+	Incidents
+	attempts int
+	reason   ingestion.Reason
+}
+
+func (s *failedStore) Store(_ context.Context, _ string, _ *kgo.Record, reason ingestion.Reason) error {
+	s.attempts++
+	s.reason = reason
+	return context.DeadlineExceeded
+}
+
+func TestQuarantineFailureStopsPrefix(t *testing.T) {
+	cl, err := kgo.NewClient(kgo.ConsumerGroup("tf.local.analytics.g0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	s := &failedStore{}
+	c := Consumer{Incidents: s}
+	r := &kgo.Record{Topic: ingestion.Auctions, Value: []byte("{"), Offset: 9}
+	err = c.process(t.Context(), cl, "tf.local.analytics.g0001", []*kgo.Record{r, r})
+	if err == nil || err.Error() != "QUARANTINE_REQUIRED" || s.attempts != 1 || s.reason != ingestion.InvalidEvent {
+		t.Fatalf("err=%v attempts=%d reason=%v", err, s.attempts, s.reason)
+	}
+}
 
 func TestReaderReportsNetworkHealthWithoutWriting(t *testing.T) {
 	var changes []string

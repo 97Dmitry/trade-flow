@@ -18,7 +18,7 @@ type Sink interface {
 	Insert(context.Context, []ingestion.Fact) error
 }
 type Incidents interface {
-	Store(context.Context, string, *kgo.Record) error
+	Store(context.Context, string, *kgo.Record, ingestion.Reason) error
 	Applied(context.Context, string, string, string) error
 	Progress(context.Context, []*kgo.Record, []*kgo.Record) error
 }
@@ -152,7 +152,11 @@ func (c *Consumer) process(ctx context.Context, cl *kgo.Client, group string, ro
 		}
 		f, err := ingestion.Decode(rec)
 		if err != nil {
-			if c.Incidents == nil || c.Incidents.Store(ctx, group, r) != nil {
+			var reason ingestion.Reason
+			if !errors.As(err, &reason) {
+				return err
+			}
+			if c.Incidents == nil || c.Incidents.Store(ctx, group, r, reason) != nil {
 				return errors.New("QUARANTINE_REQUIRED")
 			}
 			handled[i] = true

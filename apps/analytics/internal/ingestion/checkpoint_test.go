@@ -1,9 +1,36 @@
 package ingestion
 
 import (
+	"bytes"
 	"os"
 	"testing"
 )
+
+func TestIncidentReason(t *testing.T) {
+	body, err := os.ReadFile("../../../../libs/contracts/events/v1/examples/valid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const auctionID = "96d0bb82-b07d-49d4-ae45-ec94eef1475c"
+	for _, tc := range []struct {
+		name, topic, key string
+		body             []byte
+		want             string
+	}{
+		{"valid", Auctions, auctionID, body, ""},
+		{"key", Auctions, "other", body, "WRONG_CHANNEL"},
+		{"stream", Settlements, auctionID, body, "WRONG_CHANNEL"},
+		{"version", Auctions, auctionID, bytes.Replace(body, []byte(`"schemaVersion": 1`), []byte(`"schemaVersion": 88`), 1), "UNSUPPORTED_VERSION"},
+		{"truncated", Auctions, auctionID, body[:10], "INVALID_EVENT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Decode(Record{Topic: tc.topic, Key: []byte(tc.key), Value: tc.body})
+			if err == nil && tc.want != "" || err != nil && err.Error() != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
 
 func TestPrefix(t *testing.T) {
 	// AN-02: offsets may be sparse. An unhandled record ends the prefix.

@@ -17,6 +17,7 @@ import (
 var wire []byte
 
 var ErrInvalid = errors.New("INVALID_EVENT")
+var ErrVersion = errors.New("UNSUPPORTED_VERSION")
 
 type Event struct {
 	EventID          string `json:"eventId"`
@@ -113,6 +114,11 @@ func Decode(raw []byte) (Event, error) {
 	rule, ok := schemas()[kind]
 	if !ok {
 		return Event{}, ErrInvalid
+	}
+	if version, ok := obj["schemaVersion"].(json.Number); ok {
+		if n, err := version.Int64(); err == nil && n > 1 {
+			return Event{}, ErrVersion
+		}
 	}
 	project(obj, rule.envelope)
 	if rule.data != nil {

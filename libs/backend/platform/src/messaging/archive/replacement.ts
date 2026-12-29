@@ -39,13 +39,15 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
   );
 
   return rows.map((q) => {
-    if (q.reason === "INVALID_EVENT") throw Error("REDRIVE_REQUIRED");
+    const legacy = q.reason === "INVALID_EVENT" && consumer === "analytics";
+    if (q.reason === "UNSUPPORTED_VERSION" || (q.reason === "INVALID_EVENT" && !legacy))
+      throw Error("REDRIVE_REQUIRED");
     if (
       !q.dlq_at ||
       q.sent_at ||
       q.applied_at ||
       q.consumer !== consumer ||
-      !["CONFLICT", "WRONG_CHANNEL"].includes(q.reason) ||
+      (!legacy && !["CONFLICT", "WRONG_CHANNEL"].includes(q.reason)) ||
       q.digest !== incidentDigest(q.raw_key, q.raw_value, q.raw_headers) ||
       !current.some(
         (p) => p.topic === q.topic && p.id === q.topic_id && p.partition === q.partition_no,
@@ -53,8 +55,17 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
     )
       throw Error("INVALID_INCIDENT");
 
+    if (
+      legacy &&
+      q.payload &&
+      q.topic === `tradeflow.${q.stream}.v1` &&
+      q.raw_key?.equals(Buffer.from(q.partition_key))
+    )
+      throw Error("REDRIVE_REQUIRED");
+
     try {
-      const raw = validateEvent(JSON.parse(q.raw_value.toString("utf8")));
+      const body = JSON.parse(q.raw_value.toString("utf8"));
+      const raw = validateEvent(body);
       const fact = validateEvent(q.payload);
       const route = routing(fact);
       if (
@@ -66,6 +77,9 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
         route.stream !== q.stream ||
         route.partitionKey !== q.partition_key ||
         route.businessRef !== q.business_ref ||
+        (legacy &&
+          (!isDeepStrictEqual(body, q.payload) ||
+            !streams(consumer).some((s) => q.topic === `tradeflow.${s}.v1`))) ||
         raw.eventId !== fact.eventId ||
         raw.auctionId !== fact.auctionId ||
         raw.aggregateVersion !== fact.aggregateVersion ||
@@ -79,7 +93,8 @@ async function incidents(db: Client, consumer: Projection, group: string, curren
 
     return {
       id: q.case_id as string,
-      reason: q.reason as string,
+      reason: legacy ? "WRONG_CHANNEL" : (q.reason as string),
+      ...(legacy ? { recordedReason: "INVALID_EVENT" } : {}),
       digest: q.digest as string,
       event: q.event_id as string,
       topic: q.topic_id as string,
